@@ -213,17 +213,20 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .deb-legend i.no { background: #ff5d5d; }
 @media (max-width: 760px) { .deb-nav { grid-template-columns: 1fr; } }
 /* Dalış tableti (rota planı) */
-.slate { position: fixed; left: 18px; top: 50%; transform: translateY(-50%) rotate(-1.2deg); z-index: 12; width: 270px; padding: 14px 16px 12px; border-radius: 10px;
+/* Sağda durur: soldaki mini harita ve durum göstergeleriyle hiç çakışmaz; uzun rotada satırlar sıkışır, en fazla ekran boyu kadar */
+.slate { position: fixed; right: 18px; top: 50%; transform: translateY(-50%) rotate(1.2deg); z-index: 12; width: 270px; max-height: calc(100vh - 36px); overflow: hidden; padding: 12px 15px 10px; border-radius: 10px;
   background: linear-gradient(160deg, #f4f2ea, #e2dfd4); color: #1c2328; box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.15); font-family: var(--cond); pointer-events: none; }
 .slate.hidden { display: none; }
+.slate { transition: transform .25s ease, top .25s ease; transform-origin: right top; }
+.slate.wrist { top: 14px; transform: rotate(1.2deg) scale(.78); }
 .slate h4 { margin: 0; font: 700 16px var(--cond); letter-spacing: .3em; text-transform: uppercase; }
 .slate .sl-sub { margin: 2px 0 8px; font-size: 13px; color: #56606a; }
-.slate ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.slate li { display: grid; grid-template-columns: 18px 64px 46px 1fr; gap: 6px; align-items: baseline; padding: 4px 0; border-top: 1px dashed rgba(0,0,0,.18); font: 600 16px var(--cond); font-variant-numeric: tabular-nums; }
+.slate ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.slate li { display: grid; grid-template-columns: 18px 64px 46px 1fr; gap: 6px; align-items: baseline; row-gap: 0; padding: 3px 0; border-top: 1px dashed rgba(0,0,0,.18); font: 600 15px/1.15 var(--cond); font-variant-numeric: tabular-nums; }
 .slate li b { color: #b5521b; }
 .slate li .brg small { margin-left: 3px; font-size: 11px; color: #56606a; }
 .slate li span:last-of-type { text-align: right; }
-.slate li em { grid-column: 2 / -1; font-style: normal; font-weight: 500; font-size: 13px; color: #3c4850; }
+.slate li em { grid-column: 2 / -1; font-style: normal; font-weight: 500; font-size: 12.5px; line-height: 1.15; color: #3c4850; }
 .slate .sl-foot { margin: 8px 0 0; font-size: 12px; color: #56606a; }
 .deb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 26px; margin-top: 8px; }
 .deb-cols h3 { font: 600 15px var(--cond); letter-spacing: .35em; text-transform: uppercase; color: var(--accent); margin: 16px 0 6px; }

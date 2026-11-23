@@ -584,7 +584,7 @@ function computePrompt() {
   if (H && wrist.raise > 0.5) return PAGES[wrist.page] === 'PUSULA'
     ? { key: '↑↓', text: 'Ekran', key2: '→', text2: comp.bearing === null ? 'Rota kaydet' : 'Rotayı yenile', level: 'info' }
     : { key: '↑↓', text: PAGES[(wrist.page + 1) % PAGES.length].toLocaleLowerCase('tr').replace(/^./, (m) => m.toLocaleUpperCase('tr')), level: 'info' };
-  if (H && comp.state !== 'diving' && simTime > 2) return { key: 'E+C', text: 'Dal', level: 'info' };
+  if (H && comp.state !== 'diving' && simTime > 2) return { key: 'E', text: 'BC boşalt · Dal', level: 'info' };
   if (d.breathing.holdTime > 12) return { key: '', text: 'Nefes al', level: 'warn' };
   if (H && siltNear > 0) return { key: '', text: 'Dibe çok yakınsın', level: 'info' };
   return null;
@@ -861,6 +861,7 @@ let slateKey = '';
 function updateSlate() {
   const R = siteRoute(), show = !!R && slateOn && (state === 'boat' || state === 'dive') && !paused;
   slate.classList.toggle('hidden', !show);
+  slate.classList.toggle('wrist', show && wrist.raise > 0.3);   // bilek kalkıkken küçülüp yukarı çıkar: SPG'yi kapatmasın
   if (!show) return;
   const key = siteKey + JSON.stringify(R);
   if (key === slateKey) return;
