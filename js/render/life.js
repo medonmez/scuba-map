@@ -87,7 +87,12 @@ class School {
       const a = t * cfg.orbit + this.phase;
       this.tmp.set(cfg.home.x + Math.cos(a) * cfg.range, ty, cfg.home.z + Math.sin(a) * cfg.range);
     } else this.tmp.set(tx, ty, tz);
-    const gh = heightAt(this.tmp.x, this.tmp.z);
+    let gh = heightAt(this.tmp.x, this.tmp.z);
+    // Gezinti hedefi karaya ya da çok sığa (< 2.5 m) düşerse eve doğru geri çek: sürü sudan çıkmasın
+    for (let k = 0; k < 4 && gh > -2.5; k++) {
+      this.tmp.x = (this.tmp.x + cfg.home.x) / 2; this.tmp.z = (this.tmp.z + cfg.home.z) / 2;
+      gh = heightAt(this.tmp.x, this.tmp.z);
+    }
     this.tmp.y = Math.min(-1.5, Math.max(this.tmp.y, gh + sp.ground[0] + cfg.spread * 0.4));
     // Dalgıçtan uzak dur
     const dxc = this.center.x - diver.pos.x, dyc = this.center.y - diver.pos.y, dzc = this.center.z - diver.pos.z;
@@ -119,9 +124,11 @@ class School {
         dx += ex * k; dy += ey * k * 0.6; dz += ez * k;
       }
       // Zemin ve yüzey
-      const h = heightAt(px, pz);
-      if (py < h + sp.ground[0]) dy += (h + sp.ground[0] - py) * 2;
+      // Sığda zemin payı yüzeyin altında kalacak kadar küçülür; yüzey kuralı her zaman baskındır
+      const h = heightAt(px, pz), floor = Math.min(h + sp.ground[0], (h - 1.2) / 2);
+      if (py < floor) dy += (floor - py) * 2;
       if (py > -1.2) dy -= (py + 1.2) * 2;
+      if (h > -1.5) { dx += (this.center.x - px) * 0.8; dz += (this.center.z - pz) * 0.8; }   // karaya yaklaşınca sürüye dön
       // Yönelme
       const turn = Math.min(1, dt * (ed < threatR ? 5 : 1.6));
       V[i3] += (dx - V[i3]) * turn; V[i3 + 1] += (dy - V[i3 + 1]) * turn; V[i3 + 2] += (dz - V[i3 + 2]) * turn;
@@ -129,7 +136,7 @@ class School {
       const mx = sp.speed[1] * (ed < threatR ? 2 : 1);
       if (s > mx) { V[i3] *= mx / s; V[i3 + 1] *= mx / s; V[i3 + 2] *= mx / s; s = mx; }
       if (s < 0.05) { V[i3] += 0.05; s = 0.05; }
-      P[i3] += V[i3] * dt; P[i3 + 1] += V[i3 + 1] * dt; P[i3 + 2] += V[i3 + 2] * dt;
+      P[i3] += V[i3] * dt; P[i3 + 1] = Math.min(-0.5, P[i3 + 1] + V[i3 + 1] * dt); P[i3 + 2] += V[i3 + 2] * dt;
       // Matris
       this.tmp.set(V[i3], V[i3 + 1] * 0.5, V[i3 + 2]);
       this.m4.lookAt(this.tmp, this.zero, this.up);
@@ -176,7 +183,8 @@ class Turtle {
   update(dt, t, diver, heightAt) {
     const a = t * 0.025;
     const target = new THREE.Vector3(this.home.x + Math.sin(a) * 35, 0, this.home.z + Math.sin(a * 1.7) * 18);
-    target.y = heightAt(target.x, target.z) + 2.2;
+    const th = heightAt(target.x, target.z);
+    if (th > -3) target.set(this.home.x, this.home.y, this.home.z); else target.y = Math.min(-1.5, th + 2.2);
     const d = new THREE.Vector3().subVectors(target, this.pos);
     const dp = new THREE.Vector3(diver.pos.x, diver.pos.y, diver.pos.z);
     const dd = dp.distanceTo(this.pos);
@@ -186,6 +194,7 @@ class Turtle {
     this.pos.addScaledVector(this.vel, dt);
     const gh = heightAt(this.pos.x, this.pos.z);
     if (this.pos.y < gh + 1.2) this.pos.y += (gh + 1.2 - this.pos.y) * dt;
+    this.pos.y = Math.min(this.pos.y, -0.8);
     this.g.position.copy(this.pos);
     this.g.lookAt(this.pos.clone().add(this.vel));
     const s = Math.sin(t * 1.4);
@@ -201,17 +210,19 @@ export function buildLife(siteKey, scene, world) {
   const schools = [];
   const H = world.heightAt;
   const add = (sp, count, x, z, aboveGround, spread, range, wander, orbit = 0) => {
-    const y = H(x, z) + aboveGround;
+    const y = Math.min(-1.5, H(x, z) + aboveGround);
     schools.push(new School(scene, SPECIES[sp], { count, home: new THREE.Vector3(x, y, z), spread, range, wander, orbit }, rnd));
   };
   let turtle = null;
   if (world.map) {
     // Özel harita: balık sürüleri mercan/kaya kümelerinin çevresinde; yoğunluk haritadan
     const m = world.map, dens = m.life?.fish ?? 1;
-    const hosts = m.objects.filter((o) => o.t !== 'grass');
+    // Ev noktası: en az 4 m sudaki nesneler (dalgakıran / kıyı kayaları ve sığ yosunlar sürü yeri olmaz)
+    const hosts = m.objects.filter((o) => o.t !== 'grass' && H(o.x, o.z) < -4);
     const pickHost = () => {
       if (hosts.length) { const o = hosts[Math.floor(rnd() * hosts.length)]; return [o.x, o.z]; }
-      return [(rnd() - 0.5) * m.size * 0.6, (rnd() - 0.5) * m.size * 0.6];
+      for (let k = 0; k < 40; k++) { const x = (rnd() - 0.5) * m.size * 0.6, z = (rnd() - 0.5) * m.size * 0.6; if (H(x, z) < -4) return [x, z]; }
+      return [0, 0];
     };
     if (dens > 0) {
       const plan = [['chromis', 60, 2, 3.5, 5, 0.03], ['anthias', 45, 1.5, 3, 4, 0.035], ['sergeant', 25, 2, 3, 8, 0.02], ['snapper', 22, 3, 4, 12, 0.015], ['chromis', 45, 1.8, 3, 5, 0.03], ['parrot', 3, 1.2, 6, 22, 0.01], ['grouper', 2, 0.8, 5, 16, 0.008]];

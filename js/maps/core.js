@@ -50,6 +50,7 @@ export const WATER_PRESETS = {
   tropical: { label: 'Tropik mavi', r: 0.32, gB: 0.62, sf: 0.43 },
   mediterranean: { label: 'Akdeniz laciverti', r: 0.34, gB: 0.5, sf: 0.39 },
   aegean: { label: 'Ege / Kaş mavisi', r: 0.35, gB: 0.34, sf: 0.34 },
+  saros: { label: 'Kuzey Ege / Saros', r: 0.36, gB: 0.68, sf: 0.36 },
   coastal: { label: 'Kıyı yeşili', r: 0.38, gB: 1.45, sf: 0.5 },
   murky: { label: 'Bulanık liman', r: 0.42, gB: 2.2, sf: 0.62 },
 };
@@ -58,7 +59,7 @@ export const WATER_DEFAULTS = {
   current: { speed: 0, heading: 90 }, surge: 0.3, waves: 0.8, sunElev: 58, sunAz: 150, particles: 1,
 };
 // Kaya tonu: kireçtaşı (açık), varsayılan, volkanik (koyu)
-export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', dark: 'Koyu (volkanik)' };
+export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', algae: 'Yosunlu (yeşilimsi)', dark: 'Koyu (volkanik)' };
 // Dalış bölgeleri: haritalar menüde ve editörde bunlara göre gruplanır. Bölgesi olmayan harita "Diğer"de görünür.
 export const REGIONS = { kas: 'Kaş', bodrum: 'Bodrum', ibrice: 'İbrice' };
 export const regionLabel = (r) => REGIONS[r] || (r === 'egitim' ? 'Eğitim' : 'Diğer');
@@ -854,6 +855,7 @@ export function encode(m) {
     objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s]),
     ...(m.route?.pts?.length ? { route: m.route } : {}),
     ...(m.entry ? { entry: m.entry } : {}),
+    ...(typeof m.farBoat === 'boolean' ? { farBoat: m.farBoat } : {}),
   };
 }
 
@@ -874,7 +876,7 @@ export function decode(j) {
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s]) => ({ t, x, z, r, s })),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
     boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ...(j.life || {}) }, updated: j.updated,
-    route: cleanRoute(j.route), entry: cleanEntry(j.entry),
+    route: cleanRoute(j.route), entry: cleanEntry(j.entry), farBoat: typeof j.farBoat === 'boolean' ? j.farBoat : undefined,
   };
 }
 
@@ -886,6 +888,8 @@ export function cleanEntry(e) {
   const h = Number.isFinite(e.heading) ? e.heading : 90;
   return { x: Math.round(e.x * 10) / 10, z: Math.round(e.z * 10) / 10, heading: Math.round(((h % 360) + 360) % 360) };
 }
+/** Uzakta demirli süs teknesi görünür mü: açıkça ayarlanmadıysa teknesiz (kıyı girişli) haritada yok */
+export const hasFarBoat = (m) => (typeof m.farBoat === 'boolean' ? m.farBoat : !m.entry);
 /** Pusula yönü → birim vektör (x doğu, z güney) */
 export const headingVec = (deg) => [Math.sin(deg * Math.PI / 180), -Math.cos(deg * Math.PI / 180)];
 /**

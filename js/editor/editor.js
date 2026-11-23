@@ -521,7 +521,7 @@ export function createEditor(engine) {
         <p class="ed-note">Dosya: <code>maps/${esc(map.id)}.json</code></p>`
         + sec('Zemin görünümü') + `<div class="ed-lbl">Kaya tonu</div>` + chips('rockTone', Object.entries(M.ROCK_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.rockTone)
         + sl('detail', 'Zemin ayrıntısı', 0, 2, 0.1, map.terrain.detail, 'Kum dalgacıkları ve kaya pürüzü')
-        + sec('Canlılar') + sl('fish', 'Balık yoğunluğu', 0, 3, 0.1, map.life.fish) + toggle('turtle', 'Kaplumbağa', map.life.turtle)
+        + sec('Canlılar') + sl('fish', 'Balık yoğunluğu', 0, 3, 0.1, map.life.fish) + toggle('turtle', 'Kaplumbağa', map.life.turtle) + toggle('farBoat', 'Uzakta demirli tekne (süs)', M.hasFarBoat(map))
         + sec('Özet') + `<dl class="ed-stats"><dt>Derinlik</dt><dd>${st.minDepth} – ${st.maxDepth} m</dd><dt>Ortalama</dt><dd>${st.meanDepth} m</dd><dt>Kaya</dt><dd>%${st.rockPct}</dd><dt>Posidonia</dt><dd>%${st.seagrassPct}</dd><dt>Nesne</dt><dd>${st.objectTotal}</dd></dl>`
         + (v.issues.length ? `<ul class="ed-issues">${v.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : note('Harita oynanabilir görünüyor.', 'ok'));
     } else if (tool === 'measure') {
@@ -656,6 +656,7 @@ export function createEditor(engine) {
     else if (k === 'rockTone') { map.terrain.rockTone = v; rebuild(); }
     else if (k === 'fish') map.life.fish = v;
     else if (k === 'turtle') map.life.turtle = v;
+    else if (k === 'farBoat') { map.farBoat = !!v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
     else if (k === 'kind' || k === 'description') map[k] = v;
     else if (k === 'region') map.region = v || null;
     if (k in w || k === 'speed' || k === 'heading') {

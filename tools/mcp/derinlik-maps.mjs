@@ -103,8 +103,8 @@ function summary(m, gridN = 0) {
     `Nesneler (${st.objectTotal}): ${Object.entries(st.objects).map(([k, n]) => `${k} ${n}`).join(', ') || 'yok'}`,
     `Su: ${JSON.stringify(m.water)}`,
     m.entry
-      ? `Kıyı girişi: x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${(-M.baseHeight(m, m.entry.x, m.entry.z)).toFixed(1)} m su)${(() => { const s = M.entryStand(m); return s ? `; hazırlık karada x ${s.x.toFixed(1)}, z ${s.z.toFixed(1)}` : '; arkasında kara yok'; })()}. Tekne kullanılmaz. Yaşam: ${JSON.stringify(m.life)}`
-      : `Tekne: x ${m.boat.x}, z ${m.boat.z}, baş yönü ${Math.round(((90 - m.boat.yaw * 180 / Math.PI) % 360 + 360) % 360)}° (pusula). Yaşam: ${JSON.stringify(m.life)}`,
+      ? `Kıyı girişi: x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${(-M.baseHeight(m, m.entry.x, m.entry.z)).toFixed(1)} m su)${(() => { const s = M.entryStand(m); return s ? `; hazırlık karada x ${s.x.toFixed(1)}, z ${s.z.toFixed(1)}` : '; arkasında kara yok'; })()}. Tekne kullanılmaz. Uzak süs teknesi: ${M.hasFarBoat(m) ? 'var' : 'yok'}. Yaşam: ${JSON.stringify(m.life)}`
+      : `Tekne: x ${m.boat.x}, z ${m.boat.z}, baş yönü ${Math.round(((90 - m.boat.yaw * 180 / Math.PI) % 360 + 360) % 360)}° (pusula). Uzak süs teknesi: ${M.hasFarBoat(m) ? 'var' : 'yok'}. Yaşam: ${JSON.stringify(m.life)}`,
     m.route?.pts?.length ? `Rota (${m.route.pts.length} nokta${m.route.loop ? ', kapalı' : ''}): ${M.routeLegs(m).map((l) => `${l.i}) ${Math.round(l.brg)}° ${l.dist.toFixed(0)} m${l.b.d !== undefined ? ` ↓${l.b.d}` : ''}${l.b.n ? ` "${l.b.n}"` : ''}`).join(' · ') || 'tek nokta'}` : 'Rota: yok.',
     v.issues.length ? `Uyarılar: ${v.issues.join(' | ')}` : 'Doğrulama: sorun yok.',
   ];
@@ -287,8 +287,8 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
-    name: 'set_info', description: 'Ad, tür, açıklama, zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone: light = açık kireçtaşı ör. Kaş/Ege, default, dark = volkanik), balık yoğunluğu (fish 0..3), kaplumbağa.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' } } },
+    name: 'set_info', description: 'Ad, tür, açıklama, zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), balık yoğunluğu (fish 0..3), kaplumbağa, uzakta demirli süs teknesi (far_boat).',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' } } },
   },
   {
     name: 'render_preview',
@@ -534,6 +534,7 @@ const HANDLERS = {
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
     if (a.fish !== undefined) m.life.fish = a.fish;
     if (a.turtle !== undefined) m.life.turtle = a.turtle;
+    if (a.far_boat !== undefined) m.farBoat = !!a.far_boat;
     store(m);
     return text(summary(m));
   },

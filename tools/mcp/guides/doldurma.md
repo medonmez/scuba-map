@@ -43,6 +43,8 @@
 
 - **Akdeniz yazı:** `mediterranean`, görüş 25–40 m, yüzey 24–27 °C, dip 17–22 °C, termoklin 12–20 m.
 - **Kaş / Ege:** `aegean`, görüş 35–45 m. `set_info rock_tone:"light"` (açık kireçtaşı).
+- **Kuzey Ege / Saros (İbrice):** `saros` (mavi-yeşil), görüş 18–25 m, yüzey 20–23 °C, dip 15–17 °C. `rock_tone:"algae"` (yosunlu, yeşilimsi kaya). Kumluk sığda su açık camgöbeği, kayalıkta yeşile döner.
+- **Kayalık zemin:** Kaya nesnelerinin yoğun olduğu bant çoğu zaman kaya zemindir. Nesneleri koymak yetmez; o bandın dış hattını (nesnelerin çevresine ~9 m pay) `paint_layer rock` ile boya, kumlu giriş gibi bölgeleri dışarıda bırak. Emin değilsen hangi bölümün kum, hangisinin kaya olduğunu sor.
 - **Kıyı ya da liman:** `coastal` / `murky`, görüş 6–15 m.
 - **Tropik:** `tropical`, görüş 25–40 m, 26–29 °C.
 - **Akıntı:** `current_heading` akıntının **aktığı** pusula yönüdür.
@@ -55,6 +57,7 @@
   - `heading_deg` açık denize, rotanın ilk ayağına bakan yön.
   - Oyuncu hazırlığı bu noktanın arkasında karada ayakta yapar (araç bulduğu noktayı ve mesafeyi söyler); Enter ile girişte yüzeyde suya girer. Tekne gizlenir, dalış sonunda çıkış mesafesi girişe göre ölçülür.
   - Rota `start_at_boat` ile giriş noktasından başlar. `remove:true` tekneye döndürür.
+- **Uzakta demirli süs teknesi:** Atmosfer için, çarpışmasız. Tekneli haritada varsayılan açık, kıyı girişli haritada kapalı. `set_info far_boat:false` ile kapat (kullanıcı bölgede tekne istemiyorsa).
 - **Tekne** (`set_boat`):
   - Dalış alanının yakınında, en az 3–5 m suda olsun.
   - Çizimde yeri varsa oraya koy.
