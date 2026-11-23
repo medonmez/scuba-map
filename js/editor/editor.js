@@ -9,6 +9,12 @@ import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl ';
+// Logo: iç içe eş derinlik eğrileri (haritadaki bir banko); en içteki vurgu renginde
+const LOGO_PATHS = ['M22.6 12.4C22.8 14 21.9 16.2 20.9 17.5C19.9 18.9 18.2 19.9 16.8 20.6C15.3 21.3 13.6 21.8 12 21.7C10.4 21.7 8.7 21.1 7.4 20.3C6.1 19.5 5.1 18.2 4.3 16.8C3.5 15.5 2.6 14 2.4 12.4C2.1 10.8 1.9 8.5 2.6 7C3.3 5.5 5.2 3.9 6.7 3.3C8.3 2.7 10.4 3.3 12 3.6C13.6 4 14.7 4.7 16.1 5.3C17.4 6 19.1 6.5 20.2 7.7C21.3 8.8 22.5 10.8 22.6 12.4Z',
+  'M20 11.4C20 12.6 19 14.2 18.2 15.1C17.3 16 16.1 16.8 14.9 17C13.8 17.3 12.4 17.3 11.3 16.9C10.3 16.5 9.4 15.6 8.6 14.7C7.8 13.8 6.9 12.6 6.6 11.4C6.4 10.2 6.6 8.1 7.3 7.2C8.1 6.3 10.1 5.9 11.3 5.8C12.5 5.7 13.5 6.3 14.6 6.7C15.8 7 17.2 7 18.1 7.8C18.9 8.6 20 10.2 20 11.4Z',
+  'M16.8 10.6C16.9 11.2 16.3 12.1 15.9 12.5C15.4 12.8 14.6 12.8 14 12.8C13.4 12.7 12.8 12.6 12.3 12.3C11.9 11.9 11.2 11.2 11.2 10.6C11.1 10 11.7 9.1 12.1 8.7C12.6 8.4 13.4 8.4 14 8.4C14.6 8.5 15.2 8.6 15.7 8.9C16.1 9.3 16.8 10 16.8 10.6Z'];
+const LOGO = `<svg class="ed-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="${LOGO_PATHS[0]}" opacity=".45"/><path d="${LOGO_PATHS[1]}" opacity=".75"/><path class="c" d="${LOGO_PATHS[2]}"/></svg>`;
 
 const ICON = {
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
@@ -28,7 +34,14 @@ const ICON = {
   play: 'M7 4.5v15l12.5-7.5z',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   unlock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 6.9-.8',
-  logo: 'M2 9c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-.5M2 14c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-.5M12 18v3m-2-1.5 2 1.5 2-1.5',
+  layers: 'M12 3 2.5 8 12 13l9.5-5zM2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5',
+  history: 'M3.5 12a8.5 8.5 0 1 0 2.5-6M3 4v4.5h4.5M12 7.5V12l3 2',
+  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
+  close: 'M6 6l12 12M18 6 6 18',
+  arrow: 'M5 12h14m-5-5 5 5-5 5',
+  more: 'M6 12h.01M12 12h.01M18 12h.01',
+  eye: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  eyeOff: 'M3 3l18 18M10.6 6a10 10 0 0 1 1.4-.1c6.4 0 10 6.1 10 6.1a17 17 0 0 1-3 3.6M6.3 6.6A17 17 0 0 0 2 12s3.6 6.5 10 6.5a9.6 9.6 0 0 0 4.3-1M9.9 10a2.5 2.5 0 0 0 3.6 3.6',
 };
 
 const TOOLS = [
@@ -79,7 +92,6 @@ const LINE_TOOLS = ['contour', 'carve', 'line'];
 const PANEL_ONLY = ['water', 'info', 'ref'];
 const MIX_LABELS = { coral_mix: 'Mercan karışık', reef_mix: 'Resif karışık', med_mix: 'Akdeniz kayalığı', med_life: 'Akdeniz canlıları', rubble: 'Kaya döküntüsü' };
 
-const CAM_HINT = 'Sağ tık: döndür · Orta tık / WASD: kaydır · Tekerlek: yakınlaş · T: üstten · F: ortala';
 const HINTS = {
   sculpt: 'Sol tık + sürükle: uygula · [ ] veya Shift+tekerlek: fırça boyutu',
   flatten: 'Sol tık + sürükle: düzle · Alt+tık: hedef derinliği al',
@@ -198,6 +210,8 @@ function setLine(l, pts) {
 const PREF_KEY = 'derinlik.editor';
 const REF_KEY = (id) => `derinlik.ref.${id}`;
 const RECENT_KEY = 'derinlik.recent';
+const DRAFT_KEY = 'derinlik.draft';
+const LAYER_KEY = 'derinlik.layers';
 
 export function createEditor(engine) {
   const { camera, canvas } = engine;
@@ -205,6 +219,10 @@ export function createEditor(engine) {
   let tool = 'raise', view = 'depth', active = false, dirty = false, onDisk = false;
   // Ana şifre bu oturumda bir kez doğru girildiyse hatırlanır (yalnız bellekte); camSave: Menü'ye geçerken kamera
   let unlockPw = null, camSave = null;
+  // Katman görünürlüğü (yalnız editörde; oyunu etkilemez), sunucu durumu, son kayıt saati, taslak zamanlayıcısı
+  const layers = { objects: true, grass: true, life: true, surface: true, route: true };
+  try { Object.assign(layers, JSON.parse(localStorage.getItem(LAYER_KEY) || '{}')); } catch { /* yok say */ }
+  let srvOk = null, lastSaved = null, draftT = 0, mapList = [];
   const brush = {
     radius: 8, strength: 0.5, falloff: 0.6, flatMode: 'pick', target: 10,
     rampMode: 'terrain', rampFrom: 5, rampTo: 20, rampStrength: 1,
@@ -301,16 +319,16 @@ export function createEditor(engine) {
     root.id = 'editor';
     root.innerHTML = `
       <header class="ed-top">
-        <button class="ed-menubtn" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller. Açık harita olduğu gibi kalır.">${ico(ICON.menu)}<span>Menü</span></button>
-        <div class="ed-brand" data-act="home" title="Başlangıç ekranı (açık haritayı kapatır)">${ico(ICON.logo)}<b>${APP_NAME}</b></div>
+        <div class="ed-brand ed-homeonly">${LOGO}<b>${APP_NAME}</b></div>
+        <button class="ed-go ed-mapbar" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">${ico(ICON.play)}Dalışı dene</button>
         <div class="ed-title ed-mapbar">
           <input id="edName" class="ed-name" maxlength="48" spellcheck="false" aria-label="Harita adı" title="Harita adı — değiştirmek için tıkla">
           <span class="ed-metarow"><button id="edLock" class="ed-lock" data-act="lockInfo"></button><span id="edMeta" class="ed-meta"></span></span>
         </div>
         <div class="ed-seg ed-mapbar" id="edView" role="group" aria-label="Görünüm">
-          <button data-view="natural" title="Oyundaki görünüm: su rengi, sis, ışık (Tab)">Doğal</button>
-          <button data-view="clear" title="Sissiz, net görünüm (Tab)">Net</button>
           <button data-view="depth" title="Renk bantları, eş derinlik çizgileri ve 10 m ızgara (Tab)">Derinlik</button>
+          <button data-view="clear" title="Sissiz, net görünüm (Tab)">Net</button>
+          <button data-view="natural" title="Oyundaki görünüm: su rengi, sis, ışık (Tab)">Doğal</button>
         </div>
         <span class="ed-mapbar ed-icos">
         <button class="ed-ico" data-act="top" title="Üstten bak (T)">${ico(ICON.top)}</button>
@@ -318,33 +336,39 @@ export function createEditor(engine) {
         <button class="ed-ico" data-act="fly" id="edFlyBtn" title="Uçuş modu (G): sağ tık basılı bak, WASD ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri">${ico(ICON.fly)}</button>
         <button class="ed-ico" data-act="diver" id="edDiverBtn" title="Su altı bakışı (H): imlecin altındaki noktaya dalgıç gözüyle in, oyundaki ışık ve renklerle etrafa bak">${ico(ICON.diver)}</button>
         <button class="ed-ico" data-act="mini" id="edMiniBtn" title="Mini harita (N)">${ico(ICON.mini)}</button>
+        <div class="ed-dd"><button class="ed-ico" data-pop="edLayers" title="Katmanlar: nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı geçici gizle">${ico(ICON.layers)}</button><div class="ed-pop ed-menu hidden" id="edLayers" role="menu"></div></div>
         </span>
         <div class="ed-spacer"></div>
+        <button class="ed-cmd" data-act="palette" title="Komut paleti: araç, eylem ya da harita ara (Ctrl+K)">${ico(ICON.search)}<span>Ara</span><kbd>${MOD}K</kbd></button>
         <span class="ed-mapbar ed-icos">
         <button class="ed-ico" data-act="undo" id="edUndo" title="Geri al (Ctrl+Z)">${ico(ICON.undo)}</button>
         <button class="ed-ico" data-act="redo" id="edRedo" title="Yinele (Ctrl+Shift+Z)">${ico(ICON.redo)}</button>
+        <div class="ed-dd"><button class="ed-ico" data-pop="edHist" id="edHistBtn" title="Geçmiş: adımlar listesi, birine tıklayınca oraya dön">${ico(ICON.history)}</button><div class="ed-pop ed-menu ed-hist hidden" id="edHist" role="menu"></div></div>
         </span>
-        <div class="ed-dd">
-          <button class="ed-btn" data-act="file" aria-haspopup="menu" aria-expanded="false">Dosya ${ico(ICON.caret)}</button>
-          <div class="ed-menu hidden" id="edMenu" role="menu">
+        <div class="ed-dd ed-mapbar">
+          <button class="ed-btn" data-pop="edMenu" aria-haspopup="menu" aria-expanded="false">Dosya ${ico(ICON.caret)}</button>
+          <div class="ed-pop ed-menu hidden" id="edMenu" role="menu">
             <button role="menuitem" data-act="new"><b>Yeni harita…</b><small>Boş ya da hazır şablondan başla</small></button>
             <button role="menuitem" data-act="open"><b>Haritalar…</b><small>Resmî haritaları ve Çalışmalarım'ı aç ya da sil</small></button>
-            <button role="menuitem" data-act="saveas" class="ed-needmap"><b>Kopyasını kaydet…</b><small>Yeni adla Çalışmalarım'a ayrı bir harita olarak sakla</small></button>
-            <button role="menuitem" data-act="publish" class="ed-needmap ed-onlywork"><b>Resmî haritalara ekle…</b><small>Bu çalışmayı bölgenin resmî haritası yap (ana şifre)</small></button>
-            <button role="menuitem" data-act="closeMap" class="ed-needmap"><b>Haritayı kapat</b><small>Başlangıç ekranına dön</small></button>
+            <button role="menuitem" data-act="saveas"><b>Kopyasını kaydet…</b><small>Yeni adla Çalışmalarım'a ayrı bir harita olarak sakla</small></button>
+            <button role="menuitem" data-act="publish"><b>Resmî haritalara ekle…</b><small>Bu çalışmayı bölgenin resmî haritası yap (ana şifre)</small></button>
             <div class="ed-msep">Dosya olarak taşı</div>
-            <button role="menuitem" data-act="export" class="ed-needmap"><b>Bilgisayara indir (.json)</b><small>Yedek almak ya da başkasıyla paylaşmak için</small></button>
+            <button role="menuitem" data-act="export"><b>Bilgisayara indir (.json)</b><small>Yedek almak ya da başkasıyla paylaşmak için</small></button>
             <button role="menuitem" data-act="import"><b>Bilgisayardan yükle (.json)</b><small>İndirilmiş bir harita dosyasını editörde aç</small></button>
           </div>
         </div>
         <button class="ed-save ed-mapbar" data-act="save" id="edSave"></button>
-        <button class="ed-go ed-mapbar" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">${ico(ICON.play)}Dalışı dene</button>
+        <button class="ed-btn ed-close ed-mapbar" data-act="closeMap" title="Haritayı kapat ve başlangıç ekranına dön">${ico(ICON.close)}Haritayı kapat</button>
+        <button class="ed-simbtn ed-homeonly" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller">Simülasyona git${ico(ICON.arrow)}</button>
       </header>
       <nav class="ed-tools" id="edTools" aria-label="Araçlar">${TOOLS.map((g) => `<div class="ed-group"><span>${g.group}</span>${g.items.map((t) => `
         <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em><kbd>${t.key}</kbd></button>`).join('')}</div>`).join('')}
       </nav>
       <aside class="ed-panel" id="edPanel"></aside>
-      <footer class="ed-status"><span id="edCamD" class="ed-camd" title="Kameranın bulunduğu noktanın derinliği"></span><span id="edCursor">—</span><span class="ed-hints"><b id="edHint"></b><span class="ed-cam"> · ${CAM_HINT}</span></span></footer>
+      <footer class="ed-status"><span id="edCamD" class="ed-camd" title="Kameranın bulunduğu noktanın derinliği"></span><span id="edCursor">—</span><span class="ed-hints"><b id="edHint"></b></span><span id="edInfo" class="ed-info"></span><button class="ed-keys" data-act="keys" title="Klavye kısayolları (?)"><kbd>?</kbd>Kısayollar</button></footer>
+      <div class="ed-scale" id="edScale"><i></i><span></span></div>
+      <div class="ed-pal hidden" id="edPal"><div class="ed-palbox" role="dialog" aria-label="Komut paleti">${ico(ICON.search)}<input id="edPalIn" placeholder="Araç, eylem ya da harita ara…" spellcheck="false" autocomplete="off"><ul id="edPalList" role="listbox"></ul></div></div>
+      <div class="ed-ctx hidden" id="edCtx" role="menu"></div>
       <div class="ed-north" id="edNorth" title="Kuzey">${ico(ICON.north)}<span>K</span></div>
       <div class="ed-tip hidden" id="edTip"></div>
       <div class="ed-toast" id="edToast"></div>
@@ -373,6 +397,7 @@ export function createEditor(engine) {
       if (e.key === 'Enter') { e.preventDefault(); finishAsk(true); } else if (e.key === 'Escape') { e.preventDefault(); finishAsk(false); }
     });
     askIn.addEventListener('blur', () => { if (askCb) finishAsk(true); });
+    bindPalette();
     $('#edImg', root).addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadRefFile(f); });
   }
 
@@ -397,12 +422,15 @@ export function createEditor(engine) {
     sb.innerHTML = (off && !unlockPw ? ico(ICON.lock) : '') + (dirty ? '<i></i>Kaydet' : onDisk ? `${ico(ICON.check)}Kaydedildi` : 'Kaydet');
     sb.title = off && !unlockPw ? `Resmî harita: maps/${map.id}.json üzerine kaydetmek ana şifre ister (Ctrl+S)` : `maps/${map.id}.json dosyasına kaydeder (Ctrl+S)`;
     root.querySelector('[data-act="publish"]')?.classList.toggle('hidden', off);
+    setInfo();
     miniDirty();
   }
   function updateUndoUi() {
     if (!root) return;
     $('#edUndo', root).disabled = !undo.length;
     $('#edRedo', root).disabled = !redo.length;
+    $('#edHistBtn', root).disabled = !undo.length && !redo.length;
+    if (!$('#edHist', root).classList.contains('hidden')) renderHistory();
   }
 
   // ------------------------------------------------------------------ paneller
@@ -1171,8 +1199,9 @@ export function createEditor(engine) {
   }
 
   const snapState = () => ({ h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, rt: map.route ? structuredClone(map.route) : null });
-  function snapshot() {
-    undo.push(snapState());
+  function snapshot(label) {
+    const st = snapState(); st.label = label || toolDef(tool).label;
+    undo.push(st);
     if (undo.length > 40) undo.shift();
     redo.length = 0;
     updateUndoUi();
@@ -1193,8 +1222,9 @@ export function createEditor(engine) {
   function doUndo(r = false) {
     const from = r ? redo : undo, to = r ? undo : redo;
     if (!from.length) return toast(r ? 'Yinelenecek adım yok' : 'Geri alınacak adım yok');
-    to.push(snapState());
-    restore(from.pop());
+    const s = from.pop(), cur = snapState(); cur.label = s.label;
+    to.push(cur);
+    restore(s);
     updateUndoUi();
   }
 
@@ -1412,7 +1442,7 @@ export function createEditor(engine) {
   }
   function drawRoute() {
     const R = map?.route, labels = [];
-    if (!R?.pts?.length) return labels;
+    if (!R?.pts?.length || !layers.route) return labels;
     const on = tool === 'route', P = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts;
     const line = [];
     for (let k = 1; k < P.length; k++) line.push(...drape(P[k - 1].x, P[k - 1].z, P[k].x, P[k].z, Math.max(4, Math.ceil(Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z) / 1.5)), 0.35));
@@ -1622,11 +1652,21 @@ export function createEditor(engine) {
   }
 
   // ------------------------------------------------------------------ eylemler
-  const menuEl = () => $('#edMenu', root);
+  // Açılır pencereler (Dosya, Katmanlar, Geçmiş) ve bağlam menüsü
+  const anyPopOpen = () => !!root?.querySelector('.ed-pop:not(.hidden)') || !$('#edCtx', root)?.classList.contains('hidden');
   function closeMenu() {
     if (!root) return;
-    menuEl().classList.add('hidden');
-    root.querySelector('[data-act="file"]').setAttribute('aria-expanded', 'false');
+    root.querySelectorAll('.ed-pop').forEach((p) => p.classList.add('hidden'));
+    root.querySelectorAll('[data-pop]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    $('#edCtx', root)?.classList.add('hidden');
+  }
+  function togglePop(b) {
+    const el = $('#' + b.dataset.pop, root), open = el.classList.contains('hidden');
+    closeMenu();
+    if (!open) return;
+    if (b.dataset.pop === 'edLayers') renderLayers();
+    if (b.dataset.pop === 'edHist') renderHistory();
+    el.classList.remove('hidden'); b.setAttribute('aria-expanded', 'true');
   }
   function setTool(id) {
     if (id === tool) return;
@@ -1635,9 +1675,14 @@ export function createEditor(engine) {
   }
 
   async function onClick(e) {
-    if (!e.target.closest('.ed-dd')) closeMenu();
-    const b = e.target.closest('button, [data-act]');
+    if (!e.target.closest('.ed-dd, .ed-ctx')) closeMenu();
+    const b = e.target.closest('button, [data-act], [data-openmap]');
     if (!b || b.disabled) return;
+    if (b.dataset.pop) return togglePop(b);
+    if (b.dataset.cardmenu) { e.stopPropagation(); return cardMenu(b.dataset.cardmenu, b.getBoundingClientRect()); }
+    if (b.dataset.ctx) return ctxAction(b.dataset.ctx, b.dataset.id);
+    if (b.dataset.layer) return toggleLayer(b.dataset.layer);
+    if (b.dataset.hist !== undefined) return jumpHistory(+b.dataset.hist);
     if (b.dataset.openmap) return openById(b.dataset.openmap);
     if (b.dataset.tool) return setTool(b.dataset.tool);
     if (b.dataset.view) { view = b.dataset.view; applyView(); return; }
@@ -1652,16 +1697,21 @@ export function createEditor(engine) {
     }
     const act = b.dataset.act;
     if (!act) return;
-    if (act !== 'file') closeMenu();
-    if (!map && b.closest('.ed-needmap, .ed-mapbar')) return;
+    closeMenu();
+    if (!map && b.closest('.ed-mapbar')) return;
+    return doAct(act, b);
+  }
+
+  // Eylemler: düğmeler, komut paleti ve kısayollar aynı yerden çalışır
+  function doAct(act, b = null) {
+    const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
+    if (!map && MAP_ACTS.has(act)) return;
     switch (act) {
-      case 'file': {
-        const open = menuEl().classList.toggle('hidden') === false;
-        b.setAttribute('aria-expanded', String(open));
-        return;
-      }
       case 'menu': return engine.exitToMenu();
-      case 'home': return map ? confirmLeave(closeMap) : undefined;
+      case 'palette': return openPalette();
+      case 'draftRestore': return restoreDraft();
+      case 'draftDrop': clearDraft(); return renderWelcome();
+      case 'keys': return shortcutsDialog();
       case 'closeMap': return confirmLeave(closeMap);
       case 'publish': return publishDialog();
       case 'lockInfo': return lockInfo();
@@ -1716,7 +1766,8 @@ export function createEditor(engine) {
     try {
       const where = await engine.saveMap(map, { password: pw });
       if (password) unlockPw = password;
-      dirty = false; onDisk = true; setMeta(); pushRecent(map.id);
+      srvOk = where === 'server'; lastSaved = new Date();
+      dirty = false; onDisk = true; clearDraft(); setMeta(); pushRecent(map.id);
       toast(where === 'server' ? `Kaydedildi: maps/${map.id}.json` : 'Sunucu yok — tarayıcıya kaydedildi', where === 'server' ? 'good' : '');
     } catch (err) {
       if (err.locked) { unlockPw = null; setMeta(); return lockedDialog(true); }
@@ -1788,12 +1839,13 @@ export function createEditor(engine) {
     });
   }
 
-  function exportMap() {
-    const blob = new Blob([JSON.stringify(M.encode(map))], { type: 'application/json' });
+  function exportMap() { if (map) downloadMap(map); }
+  function downloadMap(m) {
+    const blob = new Blob([JSON.stringify(M.encode(m))], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `${map.id}.json`; a.click();
+    a.href = URL.createObjectURL(blob); a.download = `${m.id}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    toast(`${map.id}.json indirildi`);
+    toast(`${m.id}.json indirildi`);
   }
 
   async function importFile(f) {
@@ -1822,9 +1874,10 @@ export function createEditor(engine) {
     else toast('Görüntü ya da .json harita dosyası bırak', 'bad');
   }
 
-  function modal(html, bind) {
+  function modal(html, bind, cls = '') {
+    closePalette(); closeMenu();
     const md = $('#edModal', root);
-    md.innerHTML = `<div class="ed-dialog" role="dialog" aria-modal="true">${html}</div>`;
+    md.innerHTML = `<div class="ed-dialog ${cls}" role="dialog" aria-modal="true">${html}</div>`;
     md.classList.remove('hidden');
     const close = () => md.classList.add('hidden');
     md.onclick = (e) => { if (e.target === md || e.target.closest('[data-close]')) close(); };
@@ -1837,7 +1890,7 @@ export function createEditor(engine) {
     modal(`<h3>Kaydedilmemiş değişiklikler</h3><p><b>${esc(map.name)}</b> haritasında kaydedilmemiş değişiklikler var.</p>
       <div class="ed-actions"><button class="ed-go" data-a="save">Kaydet ve devam et</button><button class="ed-btn" data-a="discard">Kaydetmeden devam et</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
       md.querySelector('[data-a="save"]').onclick = async () => { close(); await save(); if (!dirty) next(); };
-      md.querySelector('[data-a="discard"]').onclick = () => { close(); dirty = false; next(); };
+      md.querySelector('[data-a="discard"]').onclick = () => { close(); dirty = false; clearDraft(); next(); };
     });
   }
 
@@ -1918,22 +1971,217 @@ export function createEditor(engine) {
         if (map?.id === id) return close();
         close(); openById(id);
       }));
-      md.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      md.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Emin misin?'; return; }
-        const id = b.dataset.del;
-        const del = async (password) => {
-          try { await engine.deleteMap(id, { password }); } catch (err) {
-            if (err.locked) { unlockPw = null; return passwordModal({ title: 'Resmî haritayı sil', okLabel: 'Şifreyle sil', wrong: !!password, body: '<p>Resmî bir haritayı silmek ana şifre ister. Dosya <code>maps/.trash</code> klasörüne taşınır.</p>' }, (pw) => { unlockPw = pw; del(pw); }); }
-            return toast(err.message, 'bad');
-          }
-          if (map?.id === id) { onDisk = false; dirty = true; setMeta(); }
-          toast('Harita çöp klasörüne taşındı (maps/.trash)');
-          openDialog(); if (!map) renderWelcome();
-        };
-        if (b.dataset.off === '1' && !unlockPw) { close(); return passwordModal({ title: 'Resmî haritayı sil', okLabel: 'Şifreyle sil', body: '<p>Resmî bir haritayı silmek ana şifre ister. Dosya <code>maps/.trash</code> klasörüne taşınır.</p>' }, (pw) => { unlockPw = pw; del(pw); }); }
-        del(unlockPw);
+        if (b.dataset.off === '1' && !unlockPw) close();
+        deleteFlow(b.dataset.del, b.dataset.off === '1', () => { openDialog(); if (!map) renderWelcome(); });
       }));
     });
+  }
+
+
+  // ------------------------------------------------------------------ durum çubuğu
+  const hhmm = (d) => d.toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' });
+  function setInfo() {
+    const el = root && $('#edInfo', root);
+    if (!el) return;
+    const srv = srvOk === null ? '' : `<span class="ed-dot ${srvOk ? 'ok' : 'off'}"></span>${srvOk ? 'Sunucu' : 'Sunucu yok · tarayıcıya kaydedilir'}`;
+    const st = !map ? '' : dirty ? '<span class="ed-dot warn"></span>Kaydedilmemiş değişiklik' : lastSaved ? `Kaydedildi ${hhmm(lastSaved)}` : onDisk ? 'Kaydedildi' : 'Henüz kaydedilmedi';
+    el.innerHTML = [srv, map ? `<code>maps/${esc(map.id)}.json</code>` : '', st].filter(Boolean).join('<i>·</i>');
+  }
+  async function checkServer() { srvOk = await engine.serverOk(); setInfo(); }
+
+  // ------------------------------------------------------------------ katmanlar
+  const LAYERS = [['objects', 'Nesneler', 'Kayalar, mercanlar, yapılar'], ['grass', 'Posidonia', 'Çayır halısı ve tutamları'], ['life', 'Balıklar', 'Sürüler ve kaplumbağa'], ['surface', 'Su yüzeyi', 'Dalgalı yüzey'], ['route', 'Dalış rotası', 'Rota çizgisi ve noktaları']];
+  function renderLayers() {
+    const row = (k, l, d, on) => `<button class="ed-lyr${on ? '' : ' off'}" data-layer="${k}" role="menuitemcheckbox" aria-checked="${on}">${ico(on ? ICON.eye : ICON.eyeOff)}<span><b>${l}</b><small>${d}</small></span></button>`;
+    $('#edLayers', root).innerHTML = `<div class="ed-msep first">Katmanlar <small>yalnız editörde</small></div>`
+      + LAYERS.map(([k, l, d]) => row(k, l, d, layers[k])).join('')
+      + (ref.data ? row('ref', 'Referans görüntü', esc(ref.name || 'Uydu / çizim'), ref.on) : '');
+  }
+  function toggleLayer(k) {
+    if (k === 'ref') { ref.on = !ref.on; updateRef(); persistRef(false); if (tool === 'ref') renderPanel(); }
+    else { layers[k] = !layers[k]; try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch { /* yok say */ } }
+    applyLayers(); renderLayers();
+    const hidden = LAYERS.filter(([key]) => !layers[key]).length;
+    $('[data-pop="edLayers"]', root).classList.toggle('on', hidden > 0);
+  }
+  function applyLayers(all = false) {
+    engine.scene?.traverse((o) => { const l = o.userData.layer; if (l && l in layers) o.visible = all || layers[l]; });
+  }
+
+  // ------------------------------------------------------------------ geçmiş
+  function renderHistory() {
+    const n = undo.length, items = [];
+    for (let k = n + redo.length; k >= 1; k--) {
+      const label = k <= n ? undo[k - 1].label : redo[redo.length - (k - n)].label;
+      items.push(`<button class="ed-hi${k === n ? ' cur' : ''}${k > n ? ' fut' : ''}" data-hist="${k}"><i></i>${esc(label || 'Düzenleme')}</button>`);
+    }
+    items.push(`<button class="ed-hi base${n === 0 ? ' cur' : ''}" data-hist="0"><i></i>${undo.length >= 40 ? 'Saklanan en eski hâl' : 'Açılış'}</button>`);
+    $('#edHist', root).innerHTML = `<div class="ed-msep first">Geçmiş <small>${n} adım${redo.length ? ` · ${redo.length} ileri` : ''}</small></div><div class="ed-hlist">${items.join('')}</div>`;
+  }
+  // Geçmişte n. adımın sonrasına git (0 = ilk hâl); ara hâller kurulmadan tek seferde
+  function jumpHistory(n) {
+    if (!map || n === undo.length || n < 0 || n > undo.length + redo.length) return;
+    let cur = snapState();
+    while (undo.length > n) { const st = undo.pop(); cur.label = st.label; redo.push(cur); cur = st; }
+    while (undo.length < n && redo.length) { const st = redo.pop(); cur.label = st.label; undo.push(cur); cur = st; }
+    restore(cur); updateUndoUi(); renderHistory();
+  }
+
+  // ------------------------------------------------------------------ ölçek çubuğu
+  const NICE = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+  let scaleKey = '';
+  function updateScale() {
+    const el = $('#edScale', root), H = canvas.clientHeight;
+    if (diverPrev || !H) { if (scaleKey !== 'off') { el.classList.add('hidden'); scaleKey = 'off'; } return; }
+    const d = fly ? Math.max(5, camera.position.y - world.heightAt(camera.position.x, camera.position.z)) : camera.position.distanceTo(controls.target);
+    const mpp = (2 * d * Math.tan(camera.fov * Math.PI / 360)) / H;
+    const len = NICE.filter((v) => v / mpp <= 140).pop() || NICE[0], px = Math.round(len / mpp);
+    const key = `${len}|${px}`;
+    if (key === scaleKey) return;
+    scaleKey = key; el.classList.remove('hidden');
+    el.querySelector('i').style.width = px + 'px';
+    el.querySelector('span').textContent = len >= 1000 ? `${len / 1000} km` : `${len} m`;
+  }
+
+  // ------------------------------------------------------------------ taslak kurtarma
+  function writeDraft() {
+    if (!map || !dirty) return;
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), onDisk, data: M.encode(map) })); } catch { /* kota dolu */ }
+  }
+  function readDraft() { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); return d?.data?.format === M.FORMAT ? d : null; } catch { return null; } }
+  function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch { /* yok say */ } }
+  function restoreDraft() {
+    const d = readDraft();
+    if (!d) return renderWelcome();
+    try {
+      const m = M.decode(d.data);
+      load(m, !!d.onDisk); dirty = true; setMeta();
+      toast(`${m.name} taslağı geri yüklendi — saklamak için Kaydet`, 'good');
+    } catch (err) { toast('Taslak okunamadı: ' + err.message, 'bad'); clearDraft(); renderWelcome(); }
+  }
+
+  // ------------------------------------------------------------------ komut paleti
+  let palItems = [], palSel = 0;
+  const trLow = (t) => String(t).toLocaleLowerCase('tr');
+  function commands() {
+    const c = [], add = (g, l, run, k = '') => c.push({ g, l, run, k });
+    if (map) {
+      add('Dosya', 'Kaydet', () => save(), `${MOD}S`);
+      add('Dosya', 'Kopyasını kaydet…', saveAsDialog);
+      if (!map.official) add('Dosya', 'Resmî haritalara ekle…', publishDialog);
+      add('Dosya', 'Bilgisayara indir (.json)', exportMap);
+      add('Dosya', 'Haritayı kapat', () => confirmLeave(closeMap));
+      add('Dalış', 'Dalışı dene', () => doAct('test'));
+      for (const t of ALL_TOOLS) add('Araç', t.label, () => setTool(t.id), t.key);
+      for (const [v, l] of [['depth', 'Derinlik'], ['clear', 'Net'], ['natural', 'Doğal']]) add('Görünüm', l, () => { view = v; applyView(); });
+      add('Kamera', 'Üstten bak', topView, 'T'); add('Kamera', 'Haritayı ortala', () => frameCamera(), 'F');
+      add('Kamera', 'Uçuş modu', toggleFly, 'G'); add('Kamera', 'Su altı bakışı', () => (diverPrev ? exitDiver() : enterDiver()), 'H');
+      add('Kamera', 'Mini harita aç/kapat', () => doAct('mini'), 'N');
+      add('Düzen', 'Geri al', () => doUndo(false), `${MOD}Z`); add('Düzen', 'Yinele', () => doUndo(true), `${MOD}⇧Z`);
+      for (const [k, l] of LAYERS) add('Katman', `${l}: ${layers[k] ? 'gizle' : 'göster'}`, () => toggleLayer(k));
+    }
+    add('Dosya', 'Yeni harita…', () => confirmLeave(newDialog));
+    add('Dosya', 'Haritalar…', () => confirmLeave(openDialog));
+    add('Dosya', 'Bilgisayardan yükle (.json)…', () => $('#edFile', root).click());
+    if (!map) add('Dalış', 'Simülasyona git', () => engine.exitToMenu());
+    add('Yardım', 'Klavye kısayolları', shortcutsDialog, '?');
+    for (const m of mapList) if (m.id !== map?.id) add('Harita', m.name, () => openById(m.id), m.official ? M.regionLabel(m.region) : 'Çalışmalarım');
+    return c;
+  }
+  async function openPalette() {
+    closeMenu();
+    const pal = $('#edPal', root), inp = $('#edPalIn', root);
+    pal.classList.remove('hidden'); inp.value = ''; renderPalette(); inp.focus();
+    try { mapList = await engine.listMaps(); if (!pal.classList.contains('hidden')) renderPalette(); } catch { /* sunucu yok */ }
+  }
+  function closePalette() { $('#edPal', root).classList.add('hidden'); }
+  function renderPalette() {
+    const q = trLow($('#edPalIn', root).value.trim()).split(/\s+/).filter(Boolean);
+    palItems = commands().filter((c) => { const t = trLow(`${c.g} ${c.l} ${c.k}`); return q.every((w) => t.includes(w)); }).slice(0, 14);
+    palSel = 0; paintPalette();
+  }
+  function paintPalette() {
+    $('#edPalList', root).innerHTML = palItems.length ? palItems.map((c, i) => `<li class="${i === palSel ? 'on' : ''}" data-pi="${i}" role="option"><em>${esc(c.g)}</em><b>${esc(c.l)}</b>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ''}</li>`).join('')
+      : '<li class="none">Sonuç yok</li>';
+    $('#edPalList li.on', root)?.scrollIntoView({ block: 'nearest' });
+  }
+  function runPalette(i) { const c = palItems[i]; if (!c) return; closePalette(); c.run(); }
+  function bindPalette() {
+    const inp = $('#edPalIn', root), pal = $('#edPal', root);
+    inp.addEventListener('input', renderPalette);
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); palSel = clamp(palSel + (e.key === 'ArrowDown' ? 1 : -1), 0, Math.max(0, palItems.length - 1)); paintPalette(); }
+      else if (e.key === 'Enter') { e.preventDefault(); runPalette(palSel); }
+      else if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.code === 'KeyK')) { e.preventDefault(); closePalette(); }
+    });
+    pal.addEventListener('pointerdown', (e) => { if (e.target === pal) closePalette(); });
+    $('#edPalList', root).addEventListener('click', (e) => { const li = e.target.closest('[data-pi]'); if (li) runPalette(+li.dataset.pi); });
+    $('#edPalList', root).addEventListener('mousemove', (e) => { const li = e.target.closest('[data-pi]'); if (li && +li.dataset.pi !== palSel) { palSel = +li.dataset.pi; paintPalette(); } });
+  }
+
+  // ------------------------------------------------------------------ kısayollar
+  function shortcutsDialog() {
+    const k = (keys) => keys.split(' ').map((x) => `<kbd>${esc(x)}</kbd>`).join('');
+    const rows = (list) => `<dl class="ed-keys-l">${list.map(([a, b]) => `<dt>${k(a)}</dt><dd>${b}</dd>`).join('')}</dl>`;
+    const tools = TOOLS.map((g) => `<h4>${g.group}</h4>` + rows(g.items.map((t) => [t.key, t.label]))).join('');
+    modal(`<h3>Klavye kısayolları</h3><div class="ed-keys-g">
+      <div>${tools}</div>
+      <div><h4>Kamera</h4>${rows([['Sağ-tık', 'Döndür (basılı sürükle)'], ['Orta-tık W A S D', 'Kaydır'], ['Tekerlek', 'Yakınlaş / uzaklaş'], ['T', 'Üstten bak'], ['F', 'Haritayı ortala'], ['G', 'Uçuş modu'], ['H', 'Su altı bakışı'], ['Q E', 'Uçuşta alçal / yüksel'], ['N', 'Mini harita'], ['Tab', 'Görünüm: Derinlik → Doğal → Net']])}
+        <h4>Düzenleme</h4>${rows([[`${MOD}Z`, 'Geri al'], [`${MOD}⇧Z`, 'Yinele'], [`${MOD}S`, 'Kaydet'], ['[ ]', 'Fırça boyutu (Shift+tekerlek de olur)'], ['Alt-tık', 'Düzle: hedef derinliği seç · iğne: sil'], ['Enter', 'Çizgiyi / işaretleri uygula'], ['⌫', 'Son noktayı ya da seçimi sil'], ['Esc', 'İptal / seçimi bırak']])}
+        <h4>Seçim</h4>${rows([[`${MOD}C ${MOD}V`, 'Kopyala / yapıştır'], [`${MOD}D`, 'Çoğalt'], [`${MOD}A`, 'Hepsini seç'], [', .', 'Döndür (Shift ile 5°)'], ['- =', 'Küçült / büyüt']])}
+        <h4>Genel</h4>${rows([[`${MOD}K`, 'Komut paleti'], [`${MOD}O`, 'Haritalar'], ['?', 'Bu pencere']])}</div>
+    </div><div class="ed-actions"><button class="ed-btn" data-close>Kapat</button></div>`, () => {}, 'wide');
+  }
+
+  // ------------------------------------------------------------------ harita kartı menüsü (başlangıç ekranı)
+  function cardMenu(id, at) {
+    const m = mapList.find((x) => x.id === id), ctx = $('#edCtx', root);
+    if (!m) return;
+    ctx.innerHTML = `<button data-ctx="open" data-id="${esc(id)}">Aç</button><button data-ctx="copy" data-id="${esc(id)}">Kopyasını oluştur</button>`
+      + `<button data-ctx="export" data-id="${esc(id)}">Bilgisayara indir (.json)</button><div class="ed-msep"></div><button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`;
+    ctx.classList.remove('hidden');
+    const r = ctx.getBoundingClientRect();
+    ctx.style.left = Math.min(at.left, innerWidth - r.width - 8) + 'px';
+    ctx.style.top = Math.min(at.bottom + 4, innerHeight - r.height - 8) + 'px';
+  }
+  async function ctxAction(a, id) {
+    closeMenu();
+    const meta = mapList.find((x) => x.id === id);
+    if (a === 'open') return openById(id);
+    try {
+      const src = await engine.getMap(id);
+      if (a === 'export') return downloadMap(src);
+      if (a === 'copy') {
+        const m = M.decode(M.encode(src));
+        m.name = `${src.name} kopya`.slice(0, 48); m.id = await uniqueId(m.name); m.official = false;
+        await engine.saveMap(m);
+        toast(`${m.name} Çalışmalarım'a kaydedildi`, 'good');
+        return renderWelcome();
+      }
+      if (a === 'del') {
+        modal(`<h3>Harita silinsin mi?</h3><p><b>${esc(src.name)}</b> ${meta?.official ? 'resmî bir harita; silmek ana şifre ister. ' : ''}Dosya <code>maps/.trash</code> klasörüne taşınır, oradan geri alınabilir.</p>
+          <div class="ed-actions"><button class="ed-go danger" data-a="del">Sil</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
+          md.querySelector('[data-a="del"]').onclick = () => { close(); deleteFlow(id, !!meta?.official, renderWelcome); };
+        });
+      }
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  async function deleteFlow(id, official, after) {
+    const ask = (wrong) => passwordModal({ title: 'Resmî haritayı sil', okLabel: 'Şifreyle sil', wrong, body: '<p>Resmî bir haritayı silmek ana şifre ister. Dosya <code>maps/.trash</code> klasörüne taşınır.</p>' }, (pw) => { unlockPw = pw; run(pw); });
+    const run = async (password) => {
+      try { await engine.deleteMap(id, { password }); } catch (err) {
+        if (err.locked) { unlockPw = null; return ask(!!password); }
+        return toast(err.message, 'bad');
+      }
+      if (map?.id === id) { onDisk = false; dirty = true; setMeta(); }
+      toast('Harita çöp klasörüne taşındı (maps/.trash)');
+      after?.();
+    };
+    if (official && !unlockPw) return ask(false);
+    run(unlockPw);
   }
 
   // ------------------------------------------------------------------ başlangıç ekranı
@@ -1945,44 +2193,66 @@ export function createEditor(engine) {
     let list = [];
     try { list = await engine.listMaps(); } catch { /* sunucu yok */ }
     if (map) return;
+    mapList = list;
+    checkServer();
     const byId = new Map(list.map((m) => [m.id, m]));
     const { regions, work } = groupMaps(list);
-    const card = (m) => `<button class="ew-card" data-openmap="${esc(m.id)}" title="${esc(m.name)} — aç">
-        <canvas width="168" height="112" data-thumb="${esc(m.id)}"></canvas>
+    const card = (m) => `<div class="ew-card" data-openmap="${esc(m.id)}" data-q="${esc(trLow(`${m.name} ${m.kind || ''} ${M.regionLabel(m.region)}`))}" title="${esc(m.name)} — aç" role="button" tabindex="0">
+        <canvas width="240" height="150" data-thumb="${esc(m.id)}"></canvas>
+        <button class="ew-more" data-cardmenu="${esc(m.id)}" title="Seçenekler" aria-label="${esc(m.name)} seçenekleri">${ico(ICON.more)}</button>
         <b>${m.official ? `<i class="ed-lk">${ico(ICON.lock)}</i>` : ''}${esc(m.name)}</b>
-        <small>${esc(m.kind || 'Harita')} · ${m.size} m${m.official ? '' : ` · ${esc(M.regionLabel(m.region))}`}</small></button>`;
-    const rec = recent().map((id) => byId.get(id)).filter(Boolean).slice(0, 5);
+        <small>${esc(m.kind || 'Harita')} · ${m.size} m${m.official ? '' : ` · ${esc(M.regionLabel(m.region))}`}${m.updated ? ` · ${new Date(m.updated).toLocaleDateString('tr')}` : ''}</small></div>`;
+    const grid = (ms, empty) => (ms.length ? `<div class="ew-grid">${ms.map(card).join('')}</div>` : `<p class="ew-empty">${empty}</p>`);
+    const rec = recent().map((id) => byId.get(id)).filter(Boolean).slice(0, 6);
+    const d = readDraft();
     el.innerHTML = `<div class="ew-panel">
-      <header class="ew-head"><span class="ew-logo">${ico(ICON.logo)}</span><div><h1>${APP_NAME}</h1><p>${APP_TAGLINE} · haritaları <b>${GAME_NAME}</b> dalış simülasyonunda dene</p></div></header>
+      <header class="ew-head"><span class="ew-logo">${LOGO}</span><h1>${APP_NAME}</h1>
+        <label class="ew-search">${ico(ICON.search)}<input id="ewSearch" placeholder="Haritalarda ara" spellcheck="false" autocomplete="off"></label></header>
+      ${d ? `<div class="ew-draft"><span class="ed-dot warn"></span><span><b>Kaydedilmemiş taslak:</b> ${esc(d.data.name)} · ${new Date(d.at).toLocaleString('tr', { dateStyle: 'short', timeStyle: 'short' })}</span><button class="ed-go" data-act="draftRestore">Geri yükle</button><button class="ed-btn" data-act="draftDrop">Sil</button></div>` : ''}
       <div class="ew-cols">
         <div class="ew-side">
           <h2>Başlat</h2>
-          <button class="ew-act" data-act="new">${ico(ICON.plus)}<span><b>Yeni harita…</b><small>Boş ya da şablondan; Çalışmalarım'a kaydedilir</small></span></button>
-          <button class="ew-act" data-act="open">${ico(ICON.folder)}<span><b>Harita aç…</b><small>Resmî haritalar ve Çalışmalarım</small></span></button>
-          <button class="ew-act" data-act="import">${ico(ICON.upload)}<span><b>Bilgisayardan yükle…</b><small>.json harita dosyası (sürükle-bırak da olur)</small></span></button>
-          <button class="ew-act ew-dive" data-act="menu">${ico(ICON.play)}<span><b>Dalış simülasyonu</b><small>Dalışa başla · dalış noktaları · ayarlar</small></span></button>
+          <button class="ew-act" data-act="new">${ico(ICON.plus)}<span><b>Yeni harita</b><small>Boş ya da şablondan</small></span></button>
+          <button class="ew-act" data-act="open">${ico(ICON.folder)}<span><b>Harita aç</b><small>Tüm haritaların listesi · ${MOD}O</small></span></button>
+          <button class="ew-act" data-act="import">${ico(ICON.upload)}<span><b>Bilgisayardan yükle</b><small>.json dosyası, sürükle-bırak da olur</small></span></button>
           <h2>Son açılanlar</h2>
-          ${rec.length ? `<ul class="ew-recent">${rec.map((m) => `<li><button data-openmap="${esc(m.id)}"><b>${esc(m.name)}</b><small>${m.official ? 'Resmî · ' + esc(M.regionLabel(m.region)) : 'Çalışmalarım'}</small></button></li>`).join('')}</ul>` : '<p class="ew-empty">Henüz açılan harita yok.</p>'}
+          ${rec.length ? `<ul class="ew-recent">${rec.map((m) => `<li><button data-openmap="${esc(m.id)}"><b>${esc(m.name)}</b><small>${m.official ? esc(M.regionLabel(m.region)) : 'Çalışmalarım'}</small></button></li>`).join('')}</ul>` : '<p class="ew-empty">Henüz açılan harita yok.</p>'}
           <p class="ew-tip">${ico(ICON.lock)}<span>Resmî haritalar kilitlidir. Değişikliklerini <b>Kopyasını kaydet</b> ile Çalışmalarım'a al ya da ana şifreyle üzerine yaz.</span></p>
+          <p class="ew-keys"><kbd>${MOD}K</kbd> komut paleti · <kbd>?</kbd> kısayollar</p>
         </div>
         <div class="ew-maps">
-          <h2>Resmî haritalar <small>bölgelere göre</small></h2>
-          ${regions.map(([r, ms]) => `<h3>${esc(M.regionLabel(r || null))}<small>${ms.length}</small></h3>${ms.length ? `<div class="ew-grid">${ms.map(card).join('')}</div>` : '<p class="ew-empty">Bu bölgede henüz resmî harita yok.</p>'}`).join('')}
+          <h2>Resmî haritalar</h2>
+          ${regions.map(([r, ms]) => `<section class="ew-sec"><h3>${esc(M.regionLabel(r || null))}<small>${ms.length}</small></h3>${grid(ms, 'Bu bölgede henüz resmî harita yok.')}</section>`).join('')}
           <h2>Çalışmalarım <small>${work.length}</small></h2>
-          ${work.length ? `<div class="ew-grid">${work.map(card).join('')}</div>` : '<p class="ew-empty">Kopyaladığın ya da yeni oluşturduğun haritalar burada durur.</p>'}
+          <section class="ew-sec">${grid(work, 'Kopyaladığın ya da yeni oluşturduğun haritalar burada durur.')}</section>
+          <p class="ew-empty ew-nores hidden">Aramayla eşleşen harita yok.</p>
         </div>
       </div>
     </div>`;
+    const search = $('#ewSearch', el);
+    search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { search.value = ''; filterCards(''); search.blur(); } else if (e.key === 'Enter') el.querySelector('.ew-card:not(.hidden)')?.click(); });
+    search.addEventListener('input', () => filterCards(search.value));
+    el.querySelectorAll('.ew-card').forEach((c) => {
+      c.addEventListener('contextmenu', (e) => { e.preventDefault(); cardMenu(c.dataset.openmap, { left: e.clientX, bottom: e.clientY }); });
+      c.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); openById(c.dataset.openmap); } });
+    });
     // Küçük derinlik önizlemeleri (haritayı yükler; tek tek, arayüzü kilitlemeden)
     for (const cv of el.querySelectorAll('canvas[data-thumb]')) {
       try {
         const m = await engine.getMap(cv.dataset.thumb);
         if (map || !cv.isConnected) return;
-        const img = M.previewRGBA(m, { size: 168, mode: 'depth', grid: 0, objects: false, route: false, boat: false });
-        cv.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, -28);
+        const img = M.previewRGBA(m, { size: 240, mode: 'depth', grid: 0, objects: false, route: false, boat: false });
+        cv.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, -45);
       } catch { /* bozuk dosya */ }
       await new Promise((r) => setTimeout(r, 0));
     }
+  }
+  function filterCards(q) {
+    const el = $('#edWelcome', root), words = trLow(q.trim()).split(/\s+/).filter(Boolean);
+    let any = false;
+    el.querySelectorAll('.ew-card').forEach((c) => { const hit = words.every((w) => c.dataset.q.includes(w)); c.classList.toggle('hidden', !hit); any ||= hit; });
+    el.querySelectorAll('.ew-sec').forEach((sec) => sec.classList.toggle('hidden', !!words.length && !sec.querySelector('.ew-card:not(.hidden)')));
+    el.querySelector('.ew-nores')?.classList.toggle('hidden', !words.length || any);
   }
 
   function showWelcome() {
@@ -2007,6 +2277,7 @@ export function createEditor(engine) {
     root.classList.remove('ed-nomap');
     $('#edWelcome', root).classList.add('hidden');
     if (saved) pushRecent(m.id);
+    lastSaved = saved && m.updated ? new Date(m.updated) : null;
     $('#edCursor', root).textContent = '—';
     undo.length = 0; redo.length = 0;
     measure = null; measuring = false; rampDrag = null; painting = false; anchors = []; draft = null; hideAsk();
@@ -2024,7 +2295,7 @@ export function createEditor(engine) {
 
   // ------------------------------------------------------------------ yaşam döngüsü
   const preventCtx = (e) => e.preventDefault();
-  const onBeforeUnload = (e) => { if (active && dirty) { e.preventDefault(); e.returnValue = ''; } };
+  const onBeforeUnload = (e) => { if (active && dirty) { writeDraft(); e.preventDefault(); e.returnValue = ''; } };
   function open(m) {
     if (!root) buildDom();
     root.classList.remove('hidden');
@@ -2085,6 +2356,7 @@ export function createEditor(engine) {
     window.removeEventListener('dragleave', onDragLeave);
     window.removeEventListener('drop', onDrop);
     window.removeEventListener('beforeunload', onBeforeUnload);
+    applyLayers(true);   // oyun sahnesi tam görünsün
     for (const l of HELPERS) l.removeFromParent();
     marker.removeFromParent(); entryMark.removeFromParent();
   }
@@ -2097,11 +2369,13 @@ export function createEditor(engine) {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { if (e.code === 'Escape') e.target.blur(); return true; }
     if (e.type === 'keyup') { held.delete(e.code); return true; }
     const mod = e.ctrlKey || e.metaKey;
+    const md = $('#edModal', root), modalOpen = !md.classList.contains('hidden');
+    if (mod && e.code === 'KeyK') { e.preventDefault(); if (!modalOpen) openPalette(); return true; }
+    if (mod && e.code === 'KeyO') { e.preventDefault(); if (!modalOpen) confirmLeave(openDialog); return true; }
+    if ((e.key === '?' || (e.code === 'Slash' && e.shiftKey)) && !modalOpen) { e.preventDefault(); shortcutsDialog(); return true; }
+    if (e.code === 'Escape' && anyPopOpen()) { closeMenu(); return true; }
     if (!map) {   // başlangıç ekranı
-      const md = $('#edModal', root);
-      if (e.code === 'Escape' && !md.classList.contains('hidden')) md.classList.add('hidden');
-      else if (e.code === 'Escape') closeMenu();
-      else if (mod && e.code === 'KeyO') { e.preventDefault(); openDialog(); }
+      if (e.code === 'Escape' && modalOpen) md.classList.add('hidden');
       return true;
     }
     if (mod && e.code === 'KeyZ') { e.preventDefault(); doUndo(e.shiftKey); return true; }
@@ -2114,11 +2388,9 @@ export function createEditor(engine) {
       if (e.code === 'KeyA') { e.preventDefault(); sel = new Set(map.objects); renderPanel(); toast(`${sel.size} nesne seçildi`); return true; }
     }
     if (mod) return true;
-    const md = $('#edModal', root);
-    if (!md.classList.contains('hidden')) { if (e.code === 'Escape') md.classList.add('hidden'); return true; }
+    if (modalOpen) { if (e.code === 'Escape') md.classList.add('hidden'); return true; }
     if (e.code === 'Escape') {
-      if (!menuEl().classList.contains('hidden')) closeMenu();
-      else if (diverPrev) exitDiver();
+      if (diverPrev) exitDiver();
       else if (fly) exitFly();
       else if (tool === 'select' && sel.size) { sel.clear(); renderPanel(); }
       else if (!cancelDrag()) {
@@ -2218,6 +2490,9 @@ export function createEditor(engine) {
     if (measuring && hit) { measure.b.x = hit.x; measure.b.z = hit.z; paintMeasure(); }
     updateGuides();
     updateNorth();
+    updateScale();
+    applyLayers();
+    if (dirty && (draftT += dt) > 5) { draftT = 0; writeDraft(); setInfo(); }
   }
 
   return {

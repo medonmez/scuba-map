@@ -533,6 +533,7 @@ export function buildWorld(siteKey, scene, map = null) {
         im.setColorAt(i, tcol.setRGB(c[0] * v, c[1] * v, c[2] * v));
       });
       im.userData.oi = sub.map((p) => p.oi ?? -1);   // örnek → harita nesnesi indeksi (editörde seçim için)
+      im.userData.layer = type === 'grass' ? 'grass' : 'objects';   // editörde katman görünürlüğü
       im.castShadow = !NO_SHADOW.has(type);
       im.receiveShadow = true;
       group.add(im);
@@ -570,6 +571,7 @@ export function buildWorld(siteKey, scene, map = null) {
     g.computeBoundingSphere();
     g.boundingSphere.radius += 1;
     shellMesh = new THREE.InstancedMesh(g, shellGrassMat, SHELLS);
+    shellMesh.userData.layer = 'grass';
     shellMesh.receiveShadow = true;
     group.add(shellMesh);
   };

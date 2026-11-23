@@ -1,6 +1,6 @@
 # Derinlik haritası: genel kurallar
 
-Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü olarak açılır; haritalar başlangıç ekranında listelenir ve **Menü → Dalış Noktaları**'nda dalınır. Dosyayı elle yazma. Her zaman bu MCP'nin araçlarını kullan; kodlama, doğrulama ve kayıt onlarda.
+Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü olarak açılır; haritalar başlangıç ekranında listelenir; başlangıç ekranındaki **Simülasyona git → Dalış Noktaları**'nda dalınır, editördeki **Dalışı dene** de açık haritayı doğrudan dener. Dosyayı elle yazma. Her zaman bu MCP'nin araçlarını kullan; kodlama, doğrulama ve kayıt onlarda.
 
 ## Resmî haritalar ve Çalışmalarım
 

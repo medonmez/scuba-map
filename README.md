@@ -29,15 +29,18 @@ ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğruda
 ## Uygulamanın düzeni
 
 - Uygulama **harita editörüyle** açılır. Harita açık değilken ortada **başlangıç ekranı** görünür:
-  - **Başlat:** Yeni harita, Harita aç, Bilgisayardan yükle (.json) ve Dalış simülasyonu.
+  - **Başlat:** Yeni harita, Harita aç, Bilgisayardan yükle.
   - **Son açılanlar.**
-  - **Resmî haritalar** bölgelere göre (Kaş, Bodrum, İbrice), derinlik önizlemeli kartlarla.
-  - **Çalışmalarım.**
-- Haritalar her açılışta **Derinlik** görünümünde başlar: renk bantları, eş derinlik çizgileri ve ızgara. Doğal ve Net görünümlere üst çubuktan ya da Tab ile geçilir.
-- Sol üstteki **Menü**, Derinlik dalış simülasyonunun menüsünü açar: Dalışa Başla, Dalış Noktaları, Ayarlar, Kontroller.
-  - Oradan sol üstteki **Harita Editörüne Dön** ya da **Esc** ile editöre dönülür.
-  - Açık harita, kaydedilmemiş değişiklikleri ve geri al geçmişiyle olduğu gibi kalır.
-- Sol üstteki **Scuba Map** yazısı açık haritayı kapatır ve başlangıç ekranına döner. Aynı iş **Dosya → Haritayı kapat** ile de yapılır.
+  - **Resmî haritalar** bölgelere göre (Kaş, Bodrum, İbrice) ve **Çalışmalarım**, derinlik önizlemeli kartlarla.
+  - Haritalarda **arama** kutusu. Karta sağ tık ya da **⋯** düğmesi: Aç, Kopyasını oluştur, Bilgisayara indir, Sil.
+  - Kaydedilmemiş bir **taslak** varsa üstte "Geri yükle" şeridi çıkar.
+- Başlangıç ekranının sağ üstündeki **Simülasyona git**, Derinlik dalış simülasyonunun menüsünü açar: Dalışa Başla, Dalış Noktaları, Ayarlar, Kontroller. Oradan **Harita Editörüne Dön** ya da **Esc** ile geri dönülür.
+- Harita açıkken üst çubuk:
+  - En solda **Dalışı dene**, en sağda **Haritayı kapat**.
+  - Haritalar her açılışta **Derinlik** görünümünde başlar: renk bantları, eş derinlik çizgileri ve ızgara. Net ve Doğal görünümlere üst çubuktan ya da Tab ile geçilir.
+- **Komut paleti (Ctrl/⌘+K):** araç, eylem, görünüm, katman ya da harita adı yazıp Enter.
+- **Kısayollar (?):** tüm klavye kısayollarını gösteren pencere. Alt çubuktaki "Kısayollar" da açar.
+- **Taslak kurtarma:** kaydedilmemiş değişiklikler 5 sn'de bir tarayıcıya yedeklenir. Sayfa kapanır ya da çökerse başlangıç ekranı taslağı geri yüklemeyi önerir.
 
 ### Resmî haritalar ve Çalışmalarım
 
@@ -76,7 +79,7 @@ ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğruda
 ## Arayüz
 
 - Dalış noktaları **bölgelere** ayrılır: Eğitim (yerleşik noktalar), Kaş, Bodrum, İbrice (resmî haritalar) ve Çalışmalarım. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
-- Simülasyonun canlı su altı arka planlı bir menüsü var (editörde **Menü**): **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
+- Simülasyonun canlı su altı arka planlı bir menüsü var (başlangıç ekranında **Simülasyona git**): **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
 - Sol altta yalnız derinlik silik olarak hep görünür; belirgin iniş/çıkışta üstünde dikey hız, emniyet beklemesinde geri sayım, NDL azalınca ya da dekoda kısa bir satır belirir.
 - BC göstergesi (yelek, doluluk, akış okları ve denge noktası) yalnız **Q/E** kullanılırken; hava göstergesi suya girişte, her 50 bar düşüşte ve rezervde; kulak göstergesi basınç farkı oluşunca ya da **V**'ye basınca belirir.
 - **Dalış bilgisayarı** (Bühlmann ZHL-16C + GF) dört ekranlıdır: **Ana** (derinlik, dk:sn dalış süresi, NDL/emniyet/deko, çıkış hızı yayı, maks/sıcaklık/pO₂), **Pusula** (sayısal yön, kaydedilebilir rota ve ters rota, sapma), **Deko** (GF99, SurfGF, tavan, TTS, 16 dokunun yük grafiği) ve **Profil** (derinlik–zaman grafiği, maks/ort/süre/su sıcaklığı).
@@ -91,13 +94,16 @@ ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğruda
 Haritalar `maps/<id>.json` olarak kaydedilir ve simülasyonun **Dalış Noktaları** listesine eklenir. Sunucu yoksa tarayıcıya kaydedilir.
 
 - **Üst çubuk:**
-  - Solda **Menü** ve uygulama adı.
-  - Harita adı ve altında Resmî / Çalışmalarım rozeti.
-  - Görünüm (Derinlik / Net / Doğal, Tab ile geçilir), üstten bak (**T**), ortala (**F**), geri al / yinele.
-  - **Dosya** menüsü, **Kaydet** (kaydedilmemiş değişiklik varsa turuncu yanar; resmî haritada kilit simgesi) ve **Dalışı dene**.
+  - **Dalışı dene**, harita adı ve altında Resmî / Çalışmalarım rozeti.
+  - Görünüm (Derinlik / Net / Doğal, Tab ile geçilir), üstten bak (**T**), ortala (**F**), uçuş (**G**), su altı bakışı (**H**), mini harita (**N**).
+  - **Katmanlar:** nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı ve referans görüntüyü göz simgesiyle geçici gizler. Yalnız editörü etkiler.
+  - **Ara** (komut paleti), geri al / yinele ve **Geçmiş**: adımlar adlarıyla listelenir, birine tıklayınca oraya dönülür.
+  - **Dosya** menüsü, **Kaydet** (kaydedilmemiş değişiklik varsa turuncu yanar; resmî haritada kilit simgesi) ve **Haritayı kapat**.
+- **Alt çubuk:** kamera derinliği, imlecin altındaki nokta, aracın ipucu, sunucu bağlantısı, harita dosyası ve kayıt durumu.
+- **Ölçek çubuğu:** görüntünün sağ altında, kamera uzaklığına göre metre ölçeği.
 - **Dosya menüsü:**
   - Yeni harita ve Haritalar (resmî haritalar bölgelere göre ve Çalışmalarım; aç / sil).
-  - Kopyasını kaydet (yeni adla Çalışmalarım'a), Resmî haritalara ekle, Haritayı kapat.
+  - Kopyasını kaydet (yeni adla Çalışmalarım'a), Resmî haritalara ekle.
   - Bilgisayara indir / Bilgisayardan yükle (`.json`; yedek ve paylaşım için).
   - Görüntü ya da `.json` dosyasını pencereye sürükleyip bırakmak da olur.
 - **Kamera:** Sağ tık döndürür, orta tık / WASD kaydırır, tekerlek yakınlaştırır. Kamera zeminin altına inmez. Sol üstteki pusula kuzeyi gösterir. Alt çubuğun solunda kameranın derinliği ve dibe uzaklığı görünür.

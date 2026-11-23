@@ -135,6 +135,7 @@ function buildScene(key) {
   world = buildWorld(key, scene, MAPS.get(key) || null);
   life = buildLife(key, scene, world);
   surface = createSurface(sunDir, site.waves);
+  surface.mesh.userData.layer = 'surface';
   scene.add(surface.mesh);
   const deep = inscatterColor(0.5, new THREE.Vector3(0, -0.4, 1).normalize());
   surface.uniforms.uDeep.value.setRGB(deep.x, deep.y, deep.z);
@@ -287,6 +288,7 @@ const editor = createEditor({
   camera, canvas, post, audio,
   get scene() { return scene; },
   buildScene, registerMap, saveMap, listMaps, loadMap, getMap, deleteMap, verifyPassword, applyOptics,
+  serverOk: async () => !!(await apiOk()),
   testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
   exitToMenu: () => { fromEditor = false; goMenu(); },
 });

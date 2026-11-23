@@ -54,6 +54,7 @@ class School {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = spec.size > 0.3;
+    this.mesh.userData.layer = 'life';
     scene.add(this.mesh);
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3);
     this.off = new Float32Array(n * 3); this.scale = new Float32Array(n);
@@ -177,6 +178,7 @@ class Turtle {
     this.pos = home.clone();
     this.vel = new THREE.Vector3(0.2, 0, 0);
     this.t = 0;
+    this.g.userData.layer = 'life';
     scene.add(this.g);
   }
 
