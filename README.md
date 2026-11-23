@@ -9,10 +9,12 @@ Gerçek dalış noktalarının 1:1 haritalarını kuran bir **harita editörü**
 Gerekenler: **Python 3** (sunucu, ek paket yok), WebGL2 destekleyen güncel bir tarayıcı ve ilk açılışta internet (Three.js r160 jsDelivr'den yüklenir). MCP için ayrıca **Node.js 18+**.
 
 ```bash
-git clone <depo-adresi> scuba-map
+git clone https://github.com/medonmez/scuba-map.git
 cd scuba-map
 ./start.sh
 ```
+
+Depo özeldir: klonlamadan önce o bilgisayarda GitHub'a giriş yap (`gh auth login`) ya da `gh repo clone medonmez/scuba-map` kullan.
 
 `./start.sh` sunucuyu başlatır ve tarayıcıda <http://localhost:8123> adresini açar. Port doluysa sıradaki boş portu kullanır. Durdurmak için Ctrl+C.
 
