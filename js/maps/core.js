@@ -58,6 +58,10 @@ export const WATER_DEFAULTS = {
 };
 // Kaya tonu: kireçtaşı (açık), varsayılan, volkanik (koyu)
 export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', dark: 'Koyu (volkanik)' };
+// Dalış bölgeleri: haritalar menüde ve editörde bunlara göre gruplanır. Bölgesi olmayan harita "Diğer"de görünür.
+export const REGIONS = { kas: 'Kaş', bodrum: 'Bodrum', ibrice: 'İbrice' };
+export const regionLabel = (r) => REGIONS[r] || (r === 'egitim' ? 'Eğitim' : 'Diğer');
+const cleanRegion = (r) => (typeof r === 'string' && ID_RE.test(r) ? r : null);
 export const TEMPLATES = { flat: 'Düz kumluk', slope: 'Eğimli kıyı', reef: 'Resif ve kumluk', island: 'Ada ve sığlık' };
 
 // ------------------------------------------------------------------ yardımcılar
@@ -140,12 +144,12 @@ function regionWeight(region, x, z, feather) {
 export const fromNorm = (m, u, v) => [(u - 0.5) * m.size, (v - 0.5) * m.size];
 
 // ------------------------------------------------------------------ oluşturma
-export function createMap({ id, name, size = 200, res, depth = 14, template = 'flat', seed, description = '', kind = 'Özel', populate = true } = {}) {
+export function createMap({ id, name, size = 200, res, depth = 14, template = 'flat', seed, description = '', kind = 'Özel', populate = true, region = null } = {}) {
   size = clamp(Math.round(size), MIN_SIZE, MAX_SIZE);
   res = res ? clamp(Math.round(res), 33, 321) : autoRes(size);
   const n = res, half = size / 2, c = size / (n - 1);
   const m = {
-    format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description,
+    format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region),
     size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
     heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
     objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, life: { fish: 1, turtle: true }, route: null,
@@ -817,7 +821,7 @@ export function mapToSite(m) {
     temp: w.temp, tempDeep: w.tempDeep, thermocline: w.thermocline,
     current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, sunElev: w.sunElev, sunAz: w.sunAz,
     deepTint: [0.05, 0.3, 0.5], suggestedSuit: suit, fishDensity: m.life?.fish ?? 1, particles: w.particles ?? 1,
-    custom: true, mapId: m.id,
+    custom: true, mapId: m.id, region: m.region || 'diger',
   };
 }
 
@@ -842,7 +846,7 @@ export function encode(m) {
     g8[k] = Math.round(clamp(m.seagrass[k], 0, 1) * 255);
   }
   return {
-    format: FORMAT, version: VERSION, id: m.id, name: m.name, kind: m.kind, description: m.description,
+    format: FORMAT, version: VERSION, id: m.id, name: m.name, kind: m.kind, description: m.description, ...(m.region ? { region: m.region } : {}),
     size: m.size, res: m.res, seed: m.seed, terrain: m.terrain, water: m.water, boat: m.boat, life: m.life,
     updated: new Date().toISOString(),
     heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
@@ -862,7 +866,7 @@ export function decode(j) {
   for (let k = 0; k < n; k++) heights[k] = h16[k] / 100;
   const toF = (b64) => { const b = b64 ? bytesFromB64(b64) : new Uint8Array(n); const f = new Float32Array(n); for (let k = 0; k < n; k++) f[k] = (b[k] || 0) / 255; return f; };
   return {
-    format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '',
+    format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '', region: cleanRegion(j.region),
     size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', ...(j.terrain || {}) },
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s]) => ({ t, x, z, r, s })),
@@ -971,7 +975,7 @@ export function depthColor(d) {
   }
   return stops[stops.length - 1][1];
 }
-export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid = 20, objects = true } = {}) {
+export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid = 20, objects = true, route = true, boat = true } = {}) {
   const W = size, H = size, data = new Uint8ClampedArray(W * H * 4);
   const st = stats(m);
   const step = contourStep || (st.maxDepth - st.minDepth > 30 ? 5 : st.maxDepth - st.minDepth > 12 ? 2 : 1);
@@ -1013,7 +1017,7 @@ export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid =
   };
   if (objects) for (const o of m.objects) dot(o.x, o.z, Math.max(OBJECTS[o.t].fp ? 2 : 1, (OBJECTS[o.t].fp ? OBJECTS[o.t].fp * 0.6 : OBJECTS[o.t].r || 0.3) * o.s / px * 0.9), OBJ_COLORS[o.t] || [255, 255, 255]);
   // rota: turuncu çizgi ve numaralı noktalar
-  if (m.route?.pts?.length) {
+  if (route && m.route?.pts?.length) {
     const R = m.route, Pt = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts, rw = Math.max(0.8, 0.9 / px);
     for (let k = 1; k < Pt.length; k++) {
       const a = Pt[k - 1], b = Pt[k], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (px * 0.7));
@@ -1023,7 +1027,7 @@ export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid =
   }
   // tekne: beyaz gövde + kırmızı baş
   const b = m.boat, fx = Math.cos(b.yaw), fz = -Math.sin(b.yaw);
-  for (let k = -7; k <= 7; k++) dot(b.x + fx * k, b.z + fz * k, Math.max(1.5, 2.2 / px), [255, 255, 255]);
-  dot(b.x + fx * 7.5, b.z + fz * 7.5, Math.max(1.5, 2.4 / px), [230, 40, 40]);
+  if (boat) for (let k = -7; k <= 7; k++) dot(b.x + fx * k, b.z + fz * k, Math.max(1.5, 2.2 / px), [255, 255, 255]);
+  if (boat) dot(b.x + fx * 7.5, b.z + fz * 7.5, Math.max(1.5, 2.4 / px), [230, 40, 40]);
   return { width: W, height: H, data, contourStep: step };
 }

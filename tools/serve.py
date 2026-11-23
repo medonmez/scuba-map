@@ -43,7 +43,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     if j.get('format') != 'derinlik-map':
                         continue
                     out.append({'id': j.get('id'), 'name': j.get('name'), 'kind': j.get('kind'),
-                                'size': j.get('size'), 'updated': j.get('updated')})
+                                'size': j.get('size'), 'updated': j.get('updated'), 'region': j.get('region')})
                 except Exception:
                     continue
             return self._json(200, out)

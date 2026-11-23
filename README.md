@@ -21,19 +21,20 @@ Ardından <http://localhost:8123> adresini aç. Three.js (r160) jsDelivr'den yü
 | A / D | Yana el sculling |
 | Shift | Güçlü fin vuruşu (efor ve tüketim artar) |
 | Q / E | BC şişir / boşalt (basılı tut) |
-| Space | Derin nefes al ve tut |
-| C | Nefesini tamamen ver |
 | V | Kulak eşitle (Valsalva) |
 | F | Dalış feneri |
 | G | Kolu kaldır: bilek bilgisayarı ve SPG (basılı tut; kısa dokunuş kilitler/indirir) |
 | ↑ ↓ / tekerlek | Kol kalkıkken: bilgisayar ekranları (teknede: ayar satırları) |
 | ← → | Kol kalkıkken: teknede ayar değeri; pusula ekranında → rota kaydet, ← sil |
 | T | Zamanı ×6 hızlandır (basılı, yavaşken — emniyet beklemesi için) |
+| R | Dalış tableti (rotalı haritalarda) |
+| M | Mini harita (kuzey yukarı; rota gösterilmez). Ayarlar'dan da açılıp kapanır, varsayılan kapalı |
 | Enter | Suya gir / yüzeyde dalışı bitir |
 | Esc | Duraklat menüsü |
 
 ## Arayüz
 
+- Dalış noktaları **bölgelere** ayrılır: Eğitim (yerleşik noktalar), Kaş, Bodrum, İbrice ve bölgesiz haritalar için Diğer. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir; editördeki Haritalarım listesi de aynı gruplamayı kullanır. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
 - Açılışta canlı su altı arka planlı bir menü var: **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
 - Sol altta yalnız derinlik silik olarak hep görünür; belirgin iniş/çıkışta üstünde dikey hız, emniyet beklemesinde geri sayım, NDL azalınca ya da dekoda kısa bir satır belirir.
 - BC göstergesi (yelek, doluluk, akış okları ve denge noktası) yalnız **Q/E** kullanılırken; hava göstergesi suya girişte, her 50 bar düşüşte ve rezervde; kulak göstergesi basınç farkı oluşunca ya da **V**'ye basınca belirir.

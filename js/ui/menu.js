@@ -1,9 +1,15 @@
 // Klavye (↑↓←→ Enter Esc) ve fare ile gezilen menü ekranları.
 import { SITES, SUITS, TANKS, GASES, CONSERVATISM, recommendedWeight } from '../config.js';
+import { REGIONS, regionLabel } from '../maps/core.js';
 
 const $ = (id) => document.getElementById(id);
 // Özel haritalar çalışma anında SITES'a eklenir; liste her seferinde okunur
-const siteKeys = () => Object.keys(SITES);
+const allSiteKeys = () => Object.keys(SITES);
+// Bölgeler: Eğitim (yerleşik noktalar), tanımlı dalış bölgeleri, sonra bölgesiz haritalar
+const regionOf = (k) => SITES[k]?.region || 'diger';
+const regionTabs = () => ['egitim', ...Object.keys(REGIONS), 'diger'].filter((r) => REGIONS[r] || allSiteKeys().some((k) => regionOf(k) === r));
+const siteKeys = (r = regionOf(cfgSite())) => allSiteKeys().filter((k) => regionOf(k) === r);
+let cfgSite = () => null;
 
 // Bir liste: eylem satırları ve ‹ değer › seçicileri
 class List {
@@ -74,6 +80,7 @@ const cycle = (arr, cur, d) => arr[(arr.indexOf(cur) + d + arr.length) % arr.len
  */
 export function createMenu(opts) {
   const { cfg, prefs, sfx } = opts;
+  cfgSite = () => cfg.site;
   const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause'];
   let cur = null, back = null, list = null, siteMode = 'start';
 
@@ -108,11 +115,16 @@ export function createMenu(opts) {
     list = null;
     back = title;
     renderSite();
-    nav(`${K('←')}${K('→')} Nokta &nbsp; ${K('Enter')} ${mode === 'start' ? 'Seç' : 'Varsayılan yap'} &nbsp; ${K('Esc')} Geri`);
+    nav(`${K('↑')}${K('↓')} Bölge &nbsp; ${K('←')}${K('→')} Nokta &nbsp; ${K('Enter')} ${mode === 'start' ? 'Seç' : 'Varsayılan yap'} &nbsp; ${K('Esc')} Geri`);
   }
 
   function renderSite() {
-    const s = SITES[cfg.site];
+    const s = SITES[cfg.site], reg = regionOf(cfg.site);
+    $('siteRegions').innerHTML = regionTabs().map((r) => {
+      const n = siteKeys(r).length;
+      return `<button data-r="${r}" class="${r === reg ? 'on' : ''}" ${n ? '' : 'disabled title="Henüz harita yok"'}>${regionLabel(r)}<small>${n}</small></button>`;
+    }).join('');
+    $('siteRegions').querySelectorAll('button[data-r]').forEach((b) => (b.onclick = () => pickRegion(b.dataset.r)));
     const idx = siteKeys().indexOf(cfg.site);
     $('siteKind').textContent = s.kind;
     $('siteName').textContent = s.name;
@@ -134,6 +146,11 @@ export function createMenu(opts) {
     opts.onPreviewSite(k);
   }
   const stepSite = (d) => pickSite(cycle(siteKeys(), cfg.site, d));
+  function pickRegion(r) { const ks = siteKeys(r); if (ks.length && r !== regionOf(cfg.site)) pickSite(ks[0]); }
+  function stepRegion(d) {
+    const tabs = regionTabs().filter((r) => siteKeys(r).length);
+    if (tabs.length > 1) pickRegion(cycle(tabs, regionOf(cfg.site), d));
+  }
   const confirmSite = () => { sfx('select'); opts.save(); if (siteMode === 'start') gear(); else title(); };
 
   // ---------------- Ekipman
@@ -170,6 +187,7 @@ export function createMenu(opts) {
       { label: 'Dikey eksen', choice: true, display: () => (prefs.invertY ? 'Ters' : 'Normal'), change: () => { prefs.invertY = !prefs.invertY; changed(); } },
       { label: 'Ses', choice: true, display: () => bar(prefs.volume), change: (d) => { prefs.volume = Math.max(0, Math.min(10, prefs.volume + d)); changed(); } },
       { label: 'Yüzerlilik yardımı', choice: true, display: () => onOff(prefs.assist), change: () => { prefs.assist = !prefs.assist; changed(); } },
+      { label: 'Mini harita', choice: true, display: () => onOff(prefs.minimap), change: () => { prefs.minimap = !prefs.minimap; changed(); } },
       { label: 'İpuçları', choice: true, display: () => onOff(prefs.hints), change: () => { prefs.hints = !prefs.hints; changed(); } },
       { label: 'Görüntü kalitesi', choice: true, display: () => ({ low: 'Düşük', med: 'Orta', high: 'Yüksek' })[prefs.quality], change: (d) => { prefs.quality = cycle(['low', 'med', 'high'], prefs.quality, d); changed(); } },
       { label: 'Geri', action: () => back() },
@@ -214,6 +232,8 @@ export function createMenu(opts) {
     if (cur === 'sites') {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') stepSite(-1);
       else if (e.code === 'ArrowRight' || e.code === 'KeyD') stepSite(1);
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') stepRegion(-1);
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') stepRegion(1);
       else if (e.code === 'Enter' || e.code === 'Space') confirmSite();
       else return false;
       return true;

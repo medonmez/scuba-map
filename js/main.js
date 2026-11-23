@@ -22,7 +22,7 @@ const $ = (id) => document.getElementById(id);
 const STORE = 'derinlik.v2';
 const defaults = {
   cfg: { site: 'reef', suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5 },
-  prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high' },
+  prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', minimap: false },
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
@@ -159,7 +159,7 @@ function lsMaps() { try { return JSON.parse(localStorage.getItem(LS_MAPS) || '{}
 async function apiOk() { try { const r = await fetch('/api/maps'); return r.ok ? await r.json() : null; } catch { return null; } }
 async function listMaps() {
   const out = new Map();
-  for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, local: true });
+  for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, region: j.region, local: true });
   const api = await apiOk();
   if (api) for (const m of api) out.set(m.id, m);
   return [...out.values()].sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
@@ -399,6 +399,7 @@ window.addEventListener('keydown', (e) => {
     if (state === 'boat') enterWater();
     else if (state === 'dive' && canFinish()) endDive('surface');
   }
+  if ((state === 'boat' || state === 'dive') && !paused && e.code === 'KeyM' && siteMap()) { prefs.minimap = !prefs.minimap; save(); audio.ui('move'); }
   if (state === 'boat' && !paused && e.code === 'KeyR' && siteRoute()) { slateOn = !slateOn; audio.ui('move'); return; }
   if (state !== 'dive' || paused) return;
   if (e.code === 'KeyV') equalize();
@@ -502,7 +503,7 @@ function simulate(simDt) {
     strafe: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0),
     strong: keys.has('ShiftLeft') || keys.has('ShiftRight'),
     inflate: keys.has('KeyQ'), deflate: keys.has('KeyE'),
-    inhale: keys.has('Space'), exhale: keys.has('KeyC'),
+    inhale: false, exhale: false,   // nefes otomatik; yüzerlilik BC ile ayarlanır (nefes tut/ver kaldırıldı)
   };
   if (blackout > 0) Object.assign(input, { fwd: 0, strafe: 0, inflate: false, deflate: false, inhale: false });
   const s = site;
@@ -572,7 +573,6 @@ function computePrompt() {
   const d = diver, H = prefs.hints;
   if (blackout > 0 || !d.inWater) return null;
   const ed = d.ears.diff(d.Pamb);
-  if (d.breathing.breathHeld && comp.rate > 1) return { key: 'C', text: 'Nefes ver', level: 'crit' };
   if (d.outOfAirTime > 0.5) return { key: '', text: 'Hava yok · Yüksel', level: 'crit' };
   if (H && !d.ears.ruptured && ed > EAR.lock) return { key: '', text: 'Kulak kilitli · Biraz yüksel', level: 'crit' };
   if (H && !d.ears.ruptured && ed > EAR.prompt) return { key: 'V', text: 'Eşitle', level: ed > EAR.pain ? 'crit' : 'warn' };
@@ -719,6 +719,7 @@ function renderScene(dt) {
   else if (state === 'boat') {
     const dp = world.deckPose();
     camera.position.copy(dp.pos).add(new THREE.Vector3(0, 1.62, 0));
+    camera.rotation.order = 'YXZ';
     camera.rotation.set(deckPitch + (world.boat.userData.pitch || 0) * 0.4, deckYaw, (world.boat.userData.roll || 0) * 0.5);
   } else if (diver) {
     const d = diver;
@@ -729,6 +730,7 @@ function renderScene(dt) {
     camera.position.set(d.pos.x, d.pos.y + eye + bob, d.pos.z);
     const vertigo = d.ears.ruptured ? 1 : 0;
     const roll = Math.sin(d.kickPhase) * 0.01 * d.kickPower + surfK * Math.sin(t * 1.1) * 0.04 + vertigo * Math.sin(t * 0.7) * 0.12;
+    camera.rotation.order = 'YXZ';   // editör sırayı değiştirmiş olabilir; XYZ'de çapraz bakış başı yana çevirir
     camera.rotation.set(d.pitch, d.yaw, roll);
   }
   if (camOverride) { camera.position.set(...camOverride.p); camera.lookAt(...camOverride.l); }
@@ -818,6 +820,7 @@ function renderScene(dt) {
 
   hud.lockHint((state === 'boat' || state === 'dive') && !locked && !paused);
   updateSlate();
+  updateMini();
   if (state === 'editor') {
     post.uniforms.uPain.value = 0; post.uniforms.uVertigo.value = 0; post.uniforms.uNarc.value = 0; post.uniforms.uDark.value = 0;
   }
@@ -867,6 +870,37 @@ function updateSlate() {
   slate.innerHTML = `<h4>Dalış planı</h4><p class="sl-sub">${esc(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
     <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.b.d !== undefined ? `↓${l.b.d} m` : `${l.d1.toFixed(0)} m`}</span>${l.b.n ? `<em>${esc(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
     <p class="sl-foot">Pusula: bileği kaldır <b>G</b> · Tablet: <b>R</b></p>`;
+}
+
+// Mini harita (M): kuzey yukarı, tüm harita; dalgıç konumu ve bakış yönü. Rota çizilmez (navigasyon tabletten).
+const mini = $('hudMini'), miniCv = mini.querySelector('canvas'), miniG = miniCv.getContext('2d');
+let miniBase = null, miniKey = '', miniT = 0;
+function updateMini() {
+  const m = siteMap(), show = !!m && prefs.minimap && (state === 'boat' || state === 'dive') && !paused;
+  mini.classList.toggle('hidden', !show);
+  if (!show) return;
+  const now = performance.now();
+  if (now - miniT < 90) return;
+  miniT = now;
+  const key = siteKey + (m.updated || '');
+  if (key !== miniKey) {
+    miniKey = key;
+    const img = MAP.previewRGBA(m, { size: 256, mode: 'layers', grid: 50, objects: true, route: false });
+    miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = 256;
+    miniBase.getContext('2d').putImageData(new ImageData(img.data, 256, 256), 0, 0);
+  }
+  const W = miniCv.width, s = W / m.size, P = (x) => (x + m.size / 2) * s;
+  miniG.drawImage(miniBase, 0, 0, W, W);
+  let x, z, yaw;
+  if (state === 'dive' && diver) { x = diver.pos.x; z = diver.pos.z; yaw = diver.yaw; }
+  else { x = camera.position.x; z = camera.position.z; yaw = deckYaw; }
+  // bakış yönü: kamera -z ileri; yaw ile döner
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), cx = P(x), cz = P(z);
+  miniG.save(); miniG.translate(cx, cz); miniG.rotate(Math.atan2(fx, -fz));
+  miniG.fillStyle = 'rgba(95,224,240,.22)'; miniG.beginPath(); miniG.moveTo(0, 0); miniG.arc(0, 0, 26, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5); miniG.closePath(); miniG.fill();
+  miniG.fillStyle = '#fff'; miniG.strokeStyle = '#061015'; miniG.lineWidth = 2;
+  miniG.beginPath(); miniG.moveTo(0, -9); miniG.lineTo(6, 6); miniG.lineTo(0, 3); miniG.lineTo(-6, 6); miniG.closePath(); miniG.stroke(); miniG.fill();
+  miniG.restore();
 }
 
 function drawRouteMap(m, track, score) {

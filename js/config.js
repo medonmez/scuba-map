@@ -43,7 +43,7 @@ export const SITES = {
     current: [0, 0, 0], surge: 0.35, waves: 0.7,
     kAbs: [0.33, 0.055, 0.025], scatter: 0.03, sunElev: 62, sunAz: 140,
     deepTint: [0.05, 0.32, 0.55],
-    suggestedSuit: '3mm', fishDensity: 1.0,
+    suggestedSuit: '3mm', fishDensity: 1.0, region: 'egitim',
   },
   wreck: {
     name: 'Mavi Yıldız Batığı',
@@ -53,7 +53,7 @@ export const SITES = {
     current: [0.05, 0, 0.02], surge: 0.15, waves: 1.1,
     kAbs: [0.38, 0.055, 0.08], scatter: 0.055, sunElev: 48, sunAz: 210,
     deepTint: [0.06, 0.30, 0.32],
-    suggestedSuit: '5mm', fishDensity: 0.8,
+    suggestedSuit: '5mm', fishDensity: 0.8, region: 'egitim',
   },
   wall: {
     name: 'Derin Mavi Duvar',
@@ -63,7 +63,7 @@ export const SITES = {
     current: [0.12, 0, 0.0], surge: 0.2, waves: 0.85,
     kAbs: [0.34, 0.055, 0.02], scatter: 0.022, sunElev: 56, sunAz: 15,
     deepTint: [0.03, 0.18, 0.45],
-    suggestedSuit: '5mm', fishDensity: 0.7,
+    suggestedSuit: '5mm', fishDensity: 0.7, region: 'egitim',
   },
 };
 

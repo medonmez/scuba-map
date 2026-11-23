@@ -32,6 +32,7 @@
 
   <section id="s-sites" class="screen hidden">
     <button class="corner-back" data-back aria-label="Geri">‹ GERİ</button>
+    <nav id="siteRegions" class="regions" aria-label="Dalış bölgeleri"></nav>
     <div class="site-info">
       <div id="siteIndex" class="idx">01 / 03</div>
       <div id="siteKind" class="kind">Resif</div>
@@ -70,12 +71,12 @@
         <div><span class="key">Shift</span><em>Güçlü vuruş</em></div>
         <div><span class="key">Q</span><em>BC şişir</em></div>
         <div><span class="key">E</span><em>BC boşalt</em></div>
-        <div><span class="key">Space</span><em>Nefes al, tut</em></div>
-        <div><span class="key">C</span><em>Nefes ver</em></div>
         <div><span class="key">V</span><em>Kulak eşitle</em></div>
         <div><span class="key">G</span><em>Bilgisayar / SPG</em></div>
         <div><span class="key">F</span><em>Fener</em></div>
         <div><span class="key">T</span><em>Zamanı hızlandır</em></div>
+        <div><span class="key">R</span><em>Dalış tableti</em></div>
+        <div><span class="key">M</span><em>Mini harita</em></div>
         <div><span class="key">Enter</span><em>Suya gir · Bitir</em></div>
         <div><span class="key">Esc</span><em>Duraklat</em></div>
       </div>
@@ -92,6 +93,7 @@
 
 <!-- ======================= HUD ======================= -->
 <div id="hud" class="hidden">
+  <div id="hudMini" class="hud-mini hidden" title="Mini harita (M ile aç/kapat)"><canvas width="320" height="320"></canvas><b class="n">K</b><small><span class="key">M</span> kapat</small></div>
   <div id="banner" class="banner"></div>
   <div id="prompt" class="pill"></div>
   <!-- Durum kümesi: derinlik hep (silik); BC, hava, kulak yalnız ilgili anda belirir -->

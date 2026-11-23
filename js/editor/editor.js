@@ -349,7 +349,7 @@ export function createEditor(engine) {
   function setMeta() {
     const nm = $('#edName', root);
     if (document.activeElement !== nm) nm.value = map.name;
-    $('#edMeta', root).textContent = `${map.size} × ${map.size} m · ${map.objects.length} nesne`;
+    $('#edMeta', root).textContent = `${M.regionLabel(map.region)} · ${map.size} × ${map.size} m · ${map.objects.length} nesne`;
     const sb = $('#edSave', root);
     sb.classList.toggle('dirty', dirty);
     sb.innerHTML = dirty ? '<i></i>Kaydet' : onDisk ? `${ico(ICON.check)}Kaydedildi` : 'Kaydet';
@@ -490,7 +490,9 @@ export function createEditor(engine) {
         + note('Su tipi ve görüş anında uygulanır; güneş, dalga ve parçacık değişiklikleri sahneyi bir saniye içinde yeniler.');
     } else if (tool === 'info') {
       const st = M.stats(map), v = M.validate(map);
-      h += sec('Bilgi') + `<label class="ed-field"><span>Tür</span><input data-k="kind" value="${esc(map.kind)}" maxlength="24" placeholder="Koy, banko, duvar…"></label>
+      h += sec('Bölge') + chips('region', [...Object.entries(M.REGIONS), ['', 'Yok']], map.region || '')
+        + note('Haritalarım listesinde ve oyundaki dalış noktası seçiminde bu bölgenin altında görünür.')
+        + sec('Bilgi') + `<label class="ed-field"><span>Tür</span><input data-k="kind" value="${esc(map.kind)}" maxlength="24" placeholder="Koy, banko, duvar…"></label>
         <label class="ed-field"><span>Açıklama</span><textarea data-k="description" rows="4" maxlength="400" placeholder="Dalış noktaları listesinde görünür">${esc(map.description)}</textarea></label>
         <p class="ed-note">Dosya: <code>maps/${esc(map.id)}.json</code></p>`
         + sec('Zemin görünümü') + `<div class="ed-lbl">Kaya tonu</div>` + chips('rockTone', Object.entries(M.ROCK_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.rockTone)
@@ -622,6 +624,7 @@ export function createEditor(engine) {
     else if (k === 'fish') map.life.fish = v;
     else if (k === 'turtle') map.life.turtle = v;
     else if (k === 'kind' || k === 'description') map[k] = v;
+    else if (k === 'region') map.region = v || null;
     if (k in w || k === 'speed' || k === 'heading') {
       engine.registerMap(map);
       engine.applyOptics(view);
@@ -1701,6 +1704,7 @@ export function createEditor(engine) {
     const TDESC = { flat: 'Tek derinlikte kumluk; gerçek bir bölgeyi sıfırdan kurmak için en iyisi.', slope: 'Kuzeyde sığ, güneye doğru derinleşen kıyı.', reef: 'Sığ kayalık resif platformu ve derin kumluk.', island: 'Ortada kara, çevresinde sığlık ve derinleşen deniz.' };
     modal(`<h3>Yeni harita</h3>
       <label class="ed-field"><span>Ad</span><input name="name" value="Yeni koy" maxlength="48"></label>
+      <label class="ed-field"><span>Bölge</span><select name="region">${[...Object.entries(M.REGIONS), ['', 'Yok']].map(([k, l]) => `<option value="${k}" ${k === (map?.region || 'kas') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="ed-field"><span>Boyut</span><select name="size">${[200, 250, 300, 350, 400].map((s) => `<option value="${s}" ${s === 200 ? 'selected' : ''}>${s} × ${s} m</option>`).join('')}</select></label>
       <label class="ed-field"><span>Başlangıç</span><select name="template">${Object.entries(M.TEMPLATES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
       <p class="ed-note" id="edTdesc">${TDESC.flat}</p>
@@ -1710,7 +1714,7 @@ export function createEditor(engine) {
       md.querySelector('[name="template"]').onchange = (e) => { md.querySelector('#edTdesc').textContent = TDESC[e.target.value] || ''; };
       md.querySelector('[data-a="create"]').onclick = async () => {
         const id = await uniqueId(v('name'));
-        const m = M.createMap({ id, name: v('name').trim() || 'Yeni koy', size: +v('size'), template: v('template'), depth: clamp(+v('depth') || 14, 3, 40) });
+        const m = M.createMap({ id, name: v('name').trim() || 'Yeni koy', size: +v('size'), template: v('template'), depth: clamp(+v('depth') || 14, 3, 40), region: v('region') || null });
         close(); load(m, false); dirty = true; setMeta();
       };
     });
@@ -1730,8 +1734,14 @@ export function createEditor(engine) {
 
   async function openDialog() {
     const list = await engine.listMaps();
-    modal(`<h3>Haritalarım</h3>${list.length ? `<ul class="ed-list">${list.map((m) => `<li class="${m.id === map.id ? 'cur' : ''}"><b>${esc(m.name)}</b><small>${esc(m.kind || '')} · ${m.size} m · ${m.local ? 'tarayıcıda' : `maps/${esc(m.id)}.json`}${m.updated ? ' · ' + new Date(m.updated).toLocaleString('tr') : ''}</small>
-      <span><button class="ed-btn" data-open="${esc(m.id)}">Aç</button><button class="ed-btn danger" data-del="${esc(m.id)}">Sil</button></span></li>`).join('')}</ul>` : '<p>Kayıtlı harita yok.</p>'}
+    // Bölgelere göre grupla: önce tanımlı bölgeler (sırasıyla), sonra bölgesizler
+    const order = [...Object.keys(M.REGIONS), ''];
+    const groups = order.map((r) => [r, list.filter((m) => (M.REGIONS[m.region] ? m.region : '') === r).sort((a, b) => String(a.name).localeCompare(String(b.name), 'tr'))]);
+    const item = (m) => `<li class="${m.id === map.id ? 'cur' : ''}"><b>${esc(m.name)}</b><small>${esc(m.kind || '')} · ${m.size} m · ${m.local ? 'tarayıcıda' : `maps/${esc(m.id)}.json`}${m.updated ? ' · ' + new Date(m.updated).toLocaleString('tr') : ''}</small>
+      <span><button class="ed-btn" data-open="${esc(m.id)}">Aç</button><button class="ed-btn danger" data-del="${esc(m.id)}">Sil</button></span></li>`;
+    const body = groups.filter(([r, ms]) => r || ms.length).map(([r, ms]) => `<h4 class="ed-group">${esc(M.regionLabel(r || null))}<small>${ms.length} harita</small></h4>`
+      + (ms.length ? `<ul class="ed-list">${ms.map(item).join('')}</ul>` : '<p class="ed-empty">Henüz harita yok. Yeni harita açarken bu bölgeyi seç.</p>')).join('');
+    modal(`<h3>Haritalarım</h3><div class="ed-groups">${body}</div>
       <div class="ed-actions"><button class="ed-btn" data-close>Kapat</button></div>`, (md, close) => {
       md.querySelectorAll('[data-open]').forEach((b) => (b.onclick = async () => {
         try { const m = await engine.loadMap(b.dataset.open); close(); load(m, true); dirty = false; setMeta(); } catch (err) { toast(err.message, 'bad'); }
@@ -1795,7 +1805,7 @@ export function createEditor(engine) {
     cancelDrag(); painting = false; boatDrag = null; held.clear();
     if (diverPrev) exitDiver();
     if (fly) exitFly();
-    camera.rotation.order = 'XYZ';
+    camera.rotation.order = 'YXZ';   // oyun kamerası (bakış: önce yaw, sonra pitch); XYZ'de çapraz fare hareketi başı yana çevirir
     window.removeEventListener('pointermove', onLookMove);
     window.removeEventListener('blur', clearHeld);
     root?.classList.add('hidden');

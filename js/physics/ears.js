@@ -1,9 +1,13 @@
 // Orta kulak basıncı: inişte manuel eşitleme (Valsalva), çıkışta pasif tahliye.
+// Eşikler göreli: kulak zarı belli bir HACİM değişimini tolere eder (Boyle). Yüzeyde 1 m iniş orta kulak
+// havasını %10 sıkıştırır, 20 m'de yalnız %3. Bu yüzden ilk metrelerde sık, derinde seyrek eşitlenir.
+// Değerler yüzey basıncına (1 bar) göre bar; derinde mutlak basınçla orantılı büyür
+// (ör. rahatsızlık yüzeyde ~0.7 m, 10 m'de ~1.4 m, 20 m'de ~2.1 m inişte).
 export const EAR = {
-  prompt: 0.05,   // bar — rahatsızlık hissi
-  pain: 0.12,     // ağrı
-  lock: 0.22,     // östaki tüpleri kilitlenir: eşitleme başarısız
-  rupture: 0.42,  // kulak zarı yırtılması
+  prompt: 0.07,   // rahatsızlık hissi (eşitleme zamanı)
+  pain: 0.14,     // ağrı
+  lock: 0.24,     // östaki tüpleri kilitlenir: eşitleme başarısız
+  rupture: 0.45,  // kulak zarı yırtılması
 };
 
 export class Ears {
@@ -21,7 +25,7 @@ export class Ears {
   equalize(Pamb) {
     if (this.cooldown > 0) return 'cooldown';
     this.cooldown = 0.6;
-    const diff = Pamb - this.pMid;
+    const diff = this.diff(Pamb);
     if (diff < 0.01) return 'none';
     if (diff >= EAR.lock) { this.failedAttempts++; return 'locked'; }
     this.equalizing = 0.35;
@@ -47,7 +51,8 @@ export class Ears {
     if (diff > EAR.rupture && !this.ruptured) { this.ruptured = true; this.events.push('rupture'); }
   }
 
-  diff(Pamb) { return Pamb - this.pMid; }
+  // Etkin basınç farkı (yüzey barı cinsinden): fark / orta kulak mutlak basıncı
+  diff(Pamb) { return (Pamb - this.pMid) / Math.max(1, this.pMid); }
 
   // 0..1 ağrı seviyesi
   pain(Pamb) {

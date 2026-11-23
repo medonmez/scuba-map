@@ -97,7 +97,7 @@ function region(m, units, r) {
 function summary(m, gridN = 0) {
   const st = M.stats(m), v = M.validate(m);
   const lines = [
-    `Harita "${m.name}" (id: ${m.id}) — tür: ${m.kind}`,
+    `Harita "${m.name}" (id: ${m.id}) — bölge: ${M.regionLabel(m.region)} · tür: ${m.kind}`,
     `Boyut: ${m.size} × ${m.size} m, ızgara ${m.res}² (hücre ${(m.size / (m.res - 1)).toFixed(2)} m). x: ${-m.size / 2}..${m.size / 2} (batı→doğu), z: ${-m.size / 2}..${m.size / 2} (kuzey→güney).`,
     `Derinlik: ${st.minDepth} – ${st.maxDepth} m (ortalama ${st.meanDepth}). Kara: %${st.landPct}. Kaya zemin: %${st.rockPct}. Posidonia: %${st.seagrassPct}.`,
     `Nesneler (${st.objectTotal}): ${Object.entries(st.objects).map(([k, n]) => `${k} ${n}`).join(', ') || 'yok'}`,
@@ -151,6 +151,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
         depth: num('Şablonun temel derinliği (m, varsayılan 14)'), template: { type: 'string', enum: Object.keys(M.TEMPLATES) },
         populate: { type: 'boolean', description: 'Şablona göre başlangıç mercan/çayır ekle (varsayılan true)' },
         description: str('Kısa açıklama (menüde görünür)'), kind: str('Tür etiketi, ör. "Koy", "Resif", "Kıyı"'), overwrite: { type: 'boolean' },
+        region: { type: 'string', enum: Object.keys(M.REGIONS), description: `Dalış bölgesi: ${Object.entries(M.REGIONS).map(([k, v]) => `${k}=${v}`).join(', ')}. Menüde ve editörde bu bölgenin altında görünür.` },
       },
     },
   },
@@ -281,7 +282,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
   },
   {
     name: 'set_info', description: 'Ad, tür, açıklama, zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone: light = açık kireçtaşı ör. Kaş/Ege, default, dark = volkanik), balık yoğunluğu (fish 0..3), kaplumbağa.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' } } },
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' } } },
   },
   {
     name: 'render_preview',
@@ -362,14 +363,20 @@ const HANDLERS = {
     const out = [];
     for (const f of fs.readdirSync(MAPS_DIR)) {
       if (!f.endsWith('.json')) continue;
-      try { const j = JSON.parse(fs.readFileSync(path.join(MAPS_DIR, f), 'utf8')); if (j.format === M.FORMAT) out.push(`${j.id} — ${j.name} (${j.kind}, ${j.size} m, ${j.updated || ''})`); } catch { /* bozuk */ }
+      try { const j = JSON.parse(fs.readFileSync(path.join(MAPS_DIR, f), 'utf8')); if (j.format === M.FORMAT) out.push({ r: M.REGIONS[j.region] ? j.region : '', t: `  ${j.id} — ${j.name} (${j.kind}, ${j.size} m, ${j.updated || ''})` }); } catch { /* bozuk */ }
     }
-    return text(out.length ? out.join('\n') : 'Henüz harita yok. create_map ile başla.');
+    if (!out.length) return text('Henüz harita yok. create_map ile başla.');
+    const lines = [];
+    for (const r of [...Object.keys(M.REGIONS), '']) {
+      const g = out.filter((o) => o.r === r);
+      if (g.length || r) lines.push(`${M.regionLabel(r || null)} (${g.length})`, ...g.map((o) => o.t));
+    }
+    return text(lines.join('\n'));
   },
   get_map: ({ id, grid }) => text(summary(load(id), Math.min(32, grid || 0))),
   create_map(a) {
     if (fs.existsSync(fileOf(a.id)) && !a.overwrite) throw new Error(`"${a.id}" zaten var. overwrite: true ver ya da başka kimlik seç.`);
-    const m = M.createMap({ id: a.id, name: a.name, size: a.size || 200, depth: a.depth ?? 14, template: a.template || 'flat', populate: a.populate ?? true, description: a.description || '', kind: a.kind || 'Özel' });
+    const m = M.createMap({ id: a.id, name: a.name, size: a.size || 200, depth: a.depth ?? 14, template: a.template || 'flat', populate: a.populate ?? true, description: a.description || '', kind: a.kind || 'Özel', region: a.region || null });
     store(m);
     return text(`Oluşturuldu: maps/${m.id}.json\n` + summary(m));
   },
@@ -500,6 +507,10 @@ const HANDLERS = {
   set_info(a) {
     const m = load(a.id);
     for (const k of ['name', 'kind', 'description']) if (a[k] !== undefined) m[k] = String(a[k]).slice(0, k === 'description' ? 400 : 48);
+    if (a.region !== undefined) {
+      if (a.region && !M.REGIONS[a.region]) throw new Error(`Bilinmeyen bölge: ${a.region}. Geçerli: ${Object.keys(M.REGIONS).join(', ')}`);
+      m.region = a.region || null;
+    }
     if (a.detail !== undefined) m.terrain.detail = a.detail;
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
     if (a.fish !== undefined) m.life.fish = a.fish;
