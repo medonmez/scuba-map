@@ -1,0 +1,1029 @@
+// Harita çekirdeği — DOM ve Three.js bağımsız. Oyun, harita editörü ve MCP sunucusu (Node) ortak kullanır.
+//
+// Koordinatlar: metre, harita merkezi orijin. +x doğu, +z güney (kuzey = -z, oyundaki pusulayla aynı).
+// Yükseklik: metre, deniz seviyesi 0; su altı negatif (derinlik 12 m → yükseklik -12). Kara için küçük + değerler.
+// Izgara: res × res nokta, i x boyunca, j z boyunca; x = -size/2 + i·hücre.
+import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
+
+export const FORMAT = 'derinlik-map';
+export const VERSION = 1;
+export const LAYERS = ['rock', 'seagrass'];
+export const MIN_SIZE = 60, MAX_SIZE = 400;
+
+// Yerleştirilebilir nesneler. r: çarpışma yarıçapı (ölçek 1), cy: merkez yüksekliği, scale: varsayılan ölçek aralığı
+export const OBJECTS = {
+  rock: { label: 'Kaya', group: 'Kaya', r: 0.85, cy: 0.1, scale: [0.6, 2.0] },
+  boulder: { label: 'İri kaya', group: 'Kaya', r: 0.85, cy: 0.1, scale: [2.2, 4.5] },
+  slab: { label: 'Yassı kaya', group: 'Kaya', r: 1.0, cy: 0.05, scale: [0.8, 2.6] },
+  branching: { label: 'Dallı mercan', group: 'Mercan', r: 0.55, cy: 0.4, scale: [0.5, 1.6] },
+  table: { label: 'Masa mercanı', group: 'Mercan', r: 0.9, cy: 0.4, scale: [0.6, 1.6] },
+  brain: { label: 'Beyin mercanı', group: 'Mercan', r: 0.55, cy: 0.15, scale: [0.5, 1.7] },
+  fan: { label: 'Deniz yelpazesi', group: 'Mercan', r: 0.5, cy: 0.6, scale: [0.5, 1.6] },
+  soft: { label: 'Yumuşak mercan', group: 'Mercan', r: 0.35, cy: 0.25, scale: [0.5, 1.5] },
+  sponge: { label: 'Fıçı sünger', group: 'Sünger', r: 0.4, cy: 0.45, scale: [0.5, 1.5] },
+  algae: { label: 'Yosun öbeği', group: 'Yosun', r: 0, cy: 0, scale: [0.6, 1.4] },
+  kelp: { label: 'Uzun yosun', group: 'Yosun', r: 0, cy: 0, scale: [0.7, 1.4] },
+  pinna: { label: 'Pina (dev midye)', group: 'Canlı', r: 0.15, cy: 0.25, scale: [0.6, 1.2] },
+  urchin: { label: 'Deniz kestanesi', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.4] },
+  starfish: { label: 'Deniz yıldızı', group: 'Canlı', r: 0, cy: 0, scale: [0.7, 1.5] },
+  anemone: { label: 'Deniz şakayığı', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.8] },
+  fanworm: { label: 'Tüp kurdu', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.4] },
+  cucumber: { label: 'Deniz hıyarı', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.4] },
+  amphora: { label: 'Amfora', group: 'Kalıntı', r: 0.3, cy: 0.25, scale: [0.85, 1.15] },
+  anchor: { label: 'Eski çapa', group: 'Kalıntı', r: 0.6, cy: 0.1, scale: [0.8, 1.6] },
+  column: { label: 'Sütun parçası', group: 'Kalıntı', r: 0.5, cy: 0.22, scale: [0.8, 1.4] },
+  ribs: { label: 'Ahşap batık iskeleti', group: 'Kalıntı', r: 1.0, cy: 0.3, scale: [0.8, 1.5] },
+  // Büyük yapılar (fp: seçim için yaklaşık taban yarıçapı, ölçek 1)
+  wallrock: { label: 'Kaya duvarı', group: 'Yapı', r: 2.2, cy: 1.2, scale: [1, 1.6], fp: 5.5 },
+  arch: { label: 'Kaya kemeri', group: 'Yapı', r: 1.2, cy: 1.5, scale: [1, 1.6], fp: 4.2 },
+  tunnel: { label: 'Tünel / mağara', group: 'Yapı', r: 3.5, cy: 1.5, scale: [1, 1.5], fp: 5 },
+  wreck: { label: 'Tekne batığı', group: 'Yapı', r: 2.2, cy: 1, scale: [0.9, 1.3], fp: 6.5 },
+  pier: { label: 'İskele ayakları', group: 'Yapı', r: 0.3, cy: 0, scale: [1, 1], fp: 6 },
+  mooring: { label: 'Şamandıra bağlama', group: 'Yapı', r: 0.8, cy: 0.4, scale: [1, 1], fp: 1.2 },
+  platform: { label: 'Eğitim platformu', group: 'Yapı', r: 1.6, cy: 0.6, scale: [1, 1], fp: 2.2 },
+};
+export const STRUCTURES = Object.keys(OBJECTS).filter((k) => OBJECTS[k].group === 'Yapı');
+
+// Su tipleri: kırmızı soğurma tabanı, mavi/yeşil soğurma oranı, saçılma payı
+export const WATER_PRESETS = {
+  tropical: { label: 'Tropik mavi', r: 0.32, gB: 0.62, sf: 0.43 },
+  mediterranean: { label: 'Akdeniz laciverti', r: 0.34, gB: 0.5, sf: 0.39 },
+  aegean: { label: 'Ege / Kaş mavisi', r: 0.35, gB: 0.34, sf: 0.34 },
+  coastal: { label: 'Kıyı yeşili', r: 0.38, gB: 1.45, sf: 0.5 },
+  murky: { label: 'Bulanık liman', r: 0.42, gB: 2.2, sf: 0.62 },
+};
+export const WATER_DEFAULTS = {
+  preset: 'mediterranean', visibility: 25, temp: 23, tempDeep: 19, thermocline: 18,
+  current: { speed: 0, heading: 90 }, surge: 0.3, waves: 0.8, sunElev: 58, sunAz: 150, particles: 1,
+};
+// Kaya tonu: kireçtaşı (açık), varsayılan, volkanik (koyu)
+export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', dark: 'Koyu (volkanik)' };
+export const TEMPLATES = { flat: 'Düz kumluk', slope: 'Eğimli kıyı', reef: 'Resif ve kumluk', island: 'Ada ve sığlık' };
+
+// ------------------------------------------------------------------ yardımcılar
+export const cellSize = (m) => m.size / (m.res - 1);
+export const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export function slugify(s) {
+  const tr = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+  const out = String(s).toLocaleLowerCase('tr').replace(/[çğıöşüâîû]/g, (c) => tr[c]).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  return out || 'harita';
+}
+
+function autoRes(size) { return clamp(Math.round(size / 1.25) + 1, 65, 321); }
+
+export function sampleArr(m, arr, x, z) {
+  const half = m.size / 2, c = cellSize(m), n = m.res;
+  const fx = clamp((x + half) / c, 0, n - 1.0001), fz = clamp((z + half) / c, 0, n - 1.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+  const a = arr[j * n + i], b = arr[j * n + i + 1], d = arr[(j + 1) * n + i], e = arr[(j + 1) * n + i + 1];
+  return lerp(lerp(a, b, u), lerp(d, e, u), v);
+}
+export const baseHeight = (m, x, z) => sampleArr(m, m.heights, x, z);
+export const layerAt = (m, layer, x, z) => sampleArr(m, m[layer], x, z);
+
+/** Oyunda kullanılan yükseklik: ızgara + doğal ayrıntı (kum dalgacıkları, kaya pürüzü) */
+export function heightFn(m) {
+  const nz = new Noise2D(m.seed || 1);
+  const amp = m.terrain?.detail ?? 1;
+  return (x, z) => {
+    const h = baseHeight(m, x, z);
+    if (!amp) return h;
+    const r = layerAt(m, 'rock', x, z);
+    let d = nz.fbm(x * 0.09, z * 0.09, 3) * 0.35;
+    d += r * (nz.ridge(x * 0.22, z * 0.22, 3) - 0.55) * 1.2;
+    d += (1 - r) * Math.sin(x * 1.1 + z * 0.35 + nz.noise(x * 0.05, z * 0.05) * 3) * 0.06;
+    return h + d * amp;
+  };
+}
+
+export function slopeDeg(m, x, z) {
+  const e = cellSize(m);
+  const gx = (baseHeight(m, x + e, z) - baseHeight(m, x - e, z)) / (2 * e);
+  const gz = (baseHeight(m, x, z + e) - baseHeight(m, x, z - e)) / (2 * e);
+  return Math.atan(Math.hypot(gx, gz)) * 180 / Math.PI;
+}
+
+/** region: undefined (tümü) | {circle:{x,z,r}} | {rect:{x0,z0,x1,z1}} | {polygon:[[x,z],...]} */
+export function inRegion(region, x, z) {
+  if (!region) return true;
+  if (region.circle) { const c = region.circle; return (x - c.x) ** 2 + (z - c.z) ** 2 <= c.r * c.r; }
+  if (region.rect) { const r = region.rect; return x >= Math.min(r.x0, r.x1) && x <= Math.max(r.x0, r.x1) && z >= Math.min(r.z0, r.z1) && z <= Math.max(r.z0, r.z1); }
+  if (region.polygon) {
+    const p = region.polygon; let inside = false;
+    for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+      const [xa, za] = p[a], [xb, zb] = p[b];
+      if ((za > z) !== (zb > z) && x < ((xb - xa) * (z - za)) / (zb - za) + xa) inside = !inside;
+    }
+    return inside;
+  }
+  return true;
+}
+// Bölgenin dış sınırına yumuşak geçiş (0..1), feather metre
+function regionWeight(region, x, z, feather) {
+  if (!region || !feather) return inRegion(region, x, z) ? 1 : 0;
+  if (region.circle) { const c = region.circle; const d = Math.hypot(x - c.x, z - c.z); return smoothstep(c.r, c.r - feather, d); }
+  if (!inRegion(region, x, z)) return 0;
+  // Çokgen / dikdörtgen: kenara olan mesafeye göre içeri doğru yumuşak geçiş
+  let pts;
+  if (region.rect) { const r = region.rect; pts = [[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]]; } else pts = region.polygon;
+  let dmin = Infinity;
+  for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
+    const [x1, z1] = pts[b], [x2, z2] = pts[a];
+    const dx = x2 - x1, dz = z2 - z1, L2 = dx * dx + dz * dz || 1;
+    const t = clamp(((x - x1) * dx + (z - z1) * dz) / L2, 0, 1);
+    dmin = Math.min(dmin, Math.hypot(x - (x1 + t * dx), z - (z1 + t * dz)));
+  }
+  return smoothstep(0, feather, dmin);
+}
+
+/** Normalize (0..1, görüntü uzayı: u sağ/doğu, v aşağı/güney) → dünya metresi */
+export const fromNorm = (m, u, v) => [(u - 0.5) * m.size, (v - 0.5) * m.size];
+
+// ------------------------------------------------------------------ oluşturma
+export function createMap({ id, name, size = 200, res, depth = 14, template = 'flat', seed, description = '', kind = 'Özel', populate = true } = {}) {
+  size = clamp(Math.round(size), MIN_SIZE, MAX_SIZE);
+  res = res ? clamp(Math.round(res), 33, 321) : autoRes(size);
+  const n = res, half = size / 2, c = size / (n - 1);
+  const m = {
+    format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description,
+    size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
+    heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
+    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, life: { fish: 1, turtle: true }, route: null,
+    updated: new Date().toISOString(),
+  };
+  const nz = new Noise2D(m.seed);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -half + i * c, z = -half + j * c, k = j * n + i;
+    const t = (z + half) / size; // kuzey 0 → güney 1
+    let h = -depth, r = 0;
+    if (template === 'slope') h = lerp(-2.5, -depth * 2, smoothstep(0, 1, t)) + nz.fbm(x * 0.02, z * 0.02, 3) * 2;
+    else if (template === 'reef') {
+      const zz = z + nz.fbm(x * 0.02, z * 0.02, 3) * 14;
+      const plateau = -Math.max(3, depth * 0.4) + nz.fbm(x * 0.08, z * 0.08, 3) * 1.4;
+      const sand = -depth * 1.6 + nz.fbm(x * 0.01 + 5, z * 0.01, 3) * 1.5;
+      const s = smoothstep(-size * 0.08, size * 0.12, zz);
+      h = lerp(plateau, sand, s);
+      r = 1 - smoothstep(size * 0.06, size * 0.16, zz);
+    } else if (template === 'island') {
+      const d = Math.hypot(x, z) / half + nz.fbm(x * 0.03, z * 0.03, 3) * 0.15;
+      h = lerp(1.5, -depth * 1.8, smoothstep(0.12, 0.95, d));
+      r = smoothstep(0.55, 0.2, d) * 0.9;
+    } else h = -depth + nz.fbm(x * 0.015, z * 0.015, 3) * 1.2;
+    m.heights[k] = h; m.rock[k] = r;
+  }
+  // Şablona göre başlangıç canlılığı (editörde silinebilir)
+  if (populate) {
+    const sd = m.seed;
+    if (template === 'reef') { scatter(m, { type: 'coral_mix', density: 3.5, on: 'rock', seed: sd + 1 }); paintRule(m, 'seagrass', { minDepth: 4, maxDepth: 30, noise: 0.7, value: 0.9, seed: 2 }); }
+    if (template === 'island') { scatter(m, { type: 'med_mix', density: 3, on: 'rock', seed: sd + 1 }); }
+    if (template === 'slope' || template === 'island') paintRule(m, 'seagrass', { minDepth: 4, maxDepth: 22, noise: 0.9, value: 0.85, seed: 3 });
+    // Kayalık alanda çayır olmaz
+    for (let k = 0; k < m.seagrass.length; k++) m.seagrass[k] *= 1 - Math.min(1, m.rock[k] * 1.6);
+    if (template !== 'flat') scatter(m, { type: 'rock', density: 0.15, on: 'sand', seed: sd + 2 });
+  }
+  return m;
+}
+
+// ------------------------------------------------------------------ fırçalar
+/**
+ * op: raise | lower | smooth | flatten | noise | paint
+ * strength: raise/lower metre; smooth/flatten/paint 0..1 karışım; noise metre genlik
+ * Dönüş: değişen ızgara kutusu [i0, j0, i1, j1] ya da null
+ */
+export function brush(m, { op, x, z, radius, strength = 0.5, target = 0, layer = 'rock', value = 1, falloff = 0.5, seed = 0 }) {
+  const n = m.res, c = cellSize(m), half = m.size / 2;
+  const i0 = Math.max(0, Math.floor((x - radius + half) / c)), i1 = Math.min(n - 1, Math.ceil((x + radius + half) / c));
+  const j0 = Math.max(0, Math.floor((z - radius + half) / c)), j1 = Math.min(n - 1, Math.ceil((z + radius + half) / c));
+  if (i0 > i1 || j0 > j1) return null;
+  const arr = op === 'paint' ? m[layer] : m.heights;
+  const src = op === 'smooth' ? arr.slice() : null;
+  // Yumuşatma çekirdeği fırçayla büyür: büyük fırça geniş tepeleri de düzleyebilsin (3×3 … 9×9)
+  const kr = op === 'smooth' ? clamp(Math.round((radius / c) * 0.18), 1, 4) : 1;
+  const nz = op === 'noise' ? new Noise2D(m.seed + 17 + seed) : null;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const px = -half + i * c, pz = -half + j * c;
+    const d = Math.hypot(px - x, pz - z) / radius;
+    if (d > 1) continue;
+    const w = smoothstep(1, Math.min(0.999, 1 - falloff), d);
+    const k = j * n + i;
+    if (op === 'raise') arr[k] += strength * w;
+    else if (op === 'lower') arr[k] -= strength * w;
+    else if (op === 'flatten') arr[k] = lerp(arr[k], target, clamp(strength, 0, 1) * w);
+    else if (op === 'paint') arr[k] = clamp(lerp(arr[k], value, clamp(strength, 0, 1) * w), 0, 1);
+    else if (op === 'noise') arr[k] += nz.fbm(px * 0.12, pz * 0.12, 3) * strength * w;
+    else if (op === 'smooth') {
+      let s = 0, cnt = 0;
+      for (let b = -kr; b <= kr; b++) for (let a = -kr; a <= kr; a++) {
+        const ii = i + a, jj = j + b;
+        if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+        s += src[jj * n + ii]; cnt++;
+      }
+      arr[k] = lerp(arr[k], s / cnt, clamp(strength, 0, 1) * w);
+    }
+    if (op !== 'paint') arr[k] = clamp(arr[k], -400, 25);
+  }
+  return [i0, j0, i1, j1];
+}
+
+/**
+ * İki nokta arasında düzgün eğim (şev, rampa, duvar eteği). h0/h1 yükseklik (derinlik negatif).
+ * width: yarı genişlik (m), falloff: kenar yumuşaklığı 0..1, strength: karışım 0..1
+ */
+export function ramp(m, { x0, z0, h0, x1, z1, h1, width, falloff = 0.5, strength = 1 }) {
+  const n = m.res, c = cellSize(m), half = m.size / 2;
+  const i0 = Math.max(0, Math.floor((Math.min(x0, x1) - width + half) / c)), i1 = Math.min(n - 1, Math.ceil((Math.max(x0, x1) + width + half) / c));
+  const j0 = Math.max(0, Math.floor((Math.min(z0, z1) - width + half) / c)), j1 = Math.min(n - 1, Math.ceil((Math.max(z0, z1) + width + half) / c));
+  if (i0 > i1 || j0 > j1) return null;
+  const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const px = -half + i * c, pz = -half + j * c;
+    const t = clamp(((px - x0) * dx + (pz - z0) * dz) / L2, 0, 1);
+    const d = Math.hypot(px - (x0 + dx * t), pz - (z0 + dz * t)) / width;
+    if (d > 1) continue;
+    const w = smoothstep(1, Math.min(0.999, 1 - falloff), d) * clamp(strength, 0, 1);
+    const k = j * n + i;
+    m.heights[k] = clamp(lerp(m.heights[k], lerp(h0, h1, t), w), -400, 25);
+  }
+  return [i0, j0, i1, j1];
+}
+
+/**
+ * Kırık çizgiyi Catmull-Rom eğrisiyle yumuşatıp yaklaşık `spacing` metre aralıkla yeniden örnekler.
+ * points: [[x,z],...]; closed: ilk ve son nokta birleşir. Dönüş: [[x,z],...]
+ */
+export function smoothPolyline(points, closed = false, spacing = 1) {
+  const P = points.filter((p, k) => k === 0 || Math.hypot(p[0] - points[k - 1][0], p[1] - points[k - 1][1]) > 1e-3);
+  if (P.length < 2) return P.map((p) => [p[0], p[1]]);
+  const n = P.length, get = (k) => (closed ? P[((k % n) + n) % n] : P[clamp(k, 0, n - 1)]);
+  const dense = [];
+  const segs = closed ? n : n - 1;
+  for (let s = 0; s < segs; s++) {
+    const p0 = get(s - 1), p1 = get(s), p2 = get(s + 1), p3 = get(s + 2);
+    const L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), steps = Math.max(2, Math.ceil(L / Math.max(0.2, spacing * 0.5)));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      dense.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  dense.push(closed ? [P[0][0], P[0][1]] : [P[n - 1][0], P[n - 1][1]]);
+  // Yay uzunluğuna göre eşit aralıklı örnekleme
+  const out = [dense[0]];
+  let acc = 0;
+  for (let k = 1; k < dense.length; k++) {
+    const a = dense[k - 1], b = dense[k], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let u = 0;
+    while (acc + (L - u) >= spacing) { u += spacing - acc; acc = 0; const t = u / L; out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); }
+    acc += L - u;
+  }
+  const last = dense[dense.length - 1], lo = out[out.length - 1];
+  if (Math.hypot(last[0] - lo[0], last[1] - lo[1]) > spacing * 0.3) out.push(last);
+  return out;
+}
+
+/**
+ * Zemini derinlik iğnelerinden ve eş derinlik çizgilerinden geçecek şekilde büker (tek seferlik).
+ * Mevcut biçim korunur: her noktadaki derinlik farkı hesaplanır, fark alanı ters uzaklık ağırlığıyla yayılır.
+ * anchors: [{ points: [[x,z],...], depth, closed? }] — tek nokta = iğne, çok nokta = eş derinlik çizgisi.
+ * radius: tek başına kalan iğnenin/çizginin etki yarıçapı (m). Birden çok iğne varsa her biri en az komşusuna
+ * kadar etki eder, böylece aradaki zemin iki derinlik arasında akışır. falloff: kenar yumuşaklığı 0..1.
+ * Dönüş: değişen ızgara kutusu [i0,j0,i1,j1] ya da null
+ */
+export function bendTerrain(m, { anchors = [], radius = 25, falloff = 0.6, maxReach = 150 } = {}) {
+  const n = m.res, c = cellSize(m), half = m.size / 2;
+  const sp = Math.max(c, 1.5);
+  const S = [];
+  anchors.forEach((a, f) => {
+    const pts = a.points.length > 1 ? smoothPolyline(a.points, !!a.closed, sp) : a.points;
+    for (const [x, z] of pts) S.push({ x, z, f, dh: -a.depth - baseHeight(m, x, z), R: radius, p: 0 });
+  });
+  if (!S.length) return null;
+  const multi = anchors.length > 1;
+  for (const s of S) {
+    let nn = Infinity;
+    if (multi) for (const o of S) if (o.f !== s.f) nn = Math.min(nn, Math.hypot(o.x - s.x, o.z - s.z));
+    s.R = Math.max(radius, Number.isFinite(nn) ? Math.min(nn * 1.6, maxReach) : 0);
+    s.p = s.R * (multi && Number.isFinite(nn) ? Math.max(1 - falloff, 0.35) : 1 - falloff);
+  }
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const s of S) { x0 = Math.min(x0, s.x - s.R); x1 = Math.max(x1, s.x + s.R); z0 = Math.min(z0, s.z - s.R); z1 = Math.max(z1, s.z + s.R); }
+  const i0 = Math.max(0, Math.floor((x0 + half) / c)), i1 = Math.min(n - 1, Math.ceil((x1 + half) / c));
+  const j0 = Math.max(0, Math.floor((z0 + half) / c)), j1 = Math.min(n - 1, Math.ceil((z1 + half) / c));
+  if (i0 > i1 || j0 > j1) return null;
+  const eps = (c * 0.5) ** 2;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const px = -half + i * c, pz = -half + j * c;
+    let W = 0, D = 0, E = 0;
+    for (const s of S) {
+      const dx = px - s.x, dz = pz - s.z, d2 = dx * dx + dz * dz;
+      if (d2 >= s.R * s.R) continue;
+      const d = Math.sqrt(d2), e = 1 - smoothstep(s.p, s.R, d);
+      if (e <= 0) continue;
+      const w = e / (d2 + eps);
+      W += w; D += w * s.dh; if (e > E) E = e;
+    }
+    if (W > 0) { const k = j * n + i; m.heights[k] = clamp(m.heights[k] + E * D / W, -400, 25); }
+  }
+  return [i0, j0, i1, j1];
+}
+
+/** Sırt/kanal enine kesiti: t = merkezden uzaklık / yarı genişlik (0..1) → 0..1 yükseklik payı */
+export const CARVE_PROFILES = {
+  u: (t) => 1 - smoothstep(0.35, 1, t),
+  v: (t) => (1 - t) * (1 - t * 0.15),
+  wall: (t) => 1 - smoothstep(0.78, 1, t),
+};
+/**
+ * Bir çizgi boyunca sırt yükseltir ya da kanal oyar; mevcut eğimi korur (ekleyerek/çıkararak çalışır).
+ * points: [[x,z],...], width: toplam genişlik (m), height: sırt yüksekliği / kanal derinliği (m),
+ * mode: 'ridge' | 'channel', profile: 'u' | 'v' | 'wall'. Dönüş: değişen ızgara kutusu
+ */
+export function carveLine(m, { points, closed = false, width = 8, height = 3, mode = 'channel', profile = 'u', strength = 1 } = {}) {
+  if (!points || points.length < 2) return null;
+  const n = m.res, c = cellSize(m), half = m.size / 2, hw = Math.max(0.5, width / 2);
+  const L = smoothPolyline(points, closed, Math.max(0.5, c * 0.6));
+  const prof = CARVE_PROFILES[profile] || CARVE_PROFILES.u, sign = mode === 'ridge' ? 1 : -1;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of L) { x0 = Math.min(x0, x - hw); x1 = Math.max(x1, x + hw); z0 = Math.min(z0, z - hw); z1 = Math.max(z1, z + hw); }
+  const i0 = Math.max(0, Math.floor((x0 + half) / c)), i1 = Math.min(n - 1, Math.ceil((x1 + half) / c));
+  const j0 = Math.max(0, Math.floor((z0 + half) / c)), j1 = Math.min(n - 1, Math.ceil((z1 + half) / c));
+  if (i0 > i1 || j0 > j1) return null;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const px = -half + i * c, pz = -half + j * c;
+    let dmin = Infinity;
+    for (let k = 0; k < L.length - 1; k++) {
+      const [ax, az] = L[k], [bx, bz] = L[k + 1];
+      if (Math.min(ax, bx) - hw > px || Math.max(ax, bx) + hw < px || Math.min(az, bz) - hw > pz || Math.max(az, bz) + hw < pz) continue;
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1);
+      dmin = Math.min(dmin, Math.hypot(px - ax - dx * t, pz - az - dz * t));
+    }
+    if (dmin >= hw) continue;
+    const k = j * n + i;
+    m.heights[k] = clamp(m.heights[k] + sign * height * prof(dmin / hw) * clamp(strength, 0, 1), -400, 25);
+  }
+  return [i0, j0, i1, j1];
+}
+
+/**
+ * Bölgedeki zemini bir derinliğe getirir. mode: 'raise' yalnız yükseltir (taban; kayaları alçaltmaz),
+ * 'lower' yalnız alçaltır (tavan; tümsekleri kırpar), 'set' her ikisi. feather: kenarda içeri doğru geçiş (m),
+ * noise: hedef derinliğe eklenen doğal pürüz (m). Dönüş: değişen hücre sayısı.
+ */
+export function levelTerrain(m, { region, depth, mode = 'raise', feather = 3, noise = 0, strength = 1, seed = 5 } = {}) {
+  const n = m.res, c = cellSize(m), half = m.size / 2, nz = new Noise2D((m.seed || 1) + seed * 13);
+  let count = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -half + i * c, z = -half + j * c;
+    const w = regionWeight(region, x, z, feather) * clamp(strength, 0, 1);
+    if (w <= 0) continue;
+    const k = j * n + i, h0 = m.heights[k];
+    const tgt = -depth + (noise ? nz.fbm(x * 0.09, z * 0.09, 3) * noise * 2 : 0);
+    let h = lerp(h0, tgt, w);
+    if (mode === 'raise') h = Math.max(h0, h); else if (mode === 'lower') h = Math.min(h0, h);
+    if (h !== h0) { m.heights[k] = clamp(h, -400, 25); count++; }
+  }
+  return count;
+}
+
+// Nokta → polyline en yakın mesafe ve dışa doğru birim vektör
+function nearestOnPolyline(pts, x, z) {
+  let best = { d: Infinity, nx: 1, nz: 0 };
+  for (let a = 0; a + 1 < pts.length; a++) {
+    const [x1, z1] = pts[a], [x2, z2] = pts[a + 1];
+    const dx = x2 - x1, dz = z2 - z1, L2 = dx * dx + dz * dz || 1;
+    const t = clamp(((x - x1) * dx + (z - z1) * dz) / L2, 0, 1);
+    const px = x1 + t * dx, pz = z1 + t * dz, d = Math.hypot(x - px, z - pz);
+    if (d < best.d) best = d > 1e-6 ? { d, nx: (x - px) / d, nz: (z - pz) / d } : { d, nx: -dz / Math.sqrt(L2), nz: dx / Math.sqrt(L2) };
+  }
+  return best;
+}
+
+/** Bir iri kayanın (boulder) ölçek başına zeminden yaklaşık yüksekliği */
+export const BOULDER_RISE = 0.5;
+
+/**
+ * Kaya kümesi / banko (resif): her kaya için zemin tümseği + üstünde iri kaya(lar); kümenin altı floor_depth'e
+ * yükseltilir (kayalar arası sığ geçitler), keep_clear çizgisi boyunca kayalar itilerek geçit açık tutulur.
+ * rocks: [{ x, z, length, width, rotation_deg (uzun eksenin pusula yönü), top_depth }]
+ * Dönüş: { rocks, boulders, moved, floorCells, tops: [{x,z,top}] }
+ */
+export function rockCluster(m, { rocks = [], floorDepth, pad = 4, feather = 4, keepClear, paintRock = true, seed = 9 } = {}) {
+  const rnd = mulberry32((m.seed || 1) + seed * 101);
+  const R = rocks.map((r) => {
+    const length = Math.max(1.5, r.length ?? r.size ?? 4), width = Math.max(1.2, Math.min(length, r.width ?? length * 0.7));
+    return { x: r.x, z: r.z, length, width, rot: ((r.rotation_deg ?? rnd() * 180) * Math.PI) / 180, top: r.top_depth ?? r.top };
+  });
+  // 1) Geçidi aç: kaya kenarı çizgiye clear/2 + 0.8 m'den yakınsa dışarı it
+  let moved = 0;
+  if (keepClear?.points?.length >= 2) {
+    const line = smoothPolyline(keepClear.points, false, 1), cw = (keepClear.width ?? 3) / 2;
+    for (const r of R) for (let it = 0; it < 8; it++) {
+      const q = nearestOnPolyline(line, r.x, r.z), need = cw + r.width / 2 + 0.8;
+      if (q.d >= need) break;
+      r.x += q.nx * (need - q.d + 0.1); r.z += q.nz * (need - q.d + 0.1);
+      if (it === 0) moved++;
+    }
+  }
+  // Kaya elipsine normalize mesafe (1 = kenar). Uzun eksen pusula yönünde: (sin, -cos) → (x, z)
+  const ell = (r, x, z, grow = 0) => {
+    const ux = Math.sin(r.rot), uz = -Math.cos(r.rot), dx = x - r.x, dz = z - r.z;
+    const a = dx * ux + dz * uz, b = -dx * uz + dz * ux;
+    return Math.hypot(a / (r.length / 2 + grow), b / (r.width / 2 + grow));
+  };
+  const n = m.res, c = cellSize(m), half = m.size / 2, nz = new Noise2D((m.seed || 1) + seed * 7);
+  // 2) Taban: kayaların pad kadar şişirilmiş birleşimi, feather ile dışa doğru sönümlenir
+  let floorCells = 0;
+  if (Number.isFinite(floorDepth) && R.length) {
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = -half + i * c, z = -half + j * c;
+      let dmin = Infinity;
+      for (const r of R) {
+        const e = ell(r, x, z), rr = Math.min(r.length, r.width) / 2;
+        dmin = Math.min(dmin, (e - 1) * rr);       // ~ kenardan metre
+        if (dmin <= 0) break;
+      }
+      const w = 1 - smoothstep(pad, pad + feather, dmin);
+      if (w <= 0) continue;
+      const k = j * n + i, tgt = -floorDepth + nz.fbm(x * 0.15, z * 0.15, 3) * 0.6;
+      const h = lerp(m.heights[k], tgt, w);
+      if (h > m.heights[k]) { m.heights[k] = h; floorCells++; }
+    }
+  }
+  // 3) Kaya tümsekleri + iri kayalar
+  let boulders = 0;
+  const tops = [];
+  for (const r of R) {
+    const nB = Math.max(1, Math.round(r.length / Math.max(r.width, 2.5)));
+    const sc = clamp(r.width / 1.35, 1.2, 6);
+    const ground = sampleArr(m, m.heights, r.x, r.z);
+    const top = Number.isFinite(r.top) ? -r.top : ground + sc * BOULDER_RISE + 1;
+    const bumpTop = Math.min(top - sc * BOULDER_RISE, 25);
+    const ext = Math.max(r.length, r.width) / 2 + 1;
+    const i0 = Math.max(0, Math.floor((r.x - ext + half) / c)), i1 = Math.min(n - 1, Math.ceil((r.x + ext + half) / c));
+    const j0 = Math.max(0, Math.floor((r.z - ext + half) / c)), j1 = Math.min(n - 1, Math.ceil((r.z + ext + half) / c));
+    if (bumpTop > ground) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = -half + i * c, z = -half + j * c, e = ell(r, x, z);
+      if (e >= 1) continue;
+      const k = j * n + i, w = smoothstep(1, 0.35, e);
+      m.heights[k] = Math.max(m.heights[k], lerp(m.heights[k], bumpTop, w));
+    }
+    const ux = Math.sin(r.rot), uz = -Math.cos(r.rot);
+    for (let b = 0; b < nB; b++) {
+      const o = (b - (nB - 1) / 2) * (r.length / nB);
+      const rotY = Math.PI / 2 - r.rot + (rnd() - 0.5) * 0.4;   // nesnenin yerel x ekseni kayanın uzun ekseni
+      if (addObject(m, 'boulder', r.x + ux * o, r.z + uz * o, rotY, sc * (0.92 + rnd() * 0.16))) boulders++;
+    }
+    tops.push({ x: +r.x.toFixed(1), z: +r.z.toFixed(1), top: +(-top).toFixed(1) });
+  }
+  // 4) Kaya zemini boya
+  if (paintRock && R.length) {
+    const arr = m.rock;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = -half + i * c, z = -half + j * c;
+      let dmin = Infinity;
+      for (const r of R) { dmin = Math.min(dmin, (ell(r, x, z) - 1) * Math.min(r.length, r.width) / 2); if (dmin <= 0) break; }
+      const w = 1 - smoothstep(pad * 0.6, pad + feather * 0.6, dmin);
+      if (w > 0) arr[j * n + i] = Math.max(arr[j * n + i], clamp(w * (0.75 + nz.fbm(x * 0.2, z * 0.2, 2) * 0.5), 0, 1));
+    }
+  }
+  return { rocks: R.length, boulders, moved, floorCells, tops };
+}
+
+/** İki nokta arası zemin kesiti: [{ s (m), x, z, depth }] */
+export function profile(m, x0, z0, x1, z1, samples = 96) {
+  const L = Math.hypot(x1 - x0, z1 - z0), out = [];
+  for (let k = 0; k <= samples; k++) {
+    const t = k / samples, x = lerp(x0, x1, t), z = lerp(z0, z1, t);
+    out.push({ s: L * t, x, z, depth: -baseHeight(m, x, z) });
+  }
+  return out;
+}
+
+/** Tüm haritayı birkaç geçişte yumuşat (stairs/raster izlerini siler) */
+export function smoothAll(m, passes = 1, arr = m.heights) {
+  const n = m.res;
+  for (let p = 0; p < passes; p++) {
+    const src = arr.slice();
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      let s = 0, cnt = 0;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const ii = i + a, jj = j + b;
+        if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+        s += src[jj * n + ii]; cnt++;
+      }
+      arr[j * n + i] = s / cnt;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ izobat (eş derinlik) eğrilerinden zemin
+/**
+ * contours: [{ depth, points: [[x,z],...], closed? }]  (depth pozitif metre; kara için negatif)
+ * spots: [[x, z, depth], ...]
+ * Eğri hücreleri sabitlenir, aradaki hücreler Laplace denklemiyle (harmonik) doldurulur:
+ * eğriler arasında düzgün, doğrusal benzeri bir eğim oluşur.
+ */
+export function applyContours(m, { contours = [], spots = [], smooth = 2, region } = {}) {
+  const n = m.res, c = cellSize(m), half = m.size / 2;
+  const acc = new Float64Array(n * n), cnt = new Uint16Array(n * n);
+  const stamp = (x, z, h) => {
+    const i = Math.round((x + half) / c), j = Math.round((z + half) / c);
+    if (i < 0 || j < 0 || i >= n || j >= n) return;
+    acc[j * n + i] += h; cnt[j * n + i]++;
+  };
+  let nFixed = 0;
+  for (const ct of contours) {
+    const pts = ct.points.slice();
+    if (pts.length < 2) { if (pts.length === 1) stamp(pts[0][0], pts[0][1], -ct.depth); continue; }
+    if (ct.closed) pts.push(pts[0]);
+    for (let s = 0; s < pts.length - 1; s++) {
+      const [xa, za] = pts[s], [xb, zb] = pts[s + 1];
+      const L = Math.hypot(xb - xa, zb - za), steps = Math.max(1, Math.ceil(L / (c * 0.4)));
+      for (let k = 0; k <= steps; k++) stamp(lerp(xa, xb, k / steps), lerp(za, zb, k / steps), -ct.depth);
+    }
+  }
+  // Nokta derinlikleri küçük bir disk olarak işlenir (tek hücre koni izi bırakır)
+  for (const [x, z, d] of spots) {
+    const rr = Math.max(c * 1.5, 2.5);
+    for (let a = -rr; a <= rr; a += c * 0.5) for (let b = -rr; b <= rr; b += c * 0.5) if (a * a + b * b <= rr * rr) stamp(x + a, z + b, -d);
+  }
+  const fixed = new Uint8Array(n * n), val = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) if (cnt[k]) { fixed[k] = 1; val[k] = acc[k] / cnt[k]; nFixed++; }
+  if (!nFixed) throw new Error('En az bir eş derinlik eğrisi ya da nokta derinliği gerekli.');
+  // Başlangıç: en yakın sabit hücrenin değeri (çok kaynaklı BFS)
+  const q = new Int32Array(n * n); let qh = 0, qt = 0;
+  const seen = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) if (fixed[k]) { q[qt++] = k; seen[k] = 1; }
+  while (qh < qt) {
+    const k = q[qh++], i = k % n, j = (k / n) | 0;
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = i + a, jj = j + b;
+      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+      const kk = jj * n + ii;
+      if (!seen[kk]) { seen[kk] = 1; val[kk] = val[k]; q[qt++] = kk; }
+    }
+  }
+  // SOR ile Laplace çözümü (kenarlarda Neumann)
+  const iters = Math.min(1500, n * 4), w = 1.9;
+  for (let it = 0; it < iters; it++) {
+    let maxd = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      if (fixed[k]) continue;
+      let s = 0, cc = 0;
+      if (i > 0) { s += val[k - 1]; cc++; }
+      if (i < n - 1) { s += val[k + 1]; cc++; }
+      if (j > 0) { s += val[k - n]; cc++; }
+      if (j < n - 1) { s += val[k + n]; cc++; }
+      const d = s / cc - val[k];
+      val[k] += w * d;
+      if (Math.abs(d) > maxd) maxd = Math.abs(d);
+    }
+    if (maxd < 0.002) break;
+  }
+  if (smooth) smoothAll(m, smooth, val);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = j * n + i;
+    if (region && !inRegion(region, -half + i * c, -half + j * c)) continue;
+    m.heights[k] = clamp(val[k], -400, 25);
+  }
+  return { fixedCells: nFixed };
+}
+
+/** Gri tonlu bir yükseklik görüntüsünden (0..1) zemin. Görüntü tüm haritaya (kuzey yukarı) yayılır. */
+export function applyGrayImage(m, { gray, width, height, minDepth, maxDepth, brightIsShallow = true, smooth = 1 }) {
+  const n = m.res;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const fx = (i / (n - 1)) * (width - 1), fy = (j / (n - 1)) * (height - 1);
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+    const u = fx - x0, v = fy - y0;
+    const g = lerp(lerp(gray[y0 * width + x0], gray[y0 * width + x1], u), lerp(gray[y1 * width + x0], gray[y1 * width + x1], u), v);
+    const t = brightIsShallow ? 1 - g : g;
+    m.heights[j * n + i] = -lerp(minDepth, maxDepth, t);
+  }
+  if (smooth) smoothAll(m, smooth);
+}
+
+// ------------------------------------------------------------------ kurala göre boyama
+/**
+ * layer: rock | seagrass. value 0..1. Kurallar: region, minDepth, maxDepth, minSlope, maxSlope (derece),
+ * noise (0..1 düzensiz kenar/benek), mode: 'set' | 'max' | 'min'
+ */
+export function paintRule(m, layer, { value = 1, region, minDepth = -Infinity, maxDepth = Infinity, minSlope = 0, maxSlope = 90, noise = 0, feather = 2, mode = 'set', seed = 3 } = {}) {
+  if (!LAYERS.includes(layer)) throw new Error(`Bilinmeyen katman: ${layer}`);
+  const n = m.res, c = cellSize(m), half = m.size / 2, arr = m[layer];
+  const nz = new Noise2D((m.seed || 1) + seed * 31);
+  let count = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -half + i * c, z = -half + j * c, k = j * n + i;
+    let w = regionWeight(region, x, z, feather);
+    if (w <= 0) continue;
+    const depth = -m.heights[k];
+    const fd = Math.min(feather, 2);
+    if (Number.isFinite(minDepth)) w *= smoothstep(minDepth - fd, minDepth + fd * 0.25, depth);
+    if (Number.isFinite(maxDepth)) w *= smoothstep(maxDepth + fd, maxDepth - fd * 0.25, depth);
+    if (minSlope > 0 || maxSlope < 90) {
+      const s = slopeDeg(m, x, z);
+      w *= smoothstep(minSlope - 3, minSlope + 1, s) * smoothstep(maxSlope + 3, maxSlope - 1, s);
+    }
+    if (noise > 0) w *= clamp(1 - noise + (nz.fbm(x * 0.08, z * 0.08, 3) + 0.5) * noise * 1.6, 0, 1);
+    if (w <= 0.001) continue;
+    const tv = lerp(arr[k], value, clamp(w, 0, 1));
+    arr[k] = mode === 'max' ? Math.max(arr[k], tv) : mode === 'min' ? Math.min(arr[k], tv) : tv;
+    count++;
+  }
+  return count;
+}
+
+// ------------------------------------------------------------------ nesneler
+export function addObject(m, t, x, z, rot, s) {
+  if (!OBJECTS[t]) throw new Error(`Bilinmeyen nesne türü: ${t}. Geçerli: ${Object.keys(OBJECTS).join(', ')}`);
+  const half = m.size / 2 - 1;
+  if (Math.abs(x) > half || Math.abs(z) > half) return false;
+  m.objects.push({ t, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, r: Math.round((rot ?? 0) * 1000) / 1000, s: Math.round((s ?? 1) * 100) / 100 });
+  return true;
+}
+
+/**
+ * type: OBJECTS anahtarı ya da MIXES anahtarı (karışık). count veya density (100 m² başına).
+ * on: any | rock | sand | seagrass. clump 0..1 kümelenme. spacing: en yakın komşu mesafesi (m).
+ */
+export const MIXES = {
+  coral_mix: [['branching', 4], ['table', 1.5], ['brain', 2], ['soft', 2.5], ['fan', 1.2], ['sponge', 0.6], ['rock', 0.6]],
+  reef_mix: [['branching', 3], ['brain', 2], ['soft', 2], ['fan', 1], ['rock', 1.5], ['sponge', 0.5], ['algae', 1]],
+  med_mix: [['rock', 3], ['algae', 4], ['soft', 1], ['fan', 1], ['sponge', 1], ['kelp', 0.6], ['urchin', 1.5], ['anemone', 0.6]],
+  med_life: [['urchin', 4], ['starfish', 1.2], ['anemone', 1.5], ['fanworm', 1.2], ['cucumber', 1.5], ['pinna', 0.6]],
+  rubble: [['rock', 4], ['slab', 1.5], ['boulder', 0.4], ['urchin', 1]],
+};
+export function scatter(m, { type, count, density, region, minDepth = -Infinity, maxDepth = Infinity, on = 'any', minSlope = 0, maxSlope = 90, scale, clump = 0.4, spacing = 0, seed } = {}) {
+  const mix = MIXES[type];
+  if (!mix && !OBJECTS[type]) throw new Error(`Bilinmeyen nesne türü: ${type}`);
+  const rnd = mulberry32(seed ?? Math.floor(Math.random() * 1e9));
+  const nz = new Noise2D(Math.floor(rnd() * 1e6));
+  const half = m.size / 2 - 2;
+  // bölge sınırları
+  let bx0 = -half, bx1 = half, bz0 = -half, bz1 = half;
+  if (region?.circle) { const c = region.circle; bx0 = c.x - c.r; bx1 = c.x + c.r; bz0 = c.z - c.r; bz1 = c.z + c.r; }
+  else if (region?.rect) { const r = region.rect; bx0 = Math.min(r.x0, r.x1); bx1 = Math.max(r.x0, r.x1); bz0 = Math.min(r.z0, r.z1); bz1 = Math.max(r.z0, r.z1); }
+  else if (region?.polygon) { const xs = region.polygon.map((p) => p[0]), zs = region.polygon.map((p) => p[1]); bx0 = Math.min(...xs); bx1 = Math.max(...xs); bz0 = Math.min(...zs); bz1 = Math.max(...zs); }
+  bx0 = Math.max(bx0, -half); bx1 = Math.min(bx1, half); bz0 = Math.max(bz0, -half); bz1 = Math.min(bz1, half);
+  if (bx0 >= bx1 || bz0 >= bz1) return 0;
+  const accept = (x, z) => {
+    if (!inRegion(region, x, z)) return false;
+    const depth = -baseHeight(m, x, z);
+    if (depth < minDepth || depth > maxDepth) return false;
+    if (!Number.isFinite(minDepth) && depth < 0.6) return false;   // varsayılan: karaya ve su çizgisine koyma
+    if (on === 'rock' && layerAt(m, 'rock', x, z) < 0.45) return false;
+    if (on === 'sand' && (layerAt(m, 'rock', x, z) > 0.35 || layerAt(m, 'seagrass', x, z) > 0.4)) return false;
+    if (on === 'seagrass' && layerAt(m, 'seagrass', x, z) < 0.4) return false;
+    if (minSlope > 0 || maxSlope < 90) { const s = slopeDeg(m, x, z); if (s < minSlope || s > maxSlope) return false; }
+    return true;
+  };
+  if (!count) {
+    // uygun alanı örnekleyerek tahmin et
+    let ok = 0; const N = 400;
+    for (let k = 0; k < N; k++) if (accept(lerp(bx0, bx1, rnd()), lerp(bz0, bz1, rnd()))) ok++;
+    const area = (bx1 - bx0) * (bz1 - bz0) * (ok / N);
+    count = Math.round(area / 100 * (density ?? 4));
+  }
+  count = Math.min(count, 20000);
+  const grid = spacing > 0 ? new Map() : null;
+  const gkey = (x, z) => `${Math.floor(x / spacing)},${Math.floor(z / spacing)}`;
+  const tooClose = (x, z) => {
+    if (!grid) return false;
+    const gi = Math.floor(x / spacing), gj = Math.floor(z / spacing);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const [px, pz] of grid.get(`${gi + a},${gj + b}`) || []) if ((px - x) ** 2 + (pz - z) ** 2 < spacing * spacing) return true;
+    }
+    return false;
+  };
+  const pick = () => {
+    if (!mix) return type;
+    let t = 0; for (const [, w] of mix) t += w;
+    let r = rnd() * t; for (const [k, w] of mix) { r -= w; if (r <= 0) return k; }
+    return mix[0][0];
+  };
+  let placed = 0, tries = 0;
+  while (placed < count && tries++ < count * 30 + 200) {
+    const x = lerp(bx0, bx1, rnd()), z = lerp(bz0, bz1, rnd());
+    if (clump > 0 && nz.fbm(x * 0.06, z * 0.06, 2) + 0.5 < rnd() * clump * 1.6) continue;
+    if (!accept(x, z) || tooClose(x, z)) continue;
+    const t = pick();
+    const [s0, s1] = scale || OBJECTS[t].scale;
+    if (addObject(m, t, x, z, rnd() * Math.PI * 2, lerp(s0, s1, rnd() ** 1.4))) {
+      placed++;
+      if (grid) { const k = gkey(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, z]); }
+    }
+  }
+  return placed;
+}
+
+/**
+ * Bir çizgi boyunca nesne dizer (amfora sırası, kaya hattı, resif kenarı).
+ * points: [[x,z],...]; type: OBJECTS ya da MIXES anahtarı; spacing: aralık (m); jitter: yana/ileri sapma (m);
+ * align: nesneler çizgi yönüne döner; scale: [min,max] (verilmezse türün varsayılanı). Dönüş: yerleştirilen adet
+ */
+export function placeAlongLine(m, { points, type, spacing = 2, jitter = 0, align = true, scale, closed = false, seed } = {}) {
+  const mix = MIXES[type];
+  if (!mix && !OBJECTS[type]) throw new Error(`Bilinmeyen nesne türü: ${type}`);
+  if (!points || points.length < 2) throw new Error('En az iki nokta gerekli.');
+  const rnd = mulberry32(seed ?? Math.floor(Math.random() * 1e9));
+  let tot = 0; if (mix) for (const [, w] of mix) tot += w;
+  const pick = () => { if (!mix) return type; let r = rnd() * tot; for (const [k, w] of mix) { r -= w; if (r <= 0) return k; } return mix[0][0]; };
+  const L = smoothPolyline(points, closed, Math.max(0.3, spacing));
+  let n = 0;
+  L.forEach(([x, z], k) => {
+    if (closed && k === L.length - 1 && L.length > 2) return;
+    const a = L[Math.max(0, k - 1)], b = L[Math.min(L.length - 1, k + 1)];
+    const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
+    const t = pick(), [s0, s1] = scale || OBJECTS[t].scale;
+    const off = (rnd() - 0.5) * 2 * jitter, fwd = (rnd() - 0.5) * jitter;
+    const px = x - dz / len * off + dx / len * fwd, pz = z + dx / len * off + dz / len * fwd;
+    const rot = align ? Math.atan2(-dz, dx) + (rnd() - 0.5) * 0.2 : rnd() * Math.PI * 2;
+    if (addObject(m, t, px, pz, rot, lerp(s0, s1, rnd()))) n++;
+  });
+  return n;
+}
+
+/**
+ * Seçilen nesneleri taşır, döndürür ve büyütür. Döndürme/ölçek seçimin ağırlık merkezi (ya da pivot) etrafında.
+ * Dönüş: etkilenen nesne sayısı
+ */
+export function transformObjects(m, { types, region, dx = 0, dz = 0, rotateDeg = 0, scaleMul = 1, pivot } = {}) {
+  const list = m.objects.filter((o) => (!types || types.includes(o.t)) && inRegion(region, o.x, o.z));
+  if (!list.length) return 0;
+  const [px, pz] = pivot || [list.reduce((a, o) => a + o.x, 0) / list.length, list.reduce((a, o) => a + o.z, 0) / list.length];
+  const a = (rotateDeg * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a), half = m.size / 2 - 1;
+  for (const o of list) {
+    const lx = (o.x - px) * scaleMul, lz = (o.z - pz) * scaleMul;
+    // Haritada +z güney; pusulada saat yönü döndürme: (x, z) → (x cos − z sin, x sin + z cos)
+    o.x = Math.round(clamp(px + lx * c - lz * sn + dx, -half, half) * 100) / 100;
+    o.z = Math.round(clamp(pz + lx * sn + lz * c + dz, -half, half) * 100) / 100;
+    o.r = Math.round((o.r - a) * 1000) / 1000;
+    o.s = Math.round(clamp(o.s * scaleMul, 0.1, 10) * 100) / 100;
+  }
+  return list.length;
+}
+
+export function clearObjects(m, { types, region } = {}) {
+  const before = m.objects.length;
+  m.objects = m.objects.filter((o) => !((!types || types.includes(o.t)) && inRegion(region, o.x, o.z)));
+  return before - m.objects.length;
+}
+
+// ------------------------------------------------------------------ su ve site
+export function waterOptics(w) {
+  const p = WATER_PRESETS[w.preset] || WATER_PRESETS.mediterranean;
+  const V = clamp(w.visibility, 3, 60);
+  const c = 2.0 / V;
+  // Saf deniz suyu bile yeşili ~0.055/m, maviyi ~0.02/m söndürür: çok berrak suda da derinlik kararır
+  const kG = Math.max(0.055, c * (1 - p.sf)), sc = c * p.sf;
+  return { kAbs: [Math.max(p.r, kG * 3), kG, Math.max(0.02, kG * p.gB)], scatter: sc };
+}
+export function currentVec(w) {
+  const h = ((w.current?.heading ?? 0) * Math.PI) / 180, s = w.current?.speed ?? 0;
+  return [Math.sin(h) * s, 0, -Math.cos(h) * s];
+}
+
+export function stats(m) {
+  let min = Infinity, max = -Infinity, sum = 0, rock = 0, grass = 0, land = 0;
+  const N = m.res * m.res;
+  for (let k = 0; k < N; k++) {
+    const d = -m.heights[k];
+    min = Math.min(min, d); max = Math.max(max, d); sum += d;
+    if (m.rock[k] > 0.5) rock++;
+    if (m.seagrass[k] > 0.4) grass++;
+    if (d < 0) land++;
+  }
+  const objects = {};
+  for (const o of m.objects) objects[o.t] = (objects[o.t] || 0) + 1;
+  return {
+    minDepth: +min.toFixed(1), maxDepth: +max.toFixed(1), meanDepth: +(sum / N).toFixed(1),
+    rockPct: Math.round(rock / N * 100), seagrassPct: Math.round(grass / N * 100), landPct: Math.round(land / N * 100),
+    objects, objectTotal: m.objects.length,
+  };
+}
+
+/** Oyunun SITES biçiminde bir dalış noktası tanımı */
+export function mapToSite(m) {
+  const w = { ...WATER_DEFAULTS, ...m.water };
+  const st = stats(m);
+  const { kAbs, scatter: sc } = waterOptics(w);
+  const suit = w.temp >= 25 ? '3mm' : w.temp >= 19 ? '5mm' : '7mm';
+  return {
+    name: m.name, kind: m.kind || 'Özel', blurb: m.description || 'Harita editöründe yapılmış özel dalış noktası.',
+    depthRange: `${Math.max(0, Math.round(st.minDepth))} – ${Math.round(st.maxDepth)} m`, visibility: Math.round(w.visibility),
+    temp: w.temp, tempDeep: w.tempDeep, thermocline: w.thermocline,
+    current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, sunElev: w.sunElev, sunAz: w.sunAz,
+    deepTint: [0.05, 0.3, 0.5], suggestedSuit: suit, fishDensity: m.life?.fish ?? 1, particles: w.particles ?? 1,
+    custom: true, mapId: m.id,
+  };
+}
+
+// ------------------------------------------------------------------ kodlama
+function b64FromBytes(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function bytesFromB64(b64) {
+  const s = atob(b64); const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+export function encode(m) {
+  const n = m.res * m.res;
+  const h16 = new Int16Array(n), r8 = new Uint8Array(n), g8 = new Uint8Array(n);
+  for (let k = 0; k < n; k++) {
+    h16[k] = clamp(Math.round(m.heights[k] * 100), -32768, 32767);
+    r8[k] = Math.round(clamp(m.rock[k], 0, 1) * 255);
+    g8[k] = Math.round(clamp(m.seagrass[k], 0, 1) * 255);
+  }
+  return {
+    format: FORMAT, version: VERSION, id: m.id, name: m.name, kind: m.kind, description: m.description,
+    size: m.size, res: m.res, seed: m.seed, terrain: m.terrain, water: m.water, boat: m.boat, life: m.life,
+    updated: new Date().toISOString(),
+    heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
+    objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s]),
+    ...(m.route?.pts?.length ? { route: m.route } : {}),
+  };
+}
+
+export function decode(j) {
+  if (!j || j.format !== FORMAT) throw new Error('Geçersiz harita dosyası (format alanı "derinlik-map" olmalı).');
+  if (j.version > VERSION) throw new Error(`Harita sürümü ${j.version} desteklenmiyor.`);
+  const n = j.res * j.res;
+  const hb = bytesFromB64(j.heights);
+  const h16 = new Int16Array(hb.buffer, hb.byteOffset, hb.byteLength / 2);
+  if (h16.length !== n) throw new Error('Yükseklik verisi boyutu res² ile uyuşmuyor.');
+  const heights = new Float32Array(n);
+  for (let k = 0; k < n; k++) heights[k] = h16[k] / 100;
+  const toF = (b64) => { const b = b64 ? bytesFromB64(b64) : new Uint8Array(n); const f = new Float32Array(n); for (let k = 0; k < n; k++) f[k] = (b[k] || 0) / 255; return f; };
+  return {
+    format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '',
+    size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', ...(j.terrain || {}) },
+    heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
+    objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s]) => ({ t, x, z, r, s })),
+    water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
+    boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ...(j.life || {}) }, updated: j.updated,
+    route: cleanRoute(j.route),
+  };
+}
+
+// ------------------------------------------------------------------ dalış rotası
+// route: { pts: [{ x, z, d?, n? }], loop } — d: hedef derinlik (m, isteğe bağlı), n: not ("büyük kaya", "ipe dön")
+export function cleanRoute(r) {
+  if (!r || !Array.isArray(r.pts)) return null;
+  const pts = r.pts.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0, 60).map((p) => {
+    const o = { x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 };
+    if (Number.isFinite(p.d)) o.d = Math.round(clamp(p.d, 0, 200) * 10) / 10;
+    if (p.n) o.n = String(p.n).slice(0, 60);
+    return o;
+  });
+  return pts.length ? { pts, loop: !!r.loop } : null;
+}
+/** Pusula yönü (derece, kuzey 0, saat yönü) a → b */
+export const bearing = (ax, az, bx, bz) => ((Math.atan2(bx - ax, -(bz - az)) * 180 / Math.PI) % 360 + 360) % 360;
+const COMPASS8 = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
+export const compassName = (deg) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+/** Rota ayakları: [{ i, a, b, dist, brg, d0, d1 }] — d0/d1 hedef derinlik ya da zemin derinliği */
+export function routeLegs(m, route = m.route) {
+  if (!route?.pts?.length) return [];
+  const P = route.loop && route.pts.length > 2 ? [...route.pts, route.pts[0]] : route.pts;
+  const dep = (p) => p.d ?? Math.max(0, -baseHeight(m, p.x, p.z));
+  const out = [];
+  for (let k = 1; k < P.length; k++) {
+    const a = P[k - 1], b = P[k];
+    out.push({ i: k, a, b, dist: Math.hypot(b.x - a.x, b.z - a.z), brg: bearing(a.x, a.z, b.x, b.z), d0: dep(a), d1: dep(b) });
+  }
+  return out;
+}
+/**
+ * Dalış izini (track: [{x,z,d,t}]) rotayla karşılaştırır. Noktalar sırayla ve radius içinden geçilmeli.
+ * Dönüş: { wps: [{ k, ok, min, t }], reached, total, meanDev, maxDev, score (0..100) }
+ */
+export function routeScore(m, track, { radius = 5, route = m.route } = {}) {
+  if (!route?.pts?.length || !track?.length) return null;
+  const P = route.loop && route.pts.length > 2 ? [...route.pts, route.pts[0]] : route.pts;
+  const wps = [];
+  let cur = 0;
+  P.forEach((p, k) => {
+    let min = Infinity, at = -1;
+    for (let i = cur; i < track.length; i++) {
+      const dd = Math.hypot(track[i].x - p.x, track[i].z - p.z);
+      if (dd < min) { min = dd; at = i; }
+      if (dd <= radius) break;
+    }
+    const ok = min <= radius;
+    if (ok) cur = at;
+    wps.push({ k, ok, min, t: at >= 0 ? track[at].t : null });
+  });
+  // Sapma: su altındaki her iz noktasının rota çizgisine uzaklığı
+  let sum = 0, n = 0, maxDev = 0;
+  for (const q of track) {
+    if (q.d < 1.5) continue;
+    let best = Infinity;
+    for (let k = 1; k < P.length; k++) {
+      const a = P[k - 1], b = P[k], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+      const t = clamp(((q.x - a.x) * dx + (q.z - a.z) * dz) / l2, 0, 1);
+      best = Math.min(best, Math.hypot(q.x - a.x - dx * t, q.z - a.z - dz * t));
+    }
+    if (P.length === 1) best = Math.hypot(q.x - P[0].x, q.z - P[0].z);
+    sum += best; n++; maxDev = Math.max(maxDev, best);
+  }
+  const meanDev = n ? sum / n : 0, reached = wps.filter((w) => w.ok).length;
+  const devScore = clamp(1 - (meanDev - 3) / 17, 0, 1);
+  const score = Math.round(100 * (0.6 * reached / wps.length + 0.4 * (n ? devScore : 0)));
+  return { wps, reached, total: wps.length, meanDev, maxDev, score };
+}
+
+export function cloneMap(m) { return decode(encode(m)); }
+
+/** Kontroller: oynanabilirlik uyarıları */
+export function validate(m) {
+  const issues = [];
+  const st = stats(m);
+  const bh = baseHeight(m, m.boat.x, m.boat.z);
+  if (bh > -2.5) issues.push(`Tekne ${(-bh).toFixed(1)} m derinlikte; en az 2.5 m olmalı (karaya oturur).`);
+  if (st.maxDepth < 3) issues.push('Harita çok sığ; dalış için en az 3 m derinlik gerekir.');
+  if (st.maxDepth > 60) issues.push(`En derin nokta ${st.maxDepth} m; eğlence dalışı sınırı 40 m.`);
+  if (st.objectTotal > 15000) issues.push(`${st.objectTotal} nesne var; performans için 15000 altı önerilir.`);
+  if (!m.name) issues.push('Harita adı boş.');
+  if (m.water.visibility < 4) issues.push('Görüş 4 m altında; çok karanlık olabilir.');
+  return { ok: issues.length === 0, issues, stats: st };
+}
+
+// ------------------------------------------------------------------ üstten önizleme (RGBA)
+const OBJ_COLORS = {
+  rock: [120, 110, 100], boulder: [95, 88, 80], branching: [230, 170, 120], table: [200, 190, 120], brain: [210, 180, 90],
+  fan: [235, 70, 90], soft: [245, 120, 170], sponge: [220, 120, 60], algae: [80, 170, 60], kelp: [140, 160, 40], amphora: [200, 110, 60],
+  slab: [110, 102, 95], pinna: [170, 130, 90], urchin: [60, 30, 70], starfish: [230, 90, 40], anemone: [150, 200, 110], fanworm: [240, 200, 160],
+  cucumber: [90, 60, 40], anchor: [120, 70, 50], column: [235, 230, 215], ribs: [100, 70, 45],
+  wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40],
+};
+export function depthColor(d) {
+  if (d < 0) return [196, 186, 140];                       // kara
+  const stops = [[0, [150, 235, 225]], [5, [70, 200, 215]], [12, [40, 150, 200]], [20, [30, 105, 175]], [30, [25, 70, 140]], [45, [18, 42, 100]], [80, [10, 22, 60]]];
+  for (let k = 1; k < stops.length; k++) {
+    if (d <= stops[k][0]) { const t = (d - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]); return stops[k - 1][1].map((v, q) => lerp(v, stops[k][1][q], t)); }
+  }
+  return stops[stops.length - 1][1];
+}
+export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid = 20, objects = true } = {}) {
+  const W = size, H = size, data = new Uint8ClampedArray(W * H * 4);
+  const st = stats(m);
+  const step = contourStep || (st.maxDepth - st.minDepth > 30 ? 5 : st.maxDepth - st.minDepth > 12 ? 2 : 1);
+  const px = m.size / W;
+  const hAt = (u, v) => baseHeight(m, (u + 0.5) * px - m.size / 2, (v + 0.5) * px - m.size / 2);
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+    const x = (u + 0.5) * px - m.size / 2, z = (v + 0.5) * px - m.size / 2;
+    const h = baseHeight(m, x, z), d = -h;
+    let c = depthColor(d);
+    // tepe gölgelemesi (kuzeybatı ışığı)
+    const gx = (hAt(u + 1, v) - hAt(u - 1, v)) / (2 * px), gz = (hAt(u, v + 1) - hAt(u, v - 1)) / (2 * px);
+    const shade = clamp(0.85 + (-gx * 0.7 - gz * 0.7) * 0.9, 0.55, 1.25);
+    c = c.map((q) => q * shade);
+    const rk = layerAt(m, 'rock', x, z), sg = layerAt(m, 'seagrass', x, z);
+    if (mode === 'layers' || mode === 'depth') {
+      if (rk > 0.05) c = c.map((q, i) => lerp(q, [125, 100, 80][i] * shade, clamp(rk, 0, 1) * (mode === 'layers' ? 0.8 : 0.45)));
+      if (sg > 0.05) c = c.map((q, i) => lerp(q, [40, 120, 50][i] * shade, clamp(sg, 0, 1) * (mode === 'layers' ? 0.85 : 0.55)));
+    }
+    // eş derinlik çizgileri
+    const b0 = Math.floor(d / step), b1 = Math.floor(-hAt(u + 1, v) / step), b2 = Math.floor(-hAt(u, v + 1) / step);
+    if (b0 !== b1 || b0 !== b2) { const major = (Math.max(b0, b1, b2) * step) % (step * 5) === 0; c = c.map((q) => q * (major ? 0.35 : 0.62)); }
+    // metre ızgarası
+    if (grid) {
+      const gxm = x / grid, gzm = z / grid;
+      if (Math.abs(gxm - Math.round(gxm)) * grid < px * 0.5 || Math.abs(gzm - Math.round(gzm)) * grid < px * 0.5) {
+        const axis = Math.abs(x) < px * 0.6 || Math.abs(z) < px * 0.6;
+        c = c.map((q) => lerp(q, 255, axis ? 0.45 : 0.16));
+      }
+    }
+    const o = (v * W + u) * 4;
+    data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+  }
+  const dot = (x, z, r, col) => {
+    const cu = (x + m.size / 2) / px, cv = (z + m.size / 2) / px;
+    for (let v = Math.floor(cv - r); v <= cv + r; v++) for (let u = Math.floor(cu - r); u <= cu + r; u++) {
+      if (u < 0 || v < 0 || u >= W || v >= H || (u - cu) ** 2 + (v - cv) ** 2 > r * r) continue;
+      const o = (v * W + u) * 4; data[o] = col[0]; data[o + 1] = col[1]; data[o + 2] = col[2];
+    }
+  };
+  if (objects) for (const o of m.objects) dot(o.x, o.z, Math.max(OBJECTS[o.t].fp ? 2 : 1, (OBJECTS[o.t].fp ? OBJECTS[o.t].fp * 0.6 : OBJECTS[o.t].r || 0.3) * o.s / px * 0.9), OBJ_COLORS[o.t] || [255, 255, 255]);
+  // rota: turuncu çizgi ve numaralı noktalar
+  if (m.route?.pts?.length) {
+    const R = m.route, Pt = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts, rw = Math.max(0.8, 0.9 / px);
+    for (let k = 1; k < Pt.length; k++) {
+      const a = Pt[k - 1], b = Pt[k], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (px * 0.7));
+      for (let t = 0; t <= n; t++) if ((t % 6) < 4) dot(lerp(a.x, b.x, t / n), lerp(a.z, b.z, t / n), rw, [255, 157, 61]);
+    }
+    for (const p of R.pts) { dot(p.x, p.z, Math.max(3, 2.2 / px), [30, 20, 10]); dot(p.x, p.z, Math.max(2.2, 1.6 / px), [255, 157, 61]); }
+  }
+  // tekne: beyaz gövde + kırmızı baş
+  const b = m.boat, fx = Math.cos(b.yaw), fz = -Math.sin(b.yaw);
+  for (let k = -7; k <= 7; k++) dot(b.x + fx * k, b.z + fz * k, Math.max(1.5, 2.2 / px), [255, 255, 255]);
+  dot(b.x + fx * 7.5, b.z + fz * 7.5, Math.max(1.5, 2.4 / px), [230, 40, 40]);
+  return { width: W, height: H, data, contourStep: step };
+}

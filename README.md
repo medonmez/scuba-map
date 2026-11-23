@@ -1,0 +1,145 @@
+# Derinlik — Scuba Dalış Simülasyonu
+
+Tarayıcıda çalışan, birinci şahıs, fizik ağırlıklı bir scuba dalış simülasyonu. Tekneden dev adımla suya girer, dalışı inişten yüzeye kadar kesintisiz yaşarsın.
+
+## Çalıştırma
+
+ES modülleri `file://` üzerinden yüklenmediği için yerel bir sunucu gerekir:
+
+```bash
+python3 tools/serve.py 8123
+```
+
+Ardından <http://localhost:8123> adresini aç. Three.js (r160) jsDelivr'den yüklenir, bu yüzden ilk açılışta internet gerekir. WebGL2 destekleyen güncel bir tarayıcı gerekir.
+
+## Kontroller
+
+| Tuş | İşlev |
+| --- | --- |
+| Fare | Bakış ve gövde yönü (tıklayınca imleç kilitlenir) |
+| W / S | Fin vuruşu ileri / geri vuruş (ileri giderken frenler) |
+| A / D | Yana el sculling |
+| Shift | Güçlü fin vuruşu (efor ve tüketim artar) |
+| Q / E | BC şişir / boşalt (basılı tut) |
+| Space | Derin nefes al ve tut |
+| C | Nefesini tamamen ver |
+| V | Kulak eşitle (Valsalva) |
+| F | Dalış feneri |
+| G | Kolu kaldır: bilek bilgisayarı ve SPG (basılı tut; kısa dokunuş kilitler/indirir) |
+| ↑ ↓ / tekerlek | Kol kalkıkken: bilgisayar ekranları (teknede: ayar satırları) |
+| ← → | Kol kalkıkken: teknede ayar değeri; pusula ekranında → rota kaydet, ← sil |
+| T | Zamanı ×6 hızlandır (basılı, yavaşken — emniyet beklemesi için) |
+| Enter | Suya gir / yüzeyde dalışı bitir |
+| Esc | Duraklat menüsü |
+
+## Arayüz
+
+- Açılışta canlı su altı arka planlı bir menü var: **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
+- Sol altta yalnız derinlik silik olarak hep görünür; belirgin iniş/çıkışta üstünde dikey hız, emniyet beklemesinde geri sayım, NDL azalınca ya da dekoda kısa bir satır belirir.
+- BC göstergesi (yelek, doluluk, akış okları ve denge noktası) yalnız **Q/E** kullanılırken; hava göstergesi suya girişte, her 50 bar düşüşte ve rezervde; kulak göstergesi basınç farkı oluşunca ya da **V**'ye basınca belirir.
+- **Dalış bilgisayarı** (Bühlmann ZHL-16C + GF) dört ekranlıdır: **Ana** (derinlik, dk:sn dalış süresi, NDL/emniyet/deko, çıkış hızı yayı, maks/sıcaklık/pO₂), **Pusula** (sayısal yön, kaydedilebilir rota ve ters rota, sapma), **Deko** (GF99, SurfGF, tavan, TTS, 16 dokunun yük grafiği) ve **Profil** (derinlik–zaman grafiği, maks/ort/süre/su sıcaklığı).
+- Teknede kol kalkınca **Dalış Ayarı** açılır: O₂ %, GF düşük/yüksek, pO₂ sınırı (MOD gösterilir), emniyet beklemesi (kapalı/3/5 dk), derinlik alarmı, tuzlu/tatlı su. Doku modeli bu ayarlarla çalışır; O₂ ayarı tüpteki gazdan yüksekse bilgisayar iyimser hesaplar ve değerlendirmede ceza alırsın. Ayarlar saklanır.
+- Dalış bilgisayarı ve SPG bilekte/eldedir; **G** basılıyken kol görüşe kalkar (durum kümesi o sırada söner). Alarmlar bip ile gelir, kritik alarmda bilgisayar titreşir.
+- Gerektiğinde ekranın altında tek satırlık, tuş simgeli bir komut belirir (örn. `V Eşitle`, `E Yavaşla`, `G Bilgisayar`). Önemli olaylar üstte kısa bir bantla geçer. İpuçları Ayarlar'dan kapatılabilir.
+- Lens: Bodycam tarzı geniş açı + balık gözü bükmesi (merkez doğal, kenarlar sıkışık), kenara doğru kromatik sapma, belirgin köşe kararması ve hafif gren. Maskede ayrıca kenardan hafif buğu, yüzeyde camdaki damlalar ve maske yarı sudayken su çizgisi.
+- **Yüzerlilik yardımı** (Ayarlar, varsayılan açık): nötre yakınken (±2 kg) dikey kaymayı akciğer hacmiyle en fazla ±1.2 kg sönümler — deneyimli dalgıcın bilinçsiz nefes ayarı gibi. BC'nin yerini tutmaz; kapatınca tam gerçekçi davranış.
+
+## Harita editörü
+
+Ana menüde **Harita Editörü**. Haritalar `maps/<id>.json` olarak kaydedilir ve **Dalış Noktaları** listesine eklenir. Sunucu yoksa tarayıcıya kaydedilir.
+
+- **Üst çubuk:** Harita adı, görünüm (Doğal / Net / Derinlik, Tab ile geçilir), üstten bak (**T**), ortala (**F**), geri al / yinele, **Dosya** menüsü, **Kaydet** (kaydedilmemiş değişiklik varsa turuncu yanar) ve **Dalışı dene**.
+- **Dosya menüsü:** Yeni harita, Haritalarım (aç / sil), Kopyasını kaydet (yeni adla ayrı harita), Bilgisayara indir / Bilgisayardan yükle (`.json`; yedek ve paylaşım için). Görüntü ya da `.json` dosyasını pencereye sürükleyip bırakmak da olur.
+- **Kamera:** Sağ tık döndürür, orta tık / WASD kaydırır, tekerlek yakınlaştırır. Kamera zeminin altına inmez. Sol üstteki pusula kuzeyi gösterir. Alt çubuğun solunda kameranın derinliği ve dibe uzaklığı görünür.
+  - **Uçuş (G):** oyun gibi serbest kamera. Sağ tık basılıyken etrafa bak, WASD ile bakılan yöne ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri. Hız yüksekliğe göre ayarlanır; uçarken araçlar (fırça, yerleştirme) kullanılabilir.
+  - **Su altı bakışı (H):** imlecin altındaki noktaya dalgıç gözüyle iner; oyundaki ışık, renk, sis ve geniş açılı maske görünümüyle etrafa bakıp yavaşça yüzebilirsin (WASD, Q/E, sağ tık). Dalışı dene'ye girmeden bir noktanın gerçekte nasıl görüneceğini kontrol etmek için. H ya da Esc önceki kameraya döner.
+  - **Mini harita (N):** sol altta derinlik renkli üstten görünüm; kamera konumu ve bakış yönü işaretlidir. Tıkla ya da sürükle: kamera oraya gider.
+- **Zemin:** Yükselt (1), Alçalt (2), Yumuşat (3; büyük fırça geniş tepeleri de düzler), **Düzle** (4), **Eğim** (5), Pürüzlendir (6).
+  - **Düzle** varsayılan olarak fırçaya ilk bastığın noktanın derinliğine düzler; **Sabit derinlik** seçilirse paneldeki derinliğe. **Alt+tık** bir noktanın derinliğini hedef alır. Sarı halka hedef seviyeyi gösterir.
+  - **Eğim** başlangıçtan bitişe sürüklenir; iki nokta arasında düzgün şev oluşturur. Uç derinlikleri zeminden alınır ya da elle girilir.
+- **Derinlik:** gerçek bir bölgeyi bilinen derinliklere oturtmak için.
+  - **Derinlik iğnesi (P):** haritaya tıkla, derinliği yaz ("bu kayanın dibi 18 m"). İğneler birikir; **Enter** hepsini birlikte uygular. Zemin iğnelerden geçecek şekilde bükülür, mevcut biçim korunur. Birden çok iğne varsa aradaki zemin derinlikler arasında akışır; tek iğne **Etki yarıçapı** kadar etkiler. İğneye tık: derinliği değiştir, Alt+tık: sil.
+  - **Eş derinlik çizgisi (C):** referans görüntüdeki izobatı nokta nokta tıkla, Enter ile bitirip derinliğini yaz (ilk noktaya tıklamak çizgiyi kapatır). Çizgiler ve iğneler birlikte uygulanır. ⌫ son noktayı siler, Esc iptal eder.
+  - **Sırt / kanal (K):** nokta nokta çizgi çiz, Enter: çizgi boyunca kanal oyar ya da sırt yükseltir. Genişlik, derinlik/yükseklik ve kesit (U, V, dik duvar) ayarlanır; mevcut eğim korunur.
+  - Üçü de tek seferliktir: uygulanınca zemine işlenir, Ctrl+Z ile geri alınır.
+- **Zemin örtüsü:** Kaya zemin (7), Kum (8), **Posidonia** (9), Çayır sil (0). Kum dalgacıklı ve taneli, kaya tümsekli ve çatlaklı dokuyla çizilir; geçiş kaya tümseklerinin kumdan çıktığı biçimde olur. Posidonia %100 yoğunlukta kesintisiz bir halı oluşturur.
+- **Nesne:** **Seç ve düzenle** (V), Yerleştir (Q), **Dizi** (L), Dağıt (E), Nesne sil (R).
+  - **Seç ve düzenle:** nesneye tık: seç; Shift+tık: seçime ekle/çıkar; boş yerden sürükle: kutuyla çoklu seçim; seçili nesneyi sürükle: taşı (zemine oturur). `,` `.` döndürür (Shift ile 5°), `-` `=` boyutlandırır, Del siler, Ctrl+C / Ctrl+V (imlecin olduğu yere) / Ctrl+D çoğaltır, Ctrl+A hepsini seçer. Tek nesnede yön ve boyut çubukları; panelden seçimin türü değiştirilebilir.
+  - **Dizi:** nokta nokta çizgi çiz, Enter: seçili nesne (ya da karışım) çizgi boyunca aralık, düzensizlik ve yön ayarıyla dizilir.
+  - Kaya: kaya, iri kaya, yassı kaya (kırık yüzlü, üstü alg/kırmızı yosun örtülü, her türün birkaç biçim çeşidi var).
+  - Mercan ve sünger: dallı, masa ve beyin mercanı, deniz yelpazesi, yumuşak mercan, fıçı sünger.
+  - Canlı: pina (dev midye), deniz kestanesi, deniz yıldızı, deniz şakayığı, tüp kurdu, deniz hıyarı; yosun öbeği, uzun yosun.
+  - Kalıntı: amfora, eski çapa, sütun parçası, ahşap batık iskeleti.
+  - Yapı: kaya duvarı, kaya kemeri ve tünel/mağara (içinden yüzülebilir), tekne batığı, iskele ayakları (kazıklar su yüzüne uzanır, üstte tabliye), şamandıra bağlama bloğu (ip ve turuncu şamandıra yüzeye çıkar), eğitim platformu. Yapılar eğimde en alçak taban noktasına oturur ve birden çok çarpışma küresiyle katıdır.
+  - Hazır karışımlar: mercan, resif, Akdeniz kayalığı, Akdeniz canlıları, kaya döküntüsü.
+- **Sahne:** Tekne (B), **Dalış rotası** (J), Su (U: su tipi, görüş, ısılar, termoklin, akıntı, dalga, güneş, parçacık), Harita (I: bilgiler, kaya tonu, balık, kaplumbağa, oynanabilirlik denetimi).
+- **Dalış rotası (J):** navigasyon provası için dönüm noktaları. Tıkla: nokta ekle (ilk tıkta tekne başlangıç olur), çizgiye tıkla: araya ekle, noktayı sürükle: taşı, Alt+tık ya da ⌫: sil. Her noktaya not ("büyük kaya") ve isteğe bağlı hedef derinlik verilir; panel her ayağın pusula yönünü, mesafesini ve tahmini süresini gösterir. Kapalı rota (başlangıca dön) seçilebilir.
+  - Oyunda rota çizgisi görünmez. Teknede plan tableti açık gelir; suda **R** tableti açıp kapatır, yön için bilek pusulası (G) kullanılır.
+  - Dalış sonunda **Navigasyon** bölümü: planlanan rota ile izlediğin yol harita üstünde üst üste çizilir; her nokta sırayla 5 m içinden geçildiyse ulaşılmış sayılır, rotadan ortalama/en fazla sapma ve yüzeye çıktığın yerin tekneye uzaklığı puanlanır. Rotalı haritalarda navigasyon puanı genel notun %20'sidir.
+- **Yardımcı:** **Ölç** (M) iki nokta arasında mesafe, pusula yönü, derinlik farkı, eğim ve zemin kesiti grafiği verir. **Referans** (O) bir uydu görüntüsünü, deniz haritasını ya da izobat çizimini zeminin üstüne yansıtır; genişlik, konum, dönüş ve saydamlık ayarlanır. Referans görüntü haritaya yazılmaz, tarayıcıda harita başına hatırlanır.
+- **Ayar çubukları:** Çubuğun herhangi bir yerine basıp sürükle; **Shift** basılıyken ince ayar yapar. Değere tıklayınca sayı yazılabilir; odaktayken ok tuşları adım adım değiştirir.
+- **Fırça boyutu:** **[ ]** ya da **Shift+tekerlek**. **Geri al / yinele:** Ctrl+Z / Ctrl+Shift+Z. **Kaydet:** Ctrl+S. Araç ve fırça ayarları tarayıcıda hatırlanır.
+- **Dalışı dene** doğrudan tekneden başlatır; duraklatma menüsündeki **Editöre Dön** geri getirir.
+- Silinen haritalar `maps/.trash/` klasörüne taşınır, kalıcı olarak silinmez.
+
+## Agent ile harita (MCP)
+
+`tools/mcp/derinlik-maps.mjs` bağımlılıksız bir MCP sunucusudur; proje kökündeki `.mcp.json` ile Claude Code'a tanıtılır. Claude Code'u bu klasörde ilk açışta sunucuyu onaylaman gerekir.
+
+**Harita yapma bilgisi sunucunun içindedir** (`tools/mcp/guides/*.md`). Her MCP istemcisi bu rehberlere üç yoldan ulaşır:
+
+- `guide` aracı: agent harita kurmadan önce bunu çağırır.
+- Kaynaklar: `derinlik://rehber/<konu>`.
+- Hazır istemler: `harita-uydu-cizim` ve `harita-izobat`. Claude Code'da `/mcp__derinlik-maps__harita-uydu-cizim` olarak çağrılır.
+
+Rehber konuları:
+
+- `genel`: birimler, araçlar, tuzaklar.
+- `uydu-cizim`: uydu görüntüsü + dalış merkezi çizimiyle gerçek bir noktayı 1:1 kurma.
+- `izobat`: tek bir batimetri haritasından kurma.
+- `resif`: banko, kaya tarlası, Posidonia, kıyı.
+- `doldurma`: örtü, nesneler, su, tekne, rota.
+
+Rehberler düz markdown'dır; değiştirmek için sunucuyu yeniden başlatmak gerekmez.
+
+Referans görüntülerle çalışmak için:
+
+- `register_image`: uydu görüntüsünü ölçek çubuğuyla, döndürülmüş bir çizimi ortak noktalarla haritaya eşler. Eşleme `maps/<id>.refs.json` dosyasında, görüntüler `maps/kaynak/` klasöründe saklanır.
+- Bundan sonra her araçta `units: "ref:<ad>"` ile doğrudan görüntü pikseli verilebilir.
+- `image_spots`: uydudaki karaltıları (resif, Posidonia, kaya tarlası) ve açık lekeleri (kara) bulup dünya koordinatı, çap ve dış hat olarak verir.
+- `render_preview compare`: haritayı görüntüyle yan yana ya da üst üste gösterir.
+
+Zemin ve resif için:
+
+- `level_terrain`: bir bölgeyi kayaları ezmeden tabana ya da tavana getirir.
+- `rock_cluster`: kayaları tek tek çizimden okuyarak banko kurar. Kaya tümsekleri, iri kayalar, sığ geçitler ve rotanın geçtiği yolu açık tutma bu araçla yapılır.
+
+Araçlar: `guide`, `list_maps`, `get_map`, `create_map`, `register_image`, `image_spots`, `set_terrain_from_contours`, `set_terrain_from_image` (gri tonlu görüntü), `sculpt` (fırçalar ve `ramp`), `bend_terrain` (derinlik iğneleri / eş derinlik çizgileriyle yerel bükme), `carve_line` (kanal / sırt), `level_terrain`, `rock_cluster`, `place_along_line`, `transform_objects`, `set_route` (dalış rotası), `paint_layer`, `scatter_objects`, `place_objects`, `clear_objects`, `set_water`, `set_boat`, `set_info`, `render_preview`, `validate_map`.
+
+Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni araçların istemcide görünmesi için ise istemciyi (Claude Code) yeniden başlatmak gerekir.
+
+`maps/ornek-koy.json` bu araçlarla izobatlardan üretilmiş bir örnek Akdeniz koyudur; `maps/oasis-banko.json` ise uydu + çizimden kurulmuş gerçek bir Kaş dalış noktasıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
+
+## Modelin özü
+
+- **Yüzerlilik** (`js/physics/diver.js`): vücut, akciğer hacmi, neopren sıkışması (Boyle), BC gazı (ortam basıncında hacim, aşırı basınç valfi), tüp gazının kütlesi, kurşunun hacmi. Nötr denge kararsızdır: derinleşince sıkışır ve batarsın, yükselince genleşir ve hızlanırsın.
+- **Hareket**: gövde eksenine göre anizotropik karesel + doğrusal sürükleme, ritmik fin itişi (normal ~0.75 m/s, güçlü ~1.2 m/s), vuruş bırakılınca kısa süzülme, akıntı ve sığda dalga hareketi (surge). Baş eğimi ±12°'ye kadar yüzme yönünü değiştirmez; resife bakarken istemeden dalmazsın.
+- **Nefes ve gaz** (`breathing.js`): nefes döngüsü akciğer hacmini değiştirir; tüketim = SAC × ortam basıncı. Efor, soğuk ve stres SAC'ı artırır. Tüp basıncı ortam basıncına yaklaşınca regülatör zorlaşır ve sonunda nefes veremez.
+- **Kulaklar** (`ears.js`): orta kulak basıncı inişte manuel eşitlenir; fark büyürse eşitleme kilitlenir, daha da büyürse zar yırtılır. Çıkışta pasif tahliye.
+- **Dekompresyon** (`deco.js`): Bühlmann ZHL-16C + gradient factor (varsayılan 40/85, bilgisayardan ayarlanır). NDL, tavan, deko durak planı, TTS, GF99, SurfGF ve doku yükleri.
+- **Dalış bilgisayarı** (`js/computer.js`): 4 sn kayan pencereyle çıkış hızı (limit 10 m/dk), 3–6 m'de 3 dk emniyet beklemesi, ppO₂, alarmlar, profil kaydı.
+- **Dokular** (`js/render/surfaces.js`): kum, kaya, mercan polipi, beyin mercanı ve sünger dokuları açılışta kodla üretilir (dosya indirmez); zemin ve nesnelerde üç yönlü (triplanar) albedo + normal haritası olarak kullanılır. Ayrıntılı nesne modelleri `js/render/props.js` dosyasındadır.
+- **Su optiği** (`js/render/water.js`): malzemelerde derinliğe bağlı spektral ışık kaybı ve kostikler; post-proseste görüş yolu boyunca Beer–Lambert soğurma ve saçılma, hacimsel ışık huzmeleri, gözün kısmi beyaz dengesi, maske çerçevesi, Snell penceresi ve tam iç yansımalı yüzey.
+- **Ses** (`js/audio.js`): tamamen WebAudio ile sentezlenir — regülatör, egzoz kabarcıkları, BC, kulak, alarm, resif çıtırtısı, tekne motoru.
+
+## Testler
+
+```bash
+node tests/physics.test.mjs
+```
+
+NDL tablosunu, deko planını, önerilen ağırlıkla nötrlüğü, fin hızını ve SAC'ı gerçekçi aralıklarla karşılaştırır.
+
+## Hata ayıklama
+
+Tarayıcı konsolunda `__sim` nesnesi var: `__sim.openEditor()`, `__sim.teleport(derinlik, yaw, pitch, x, z)`, `__sim.look(yaw, pitch)`, `__sim.cam = { p: [x,y,z], l: [x,y,z] }` (serbest kamera, `null` ile kapanır), `__sim.bench()`, `__sim.diver`, `__sim.comp`.

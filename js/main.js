@@ -1,0 +1,1079 @@
+// Derinlik — oyun döngüsü, durum makinesi, girdi, kamera, ses, menü ve değerlendirme.
+import * as THREE from 'three';
+import { SITES, TANKS, GASES, DIVER, CONSERVATISM, recommendedWeight, waveHeight, ambientPressure } from './config.js';
+import { Diver } from './physics/diver.js';
+import { EAR } from './physics/ears.js';
+import { DiveComputer, PC_DEFAULTS } from './computer.js';
+import { Deco } from './physics/deco.js';
+import { UW, createSky, createSurface, PostFX } from './render/water.js';
+import { buildWorld } from './render/world.js';
+import { buildLife, createSnow, Bubbles, Silt } from './render/life.js';
+import { AudioEngine } from './audio.js';
+import { Hud } from './hud.js';
+import { createMenu } from './ui/menu.js';
+import { Wrist, PAGES } from './ui/wrist.js';
+import * as MAP from './maps/core.js';
+import { createEditor } from './editor/editor.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------------------
+// Kalıcı ayarlar
+const STORE = 'derinlik.v2';
+const defaults = {
+  cfg: { site: 'reef', suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5 },
+  prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high' },
+};
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
+const cfg = { ...defaults.cfg, ...(saved.cfg || {}) };
+const prefs = { ...defaults.prefs, ...(saved.prefs || {}) };
+const wantedSite = cfg.site;   // özel harita ise haritalar yüklenince geri konur
+if (!SITES[cfg.site]) cfg.site = 'reef';
+// Dalış bilgisayarı ayarları (eski muhafazakârlık önayarından taşınır)
+if (!cfg.pc) {
+  const c = CONSERVATISM[cfg.cons] || CONSERVATISM.med;
+  cfg.pc = { ...PC_DEFAULTS, gfLo: Math.round(c.gfLo * 100), gfHi: Math.round(c.gfHi * 100), o2: Math.round(GASES[cfg.gas].fO2 * 100) };
+} else cfg.pc = { ...PC_DEFAULTS, ...cfg.pc };
+const tankO2 = () => Math.round(GASES[cfg.gas].fO2 * 100);
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ cfg, prefs })); } catch { /* özel pencere */ } };
+
+// ---------------------------------------------------------------------------
+// Render temel kurulum
+const canvas = $('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (e) {
+  $('fatal').classList.remove('hidden');
+  $('fatal').textContent = 'WebGL2 başlatılamadı. Güncel bir tarayıcı ile (Chrome, Edge, Firefox, Safari 16+) tekrar deneyin.';
+  throw e;
+}
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.NoToneMapping;
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.06, 4000);
+camera.rotation.order = 'YXZ';
+const post = new PostFX(renderer);
+const audio = new AudioEngine();
+const hud = new Hud();
+const wrist = new Wrist(camera);
+
+let scene = null, world = null, life = null, snow = null, bubbles = null, silt = null, surface = null, sun = null, torch = null;
+let diver = null, comp = null, site = null, siteKey = null;
+let state = 'menu';            // menu | boat | dive | debrief | editor
+let paused = false;
+let simTime = 0;
+const sunDir = new THREE.Vector3();
+
+function pixelRatio() {
+  return prefs.quality === 'low' ? 0.7 : prefs.quality === 'med' ? 1 : Math.min(window.devicePixelRatio, 1.5);
+}
+function resize() {
+  renderer.setPixelRatio(pixelRatio());
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+  post.setSize(s.x, s.y);
+}
+window.addEventListener('resize', resize);
+resize();
+
+function applyPrefs() {
+  resize();
+  if (sun) {
+    const n = prefs.quality === 'low' ? 1024 : 2048;
+    if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  }
+  audio.setVolume(prefs.volume / 10);
+  if (diver) diver.assist = prefs.assist;
+}
+
+// ---------------------------------------------------------------------------
+// Sahne kurulumu
+function buildScene(key) {
+  if (scene) {
+    scene.remove(camera);
+    scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((m) => m.dispose()); });
+  }
+  siteKey = key;
+  scene = new THREE.Scene();
+  site = SITES[key];
+  const el = site.sunElev * Math.PI / 180, az = site.sunAz * Math.PI / 180;
+  sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+  const sinT = Math.cos(el) / 1.333, cosT = Math.sqrt(1 - sinT * sinT);
+  const hd = new THREE.Vector2(-sunDir.x, -sunDir.z).normalize();
+  const refr = new THREE.Vector3(hd.x * sinT, -cosT, hd.y * sinT);
+  UW.uwK.value.set(...site.kAbs);
+  UW.uwSunRefr.value.copy(refr);
+  post.uniforms.uK.value.set(...site.kAbs);
+  post.uniforms.uB.value = site.scatter;
+  post.uniforms.uSunRefr.value.copy(refr);
+  post.uniforms.uSunE.value.set(1.0, 0.98, 0.94).multiplyScalar(1.15);
+  post.setWaves(site.waves);
+
+  scene.add(createSky(sunDir));
+  sun = new THREE.DirectionalLight(0xfff3e2, 3.1);
+  sun.castShadow = true;
+  const n = prefs.quality === 'low' ? 1024 : 2048;
+  sun.shadow.mapSize.set(n, n);
+  const sc = sun.shadow.camera; sc.left = -32; sc.right = 32; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 260;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
+  scene.add(sun, sun.target);
+  scene.add(new THREE.HemisphereLight(0xb8d4f0, 0x50483a, 1.25));
+  if (torch) { camera.remove(torch, torch.target); torch.dispose(); }
+  torch = new THREE.SpotLight(0xfff0d8, 0, 26, 0.3, 0.55, 1.3);
+  torch.position.set(0.15, -0.1, 0);
+  torch.target.position.set(0, 0, -5);
+  camera.add(torch, torch.target);
+  scene.add(camera);
+
+  world = buildWorld(key, scene, MAPS.get(key) || null);
+  life = buildLife(key, scene, world);
+  surface = createSurface(sunDir, site.waves);
+  scene.add(surface.mesh);
+  const deep = inscatterColor(0.5, new THREE.Vector3(0, -0.4, 1).normalize());
+  surface.uniforms.uDeep.value.setRGB(deep.x, deep.y, deep.z);
+  const up = inscatterColor(3, new THREE.Vector3(0, -1, 0));
+  surface.uniforms.uUpColor.value.setRGB(up.x * 0.9, up.y * 0.9, up.z * 0.9);
+  snow = createSnow(scene);
+  bubbles = new Bubbles(scene);
+  silt = new Silt(scene);
+  silt.uniforms.uColor.value.setRGB(...(key === 'wreck' ? [0.2, 0.22, 0.17] : [0.42, 0.4, 0.33]));
+  attract.y = null;
+  return world;
+}
+
+// ---------------------------------------------------------------------------
+// Özel haritalar: maps/ klasörü (sunucu API'si) + tarayıcı yedeği
+const MAPS = new Map();
+const LS_MAPS = 'derinlik.maps';
+function registerMap(m) {
+  MAPS.set('map:' + m.id, m);
+  SITES['map:' + m.id] = MAP.mapToSite(m);
+}
+function lsMaps() { try { return JSON.parse(localStorage.getItem(LS_MAPS) || '{}'); } catch { return {}; } }
+async function apiOk() { try { const r = await fetch('/api/maps'); return r.ok ? await r.json() : null; } catch { return null; } }
+async function listMaps() {
+  const out = new Map();
+  for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, local: true });
+  const api = await apiOk();
+  if (api) for (const m of api) out.set(m.id, m);
+  return [...out.values()].sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+}
+async function loadMap(id) {
+  let j = null;
+  try { const r = await fetch(`maps/${encodeURIComponent(id)}.json`); if (r.ok) j = await r.json(); } catch { /* yok */ }
+  if (!j) j = lsMaps()[id];
+  if (!j) throw new Error('Harita bulunamadı: ' + id);
+  const m = MAP.decode(j);
+  registerMap(m);
+  return m;
+}
+async function saveMap(m) {
+  const body = JSON.stringify(MAP.encode(m));
+  registerMap(m);
+  try {
+    const r = await fetch(`/api/maps/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+    if (r.ok) return 'server';
+  } catch { /* sunucu API'si yok */ }
+  const all = lsMaps(); all[m.id] = JSON.parse(body);
+  localStorage.setItem(LS_MAPS, JSON.stringify(all));
+  return 'local';
+}
+async function deleteMap(id) {
+  try { await fetch(`/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch { /* yok */ }
+  const all = lsMaps(); delete all[id]; try { localStorage.setItem(LS_MAPS, JSON.stringify(all)); } catch { /* özel pencere */ }
+  MAPS.delete('map:' + id); delete SITES['map:' + id];
+  if (cfg.site === 'map:' + id) cfg.site = 'reef';
+}
+async function loadAllMaps() {
+  for (const m of await listMaps()) { try { await loadMap(m.id); } catch { /* bozuk dosya */ } }
+  if (SITES[wantedSite]) cfg.site = wantedSite;
+}
+
+// Editör görünümüne göre su optiği: Doğal = oyundaki gibi; Net/Derinlik = sissiz, gerçek renkler
+function applyOptics(view = 'natural') {
+  site = SITES[siteKey];
+  if (view === 'natural' || state !== 'editor') {
+    UW.uwK.value.set(...site.kAbs);
+    post.uniforms.uK.value.set(...site.kAbs);
+    post.uniforms.uB.value = site.scatter;
+  } else UW.uwK.value.set(0.02, 0.004, 0.003);
+  UW.uwCausticStr.value = view === 'natural' || state !== 'editor' ? 1 : 0.25;
+}
+
+// post-shader'daki inscatter() ile aynı model
+function inscatterColor(d, dir) {
+  const k = site.kAbs, b = site.scatter;
+  const E = post.uniforms.uSunE.value;
+  const refr = post.uniforms.uSunRefr.value;
+  const mu = Math.max(0, -(dir.x * refr.x + dir.y * refr.y + dir.z * refr.z));
+  const phase = 0.45 + 1.3 * mu ** 4 + 0.9 * mu ** 24;
+  const upf = 0.55 + 0.45 * dir.y;
+  return new THREE.Vector3(...[0, 1, 2].map((i) => 2.2 * (b / (k[i] + b)) * [E.x, E.y, E.z][i] * Math.exp(-k[i] * d) * phase * upf));
+}
+
+// ---------------------------------------------------------------------------
+// Geçişler (siyaha kararma)
+const fader = $('fader');
+const fadeOut = () => new Promise((res) => { fader.classList.remove('clear'); setTimeout(res, 420); });
+const fadeIn = () => requestAnimationFrame(() => requestAnimationFrame(() => fader.classList.add('clear')));
+
+let previewTimer = 0;
+function previewSite(k) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    if (k !== cfg.site || k === siteKey) return;
+    await fadeOut();
+    buildScene(k);
+    fadeIn();
+  }, 220);
+}
+
+// ---------------------------------------------------------------------------
+// Menü
+const menu = createMenu({
+  cfg, prefs, save,
+  sfx: (k) => audio.ui(k),
+  onPreviewSite: previewSite,
+  onPrefs: applyPrefs,
+  onStart: () => startSite(),
+  onResume: () => resume(),
+  onEndDive: () => { menu.close(); paused = false; endDive('abort'); },
+  onMainMenu: () => goMenu(),
+  onEditor: () => openEditor(),
+  fromEditor: () => fromEditor,
+});
+
+// ---------------------------------------------------------------------------
+// Harita editörü
+let fromEditor = false;
+const editor = createEditor({
+  camera, canvas, post, audio,
+  get scene() { return scene; },
+  buildScene, registerMap, saveMap, listMaps, loadMap, deleteMap, applyOptics,
+  testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
+  exitToMenu: () => { fromEditor = false; goMenu(); },
+});
+async function openEditor(m) {
+  await fadeOut();
+  menu.close();
+  hud.show(false); hud.reset();
+  $('debrief').classList.add('hidden');
+  diver = null; comp = null; paused = false;
+  document.exitPointerLock?.();
+  state = 'editor';
+  audio.mute(true);
+  editor.open(m || null);
+  fadeIn();
+}
+
+async function goMenu() {
+  if (fromEditor) { const m = MAPS.get(cfg.site) || editor.map; return openEditor(m); }
+  await fadeOut();
+  editor.close();
+  audio.mute(false);
+  paused = false;
+  if (audio.ready) audio.ctx.resume();
+  document.exitPointerLock?.();
+  $('debrief').classList.add('hidden');
+  hud.show(false);
+  hud.reset();
+  diver = null; comp = null;
+  state = 'menu';
+  if (siteKey !== cfg.site) buildScene(cfg.site);
+  menu.title();
+  fadeIn();
+}
+
+// ---------------------------------------------------------------------------
+// Durum geçişleri
+let deckYaw = 0, deckPitch = -0.05, splash = 0, surfaceTimer = 0, blackout = 0, endReason = null;
+let stats = null, gasCheck = 0, siltNear = 0, wet = 0, fog = 0, wasUnder = false;
+let torchOn = false;
+
+async function startSite() {
+  await fadeOut();
+  menu.close();
+  editor.close();
+  audio.mute(false);
+  $('debrief').classList.add('hidden');
+  buildScene(cfg.site);
+  diver = new Diver({ site, suit: cfg.suit, tank: cfg.tank, gas: cfg.gas, weight: cfg.weight, pc: cfg.pc, assist: prefs.assist });
+  comp = new DiveComputer(cfg.pc);
+  wrist.setGear(cfg.suit !== '3mm');
+  wrist.page = 0; wrist.setupRow = 0; wristLock = false; pcSeen = false;
+  simTime = 0; airBand = null; netSmooth = 0; splash = 0; surfaceTimer = 0; blackout = 0; endReason = null; gasCheck = 0; wet = 0; fog = 0; torchOn = false;
+  site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
+  slateOn = !!siteRoute();
+  stats = { track: [], trackT: 0, gasIntegralP: 0, gasStart: diver.tankP, siltPuffs: 0, earPainTime: 0, earLocked: 0, maxStress: 0, fastDesc: 0, lungWarn: 0, turnSeen: false, resSeen: false };
+  const dp = world.deckPose();
+  deckYaw = dp.yaw; deckPitch = -0.08;
+  state = 'boat';
+  paused = false;
+  hud.reset();
+  hud.show(true);
+  fadeIn();
+  setTimeout(() => hud.titleCard(site.kind, site.name), 500);
+}
+
+// Teknede bilgisayar ayarı değişti: doku modeli ve bilgisayar yeni ayarla kurulur
+function applyPc() {
+  diver.deco = new Deco(cfg.pc.o2 / 100, cfg.pc.gfLo / 100, cfg.pc.gfHi / 100);
+  comp = new DiveComputer(cfg.pc);
+  save();
+}
+
+function enterWater() {
+  if (state !== 'boat') return;
+  wristLock = false;
+  const dp = world.deckPose();
+  diver.pos = { x: dp.pos.x, y: dp.pos.y + 1.15, z: dp.pos.z };
+  const fx = -Math.sin(deckYaw), fz = -Math.cos(deckYaw);
+  diver.vel = { x: fx * 1.3, y: 0.6, z: fz * 1.3 };
+  diver.yaw = deckYaw; diver.pitch = Math.max(-0.4, deckPitch);
+  diver.inWater = false;
+  state = 'dive';
+}
+
+function pause() {
+  if (paused || !(state === 'boat' || state === 'dive')) return;
+  paused = true;
+  keys.clear();
+  if (audio.ready) audio.ctx.suspend();
+  hud.show(false);
+  menu.pause();
+}
+function resume() {
+  menu.close();
+  paused = false;
+  if (audio.ready) audio.ctx.resume();
+  hud.show(true);
+  lockPointer();
+}
+
+// ---------------------------------------------------------------------------
+// Girdi
+function lockPointer() {
+  try { const p = canvas.requestPointerLock?.(); if (p && p.catch) p.catch(() => {}); } catch { /* kullanıcı hareketi gerekiyor */ }
+}
+const keys = new Set();
+let mouseDX = 0, mouseDY = 0, locked = false;
+// G: basılı tut = geçici, kısa dokun = kilitle/aç
+let wristLock = false, gDown = 0, gWasLocked = false, pcSeen = false;
+const wristUp = () => (state === 'boat' || state === 'dive') && !paused && wrist.raise > 0.5;
+function wristInput(code) {
+  const setup = state === 'boat';
+  if (code === 'ArrowUp' || code === 'ArrowDown') { wrist.nav(code === 'ArrowUp' ? -1 : 1, setup); audio.beep('tick'); return true; }
+  if (code === 'ArrowLeft' || code === 'ArrowRight') {
+    const d = code === 'ArrowRight' ? 1 : -1;
+    if (setup) { if (wrist.adjust(d, cfg.pc)) { applyPc(); audio.beep('tick'); } return true; }
+    if (PAGES[wrist.page] === 'PUSULA') {
+      comp.bearing = d > 0 ? ((-diver.yaw * 180 / Math.PI) % 360 + 360) % 360 : null;
+      audio.beep(d > 0 ? 'double' : 'tick');
+      return true;
+    }
+  }
+  return false;
+}
+window.addEventListener('keydown', (e) => {
+  audio.init();
+  if (state === 'editor') { editor.key(e); return; }
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+  if (state === 'debrief') {
+    if (e.code === 'Enter') { audio.ui('select'); startSite(); }
+    else if (e.code === 'Escape') { audio.ui('back'); goMenu(); }
+    return;
+  }
+  if (menu.screen) { if (!e.repeat || /Arrow/.test(e.code)) menu.key(e); return; }
+  if (/^Arrow/.test(e.code) && wristUp() && wristInput(e.code)) return;
+  if (e.repeat) { keys.add(e.code); return; }
+  keys.add(e.code);
+  if (e.code === 'KeyG') { gDown = performance.now(); gWasLocked = wristLock; wristLock = false; }
+  if (e.code === 'Escape') { pause(); return; }
+  if (e.code === 'Enter') {
+    if (state === 'boat') enterWater();
+    else if (state === 'dive' && canFinish()) endDive('surface');
+  }
+  if (state === 'boat' && !paused && e.code === 'KeyR' && siteRoute()) { slateOn = !slateOn; audio.ui('move'); return; }
+  if (state !== 'dive' || paused) return;
+  if (e.code === 'KeyV') equalize();
+  if (e.code === 'KeyR' && siteRoute()) { slateOn = !slateOn; audio.ui('move'); }
+  if (e.code === 'KeyF') { torchOn = !torchOn; audio.ui('move'); }
+});
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (state === 'editor') editor.key(e);
+  if (e.code === 'KeyG' && !gWasLocked && performance.now() - gDown < 260) wristLock = true;
+});
+window.addEventListener('wheel', (e) => {
+  if (!wristUp() || Math.abs(e.deltaY) < 4) return;
+  wrist.nav(e.deltaY > 0 ? 1 : -1, state === 'boat'); audio.beep('tick');
+}, { passive: true });
+window.addEventListener('blur', () => { keys.clear(); });
+window.addEventListener('pointerdown', () => audio.init());
+canvas.addEventListener('click', () => {
+  if ((state === 'boat' || state === 'dive') && !paused) lockPointer();
+});
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  if (!locked && (state === 'dive' || state === 'boat') && !paused) pause();
+});
+document.addEventListener('mousemove', (e) => { if (locked) { mouseDX += e.movementX; mouseDY += e.movementY; } });
+
+function equalize() {
+  hud.ping('ear', 2);
+  const r = diver.ears.equalize(diver.Pamb);
+  if (r === 'locked') { stats.earLocked++; audio.earSqueak(); }
+}
+
+// ---------------------------------------------------------------------------
+// Ana döngü
+let last = performance.now();
+let exposure = 1;
+let fov = 70;
+const env = {
+  t: 0, current: { x: 0, y: 0, z: 0 },
+  waterLevel: (x, z) => waveHeight(x, z, simTime, site.waves),
+  collide: (p, r) => world.collide(p, r),
+};
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!scene) return;
+  hud.update(dt);
+
+  if (state === 'editor') {
+    simTime += dt;
+    editor.update(dt);
+    world.update(simTime, site.waves);
+    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false });
+    renderScene(dt);
+    return;
+  }
+  if (state === 'menu') {
+    simTime += dt;
+    world.update(simTime, site.waves);
+    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false });
+    bubbles.update(dt, env.waterLevel, env.current);
+    renderScene(dt);
+    return;
+  }
+  if (paused || state === 'debrief') { renderScene(0); return; }
+
+  const sens = 0.0022 * (prefs.sens / 5);
+  const dy = (prefs.invertY ? -1 : 1) * mouseDY;
+  if (state === 'boat') {
+    deckYaw -= mouseDX * sens; deckPitch = Math.max(-1.3, Math.min(1.3, deckPitch - dy * sens));
+  } else if (state === 'dive') {
+    diver.yaw -= mouseDX * sens; diver.pitch = Math.max(-1.45, Math.min(1.45, diver.pitch - dy * sens));
+  }
+  mouseDX = mouseDY = 0;
+
+  let warp = 1;
+  if (state === 'dive') {
+    const sp = Math.hypot(diver.vel.x, diver.vel.y, diver.vel.z);
+    if (keys.has('KeyT') && sp < 0.35 && diver.inWater && blackout === 0) warp = 6;
+    hud.setWarp(warp);
+    simulate(dt * warp);
+  } else {
+    simTime += dt;
+    if (wrist.raise > 0.5) pcSeen = true;
+    if (wrist.raise > 0.5) hud.prompt({ key: '↑↓', text: 'Seç', key2: '←→', text2: 'Ayarla', level: 'info' });
+    else if (cfg.pc.o2 !== tankO2()) hud.prompt({ key: 'G', text: `Bilgisayar O₂ %${cfg.pc.o2} · tüp %${tankO2()}`, key2: 'Enter', text2: 'Suya gir', level: 'warn' });
+    else hud.prompt({ key: 'G', text: pcSeen ? 'Bilgisayar' : 'Bilgisayarı ayarla', key2: 'Enter', text2: 'Suya gir', level: 'info' });
+    hud.status(null);
+  }
+  world.update(simTime, site.waves);
+  renderScene(dt);
+}
+
+function simulate(simDt) {
+  const steps = Math.max(1, Math.ceil(simDt / (1 / 120)));
+  const h = simDt / steps;
+  const input = {
+    fwd: (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0),
+    strafe: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0),
+    strong: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+    inflate: keys.has('KeyQ'), deflate: keys.has('KeyE'),
+    inhale: keys.has('Space'), exhale: keys.has('KeyC'),
+  };
+  if (blackout > 0) Object.assign(input, { fwd: 0, strafe: 0, inflate: false, deflate: false, inhale: false });
+  const s = site;
+  for (let i = 0; i < steps; i++) {
+    simTime += h;
+    const d = Math.max(0, -diver.pos.y);
+    const surge = s.surge * Math.exp(-d / 5) * Math.sin(simTime * 0.9);
+    const cf = Math.min(1, d / 6);
+    env.current.x = s.current[0] * cf + surge * 0.8; env.current.y = 0; env.current.z = s.current[2] * cf + surge * 0.6;
+    const wasIn = diver.inWater;
+    if (!diver.inWater && diver.pos.y < env.waterLevel(diver.pos.x, diver.pos.z) + 0.1) diver.inWater = true;
+    if (diver.inWater && !wasIn) onSplash();
+    diver.step(h, input, env);
+    comp.update(h, Math.max(0, -diver.pos.y), diver.deco);
+    // Navigasyon izi: suya girdikten sonra saniyede bir konum
+    stats.trackT += h;
+    if (diver.inWater && stats.trackT >= 1) { stats.trackT = 0; stats.track.push({ x: +diver.pos.x.toFixed(1), z: +diver.pos.z.toFixed(1), d: +Math.max(0, -diver.pos.y).toFixed(1), t: Math.round(comp.diveTime) }); }
+    if (comp.state === 'diving') stats.gasIntegralP += diver.Pamb * h;
+    handleEvents();
+  }
+  postSim(simDt, input);
+}
+
+function onSplash() {
+  audio.splash();
+  splash = 1; wet = 1;
+  hud.ping('bc', 5); hud.ping('air', 5);
+  const p = diver.pos;
+  for (let k = 0; k < 160; k++) bubbles.emit(p.x + (Math.random() - 0.5) * 1.2, p.y - 0.3 - Math.random() * 1.2, p.z + (Math.random() - 0.5) * 1.2, 0.002 + Math.random() ** 2 * 0.02, (Math.random() - 0.5) * 0.5, Math.random() * 0.4, (Math.random() - 0.5) * 0.5);
+}
+
+function handleEvents() {
+  for (const e of diver.events) {
+    switch (e) {
+      case 'inhale': audio.inhale((60 / diver.breathing.rate) * 0.4, diver.breathing.hardBreathing, diver.breathing.starved); break;
+      case 'exhale': if (diver.inWater && diver.depth > 0.3) audio.exhale(diver.breathing.mode === 'exhale' ? 2.0 : (60 / diver.breathing.rate) * 0.5, 1); break;
+      case 'forcedBreath': hud.banner('co2', 'Nefes almalısın', 'warn'); break;
+      case 'outOfAir': hud.banner('ooa', 'Hava bitti', 'bad', 4); audio.beep('crit'); break;
+      case 'lungWarn': stats.lungWarn++; break;
+      case 'lungInjury': hud.banner('lungi', 'Akciğer yaralanması', 'bad', 5); blackout = 0.01; endReason = 'lung'; break;
+      case 'coral': audio.thud(true); hud.banner('coral' + diver.coralContacts, 'Mercana çarptın', 'bad'); break;
+      case 'contact': audio.thud(false); if (world.sandyAt(diver.pos.x, diver.pos.z)) { stats.siltPuffs += 2; for (let k = 0; k < 6; k++) silt.emit(diver.pos.x, world.heightAt(diver.pos.x, diver.pos.z) + 0.1, diver.pos.z, 2); } break;
+      case 'bcVent': if (Math.random() < 0.15) emitDump(3); break;
+      case 'ear_pop': audio.earPop(); break;
+      case 'ear_vent': audio.earSqueak(); break;
+      case 'ear_rupture': hud.banner('rupt', 'Kulak zarı yırtıldı', 'bad', 4); audio.beep('crit'); break;
+    }
+  }
+  diver.events.length = 0;
+  for (const e of comp.events) {
+    if (e === 'alarmCrit') audio.beep('crit');
+    else if (e === 'alarm') audio.beep('double');
+    else if (e === 'stopStart') audio.beep('long');
+    else if (e === 'stopDone') { audio.beep('double'); hud.banner('stopdone', 'Emniyet beklemesi tamam', 'good'); }
+    else if (e === 'ascentViolation') hud.banner('asc' + comp.violations.ascent, 'Hızlı çıkış', 'bad');
+  }
+}
+
+function emitDump(n) {
+  const { r, u, f } = diver.axes();
+  const p = diver.pos;
+  for (let k = 0; k < n; k++) bubbles.emit(p.x - r.x * 0.25 + u.x * 0.15 - f.x * 0.25, p.y - r.y * 0.25 + u.y * 0.15 + 0.15, p.z - r.z * 0.25 + u.z * 0.15 - f.z * 0.25, 0.006 + Math.random() * 0.02, 0, 0.2, 0);
+}
+
+// Bağlama göre tek bir komut balonu (öncelik sırası)
+function computePrompt() {
+  const d = diver, H = prefs.hints;
+  if (blackout > 0 || !d.inWater) return null;
+  const ed = d.ears.diff(d.Pamb);
+  if (d.breathing.breathHeld && comp.rate > 1) return { key: 'C', text: 'Nefes ver', level: 'crit' };
+  if (d.outOfAirTime > 0.5) return { key: '', text: 'Hava yok · Yüksel', level: 'crit' };
+  if (H && !d.ears.ruptured && ed > EAR.lock) return { key: '', text: 'Kulak kilitli · Biraz yüksel', level: 'crit' };
+  if (H && !d.ears.ruptured && ed > EAR.prompt) return { key: 'V', text: 'Eşitle', level: ed > EAR.pain ? 'crit' : 'warn' };
+  if (H && comp.rate > 10) return { key: 'E', text: 'Yavaşla', level: 'crit' };
+  if (H && comp.state === 'diving' && -comp.rate > 18 && d.depth > 3) return { key: 'Q', text: 'Hava ver', level: 'warn' };
+  if (canFinish()) return { key: 'Enter', text: 'Dalışı bitir', level: 'info' };
+  if (H && wrist.raise < 0.5 && (comp.alarms.size || gasCheck > 0)) return { key: 'G', text: gasCheck > 0 ? 'Havanı kontrol et' : 'Bilgisayar', level: 'warn' };
+  if (H && comp.safetyStop.active && !keys.has('KeyT')) return { key: 'T', text: 'Bekle', level: 'info' };
+  if (H && wrist.raise > 0.5) return PAGES[wrist.page] === 'PUSULA'
+    ? { key: '↑↓', text: 'Ekran', key2: '→', text2: comp.bearing === null ? 'Rota kaydet' : 'Rotayı yenile', level: 'info' }
+    : { key: '↑↓', text: PAGES[(wrist.page + 1) % PAGES.length].toLocaleLowerCase('tr').replace(/^./, (m) => m.toLocaleUpperCase('tr')), level: 'info' };
+  if (H && comp.state !== 'diving' && simTime > 2) return { key: 'E+C', text: 'Dal', level: 'info' };
+  if (d.breathing.holdTime > 12) return { key: '', text: 'Nefes al', level: 'warn' };
+  if (H && siltNear > 0) return { key: '', text: 'Dibe çok yakınsın', level: 'info' };
+  return null;
+}
+
+let bubbleAcc = 0, dumpAcc = 0, siltAcc = 0;
+function postSim(dt, input) {
+  const d = diver;
+  if (d.inWater && d.depth > 0.25) {
+    bubbleAcc += d.breathing.exhaleFlow * dt * 34;
+    const { r, u, f } = d.axes();
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    while (bubbleAcc > 1) {
+      bubbleAcc -= 1;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const rad = 0.0015 + Math.random() ** 3 * 0.022;
+      bubbles.emit(cx - u.x * 0.14 + f.x * 0.1 + r.x * side * 0.07, cy - u.y * 0.14 + f.y * 0.1 + r.y * side * 0.07, cz - u.z * 0.14 + f.z * 0.1 + r.z * side * 0.07,
+        rad, r.x * side * 0.35 + (Math.random() - 0.5) * 0.1, 0.1, r.z * side * 0.35 + (Math.random() - 0.5) * 0.1);
+    }
+    if (input.deflate && d.bcVolume > 0.05) { dumpAcc += dt * 30; while (dumpAcc > 1) { dumpAcc -= 1; emitDump(1); } }
+  }
+  audio.setBC(input.inflate && d.tankP > d.Pamb + 3, input.deflate && d.bcVolume > 0.05);
+  bubbles.update(dt, env.waterLevel, env.current);
+
+  siltNear = Math.max(0, siltNear - dt);
+  if (d.finPos && world.sandyAt(d.finPos.x, d.finPos.z)) {
+    const gap = d.finPos.y - world.heightAt(d.finPos.x, d.finPos.z);
+    if (gap < 0.8 && d.kickPower > 0.15) {
+      siltAcc += dt * 12 * d.kickPower * (1 - gap / 0.8);
+      while (siltAcc > 1) { siltAcc -= 1; silt.emit(d.finPos.x, world.heightAt(d.finPos.x, d.finPos.z) + 0.05, d.finPos.z, 1); stats.siltPuffs += 0.2; }
+      siltNear = 3;
+    }
+  }
+  silt.update(dt, env.current, camera.position);
+  life.update(Math.min(dt, 0.1), simTime, { pos: d.pos, speed: Math.hypot(d.vel.x, d.vel.y, d.vel.z), kick: d.kickPower > 0.6 });
+
+  // Hava kontrolü hatırlatması (dönüş basıncı ve rezerv)
+  gasCheck = Math.max(0, gasCheck - dt);
+  if (!stats.turnSeen && d.tankP < site.turnP) { stats.turnSeen = true; gasCheck = 10; }
+  if (!stats.resSeen && d.tankP < 50) { stats.resSeen = true; gasCheck = 10; }
+
+  const ed = d.ears.diff(d.Pamb);
+  if (ed > EAR.pain) stats.earPainTime += dt;
+  if (comp.state === 'diving' && -comp.rate > 20 && d.depth > 4) stats.fastDesc += dt;
+  hud.prompt(computePrompt());
+  updateStatus(dt, input, ed);
+
+  if (d.outOfAirTime > 45 && !d.onSurface) { blackout = Math.max(blackout, 0.01); endReason ||= 'ooa'; }
+  if (blackout > 0) {
+    blackout += dt * 0.25;
+    if (blackout >= 1) { blackout = 1; endDive(endReason || 'ooa'); }
+  }
+  stats.maxStress = Math.max(stats.maxStress, d.stress);
+  if (d.depth < 0.9 && comp.state === 'diving') surfaceTimer += dt; else surfaceTimer = 0;
+  splash = Math.max(0, splash - dt * 0.9);
+  fog = wasUnder ? Math.min(0.3, fog + dt * (0.0006 + d.exertion * 0.0012)) : Math.max(0, fog - dt * 0.02);
+}
+
+// Sol alt durum kümesi: derinlik hep; BC / hava / kulak ilgili anda
+let airBand = null, netSmooth = 0;
+function updateStatus(dt, input, ed) {
+  const d = diver;
+  if (!d.inWater || blackout > 0) { hud.status(null); return; }
+  const inflating = input.inflate && d.tankP > d.Pamb + 3, dumping = input.deflate && d.bcVolume > 0.05;
+  if (input.inflate || input.deflate) hud.ping('bc', 2.5);
+  const band = Math.floor(d.tankP / 50);
+  if (airBand !== null && band < airBand) hud.ping('air', 4);
+  airBand = band;
+  if (!d.ears.ruptured && ed > EAR.prompt * 0.6) hud.ping('ear', 1.2);
+  // Denge: nefes döngüsünden arındırılmış net yüzerlilik (nefes tutma/verme yine görünür)
+  const tidal = d.breathing.mode === 'auto' ? (d.breathing.vol - DIVER.frc - DIVER.meanTidalOffset) * 1.025 : 0;
+  netSmooth += (d.netBuoyancy + d.trimKg - tidal - netSmooth) * Math.min(1, dt * 2);
+  hud.status({
+    dim: wrist.raise > 0.4,
+    depth: d.depth,
+    rate: comp.state === 'diving' ? comp.rate : d.vel.y * 60,
+    info: statusInfo(),
+    bc: { frac: d.bcVolume / DIVER.bcCapacity, net: netSmooth, mode: inflating ? 'in' : dumping ? 'out' : '' },
+    air: { p: d.tankP, frac: d.tankP / d.tank.fill, level: d.tankP < 50 ? 'bad' : d.tankP < site.turnP ? 'warn' : '', force: d.tankP < 50 || d.breathing.hardBreathing > 0.3 },
+    ear: { frac: d.ears.ruptured ? 0 : ed / EAR.lock, level: ed > EAR.pain ? 'bad' : ed > EAR.prompt ? 'warn' : '', force: !d.ears.ruptured && ed > EAR.prompt },
+  });
+}
+function statusInfo() {
+  if (comp.state !== 'diving') return null;
+  const ss = comp.safetyStop;
+  const mm = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+  if (comp.ndl <= 0 && comp.ceiling > 0.3) return { text: `Deko ${Math.ceil(comp.plan?.firstStop ?? comp.ceiling)} m`, level: 'bad' };
+  if (ss.active) return { text: `Emniyet ${mm(ss.remaining)}`, level: 'good' };
+  if (comp.ndl < 5) return { text: `NDL ${Math.max(0, Math.floor(comp.ndl))} dk`, level: 'warn' };
+  return null;
+}
+
+function canFinish() {
+  if (!diver || !diver.inWater) return false;
+  return comp.state === 'diving' && surfaceTimer > 2;
+}
+
+// ---------------------------------------------------------------------------
+// Kamera
+const attract = { y: null, look: new THREE.Vector3() };
+function attractCamera(t, dt) {
+  const H = world.heightAt;
+  let x, y, z, lx, ly, lz;
+  if (siteKey === 'wreck') {
+    const a = t * 0.03;
+    x = Math.cos(a) * 25; z = Math.sin(a) * 25; y = -19.5 + Math.sin(t * 0.07) * 1.2;
+    lx = -Math.sin(a) * 9; lz = Math.cos(a) * 9; ly = -25;
+  } else if (siteKey === 'wall') {
+    x = Math.sin(t * 0.018) * 26; z = 13; y = -13 + Math.sin(t * 0.05) * 2;
+    lx = x - 7 * Math.cos(t * 0.018); ly = y - 3; lz = 0;
+  } else {
+    const a = t * 0.025;
+    x = Math.cos(a) * 15; z = 14 + Math.sin(a) * 15;
+    const ahead = Math.max(H(x, z), H(x - Math.sin(a) * 4, z + Math.cos(a) * 4));
+    y = Math.min(-3.2, ahead + 4.8);
+    lx = x - Math.sin(a) * 6 + Math.cos(a) * -2; lz = z + Math.cos(a) * 6 + Math.sin(a) * -2; ly = y - 1.8;
+  }
+  attract.y = attract.y === null ? y : attract.y + (y - attract.y) * Math.min(1, dt * 0.8);
+  camera.position.set(x, attract.y, z);
+  camera.lookAt(lx, ly, lz);
+}
+
+function renderScene(dt) {
+  if (!scene) return;
+  const t = simTime;
+  UW.uwTime.value = t;
+  surface.uniforms.uTime.value = t;
+  post.uniforms.uTime.value = performance.now() / 1000;
+  post.uniforms.uWaveT.value = t;
+
+  if (state === 'menu') attractCamera(t, dt);
+  else if (state === 'boat') {
+    const dp = world.deckPose();
+    camera.position.copy(dp.pos).add(new THREE.Vector3(0, 1.62, 0));
+    camera.rotation.set(deckPitch + (world.boat.userData.pitch || 0) * 0.4, deckYaw, (world.boat.userData.roll || 0) * 0.5);
+  } else if (diver) {
+    const d = diver;
+    const surfK = Math.min(1, Math.max(0, (1.1 - d.depth) / 0.8));
+    let eye = 0.12 + surfK * (0.18 + Math.min(0, d.pitch) * 0.6);
+    if (!d.inWater) eye = 0.5;
+    const bob = Math.sin(d.kickPhase * 2) * 0.012 * d.kickPower;
+    camera.position.set(d.pos.x, d.pos.y + eye + bob, d.pos.z);
+    const vertigo = d.ears.ruptured ? 1 : 0;
+    const roll = Math.sin(d.kickPhase) * 0.01 * d.kickPower + surfK * Math.sin(t * 1.1) * 0.04 + vertigo * Math.sin(t * 0.7) * 0.12;
+    camera.rotation.set(d.pitch, d.yaw, roll);
+  }
+  if (camOverride) { camera.position.set(...camOverride.p); camera.lookAt(...camOverride.l); }
+  camera.updateMatrixWorld();
+
+  const wl = waveHeight(camera.position.x, camera.position.z, t, site.waves);
+  const edClear = state === 'editor' && editor.view !== 'natural';
+  const under = camera.position.y < wl && !edClear;
+  surface.mesh.visible = !edClear;
+  const camD = Math.max(0, -camera.position.y);
+  surface.mesh.userData.follow(camera);
+  post.uniforms.uUnder.value = under ? 1 : 0;
+
+  // Maske: su çizgisi, ıslaklık ve buğu
+  const masked = !!diver && diver.inWater && (state === 'dive' || paused || state === 'debrief');
+  post.uniforms.uMask.value = masked ? 1 : 0;
+  post.uniforms.uSurfMode.value = masked && Math.abs(camera.position.y - wl) < 0.7 ? 1 : 0;
+  if (masked && dt > 0) {
+    if (under) wet = 1;
+    else wet = Math.max(diver.depth < 1.2 ? 0.45 : 0, wet - dt / 20);
+    if (!under && wasUnder) wet = 1;
+  }
+  wasUnder = under;
+  post.uniforms.uWet.value = wet;
+  post.uniforms.uFog.value = fog;
+
+  // Geniş açı + balık gözü lens: merkezde ~58°/67° etkin görüş, kenarlarda geniş çevre
+  post.uniforms.uFish.value = state === 'menu' ? 0.35 : state === 'editor' ? (editor.diverEye ? 0.75 : 0) : 0.75;
+  const targetFov = state === 'menu' ? 62 : state === 'editor' ? (editor.diverEye ? 72 : 55) : under ? 72 : 88;
+  fov += (targetFov - fov) * Math.min(1, dt * 6 + (dt === 0 ? 1 : 0));
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+
+  const k = site.kAbs;
+  const lum = 0.2 * Math.exp(-k[0] * camD) + 0.7 * Math.exp(-k[1] * camD) + 0.1 * Math.exp(-k[2] * camD);
+  // Göz uyumu kısmi: derinlikte sahne gerçekten kararır (eskiden -0.55 ile neredeyse tamamen telafi ediliyordu)
+  const target = edClear ? 0.5 : under ? Math.min(2.6, 1.15 * Math.pow(Math.max(lum, 0.02), -0.3)) : 0.62;
+  exposure += (target - exposure) * Math.min(1, dt * (under ? 0.8 : 3) + (state === 'menu' && dt > 0 ? 0.02 : 0));
+  post.uniforms.uExposure.value = exposure;
+  {
+    const E = [0, 1, 2].map((i) => Math.exp(-k[i] * (camD + 2)));
+    const L = 0.2 * E[0] + 0.7 * E[1] + 0.1 * E[2];
+    // Beyaz dengesi de kısmi: kırmızı/turuncu derinlikle kaybolur, sahne maviye-yeşile kayar
+    post.uniforms.uWB.value.set(...E.map((e) => Math.min(2.2, Math.max(0.75, Math.pow(L / e, 0.32)))));
+  }
+  post.uniforms.uSplash.value = splash;
+  post.uniforms.uShafts.value = under ? 1 : 0;
+  if (diver && state === 'dive') {
+    post.uniforms.uPain.value = diver.ears.pain(diver.Pamb);
+    post.uniforms.uVertigo.value = diver.ears.ruptured ? 1 : 0;
+    const narc = diver.gas.fO2 < 0.25 ? Math.max(0, (camD - 28) / 25) : Math.max(0, (camD - 32) / 25);
+    post.uniforms.uNarc.value = Math.min(1, narc);
+    post.uniforms.uDark.value = Math.min(1, blackout * 1.2 + (diver.breathing.starved ? 0.15 : 0));
+  } else if (state !== 'debrief' && !paused) {
+    post.uniforms.uPain.value = 0; post.uniforms.uVertigo.value = 0; post.uniforms.uNarc.value = 0; post.uniforms.uDark.value = 0;
+  }
+
+  const focus = state === 'editor' ? editor.focus : camera.position;
+  sun.position.copy(focus).addScaledVector(sunDir, 120);
+  sun.target.position.copy(focus);
+  sun.target.updateMatrixWorld();
+  torch.intensity = torchOn && state === 'dive' ? 60 : 0;
+
+  snow.uniforms.uCam.value.copy(camera.position);
+  snow.uniforms.uOff.value.set(-env.current.x * t, 0.012 * t, -env.current.z * t);
+  snow.uniforms.uTime.value = t;
+  const sc = inscatterColor(camD, new THREE.Vector3(0, 0, 1));
+  snow.uniforms.uColor.value.setRGB(sc.x * 1.1, sc.y * 1.1, sc.z * 1.1);
+  snow.uniforms.uTorch.value = torchOn && under ? 1 : 0;
+  camera.getWorldDirection(_v3);
+  snow.uniforms.uCamDir.value.copy(_v3);
+  const pxScale = renderer.getDrawingBufferSize(_v2).y / (2 * Math.tan(camera.fov * Math.PI / 360));
+  snow.uniforms.uPx.value = pxScale;
+  bubbles.uniforms.uPx.value = pxScale;
+  silt.uniforms.uPx.value = pxScale;
+  bubbles.uniforms.uColor.value.setRGB(0.55 + sc.x * 0.8, 0.7 + sc.y * 0.6, 0.75 + sc.z * 0.5);
+
+  // Bilek: G basılıyken (teknede ve dalışta)
+  if (diver && comp) {
+    wrist.update(dt, {
+      raised: (keys.has('KeyG') || wristLock) && (state === 'dive' || state === 'boat') && !paused && blackout === 0,
+      setup: state === 'boat', pc: cfg.pc, tankO2: tankO2(),
+      diver, comp, exposure, light: under ? Math.min(1, lum * 1.4) : 1, t: performance.now() / 1000, kick: diver.kickPhase, kickPower: diver.kickPower,
+    });
+  } else wrist.update(dt, { raised: false });
+
+  post.render(scene, camera);
+
+  hud.lockHint((state === 'boat' || state === 'dive') && !locked && !paused);
+  updateSlate();
+  if (state === 'editor') {
+    post.uniforms.uPain.value = 0; post.uniforms.uVertigo.value = 0; post.uniforms.uNarc.value = 0; post.uniforms.uDark.value = 0;
+  }
+  const bp = world.boat.position;
+  audio.update({
+    under, depth: camD, earPain: diver && state === 'dive' ? diver.ears.pain(diver.Pamb) : 0,
+    nearBoat: Math.hypot(camera.position.x - bp.x, camera.position.z - bp.z), site: siteKey,
+    surfaceSwim: state === 'dive' && !under, menu: state === 'menu',
+  });
+  if (state === 'dive' && diver) audio.heartbeat(diver.stress);
+}
+const _v3 = new THREE.Vector3(), _v2 = new THREE.Vector2();
+let camOverride = null;
+
+// ---------------------------------------------------------------------------
+// Dalış sonu ve değerlendirme
+function endDive(reason) {
+  if (state !== 'dive' && state !== 'boat') return;
+  comp.finish();
+  state = 'debrief';
+  keys.clear();
+  document.exitPointerLock?.();
+  hud.show(false);
+  audio.setBC(false, false);
+  if (audio.ready) audio.ctx.resume();
+  showDebrief(reason);
+}
+
+// ---------------------------------------------------------------------------
+// Dalış rotası: teknede ve dalışta tablet (R), dalış sonunda rota ile izin karşılaştırması
+let slateOn = false;
+const slate = document.createElement('div');
+slate.id = 'slate'; slate.className = 'slate hidden';
+document.body.appendChild(slate);
+const siteMap = () => MAPS.get(siteKey) || null;
+const siteRoute = () => siteMap()?.route?.pts?.length > 1 ? siteMap().route : null;
+let slateKey = '';
+function updateSlate() {
+  const R = siteRoute(), show = !!R && slateOn && (state === 'boat' || state === 'dive') && !paused;
+  slate.classList.toggle('hidden', !show);
+  if (!show) return;
+  const key = siteKey + JSON.stringify(R);
+  if (key === slateKey) return;
+  slateKey = key;
+  const m = siteMap(), legs = MAP.routeLegs(m), esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const total = legs.reduce((a, l) => a + l.dist, 0);
+  slate.innerHTML = `<h4>Dalış planı</h4><p class="sl-sub">${esc(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
+    <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.b.d !== undefined ? `↓${l.b.d} m` : `${l.d1.toFixed(0)} m`}</span>${l.b.n ? `<em>${esc(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
+    <p class="sl-foot">Pusula: bileği kaldır <b>G</b> · Tablet: <b>R</b></p>`;
+}
+
+function drawRouteMap(m, track, score) {
+  const cv = $('dRoute'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const R = m.route, P = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts;
+  // Görünüm: rota + iz kutusu (en az 60 m)
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of [...P, ...track]) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+  const span = Math.max(60, x1 - x0, z1 - z0) * 1.15, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const bg = MAP.previewRGBA(m, { size: 512, mode: 'depth', grid: 10, objects: true });
+  const off = document.createElement('canvas'); off.width = off.height = 512;
+  off.getContext('2d').putImageData(new ImageData(bg.data, 512, 512), 0, 0);
+  const px = (x) => ((x - (cx - span / 2)) / span) * W, pz = (z) => ((z - (cz - span / 2)) / span) * H;
+  const sx = ((cx - span / 2) / m.size + 0.5) * 512, sz = ((cz - span / 2) / m.size + 0.5) * 512, ss = (span / m.size) * 512;
+  g.fillStyle = '#061520'; g.fillRect(0, 0, W, H);
+  g.imageSmoothingEnabled = true; g.drawImage(off, sx, sz, ss, ss, 0, 0, W, H);
+  g.fillStyle = 'rgba(4,14,22,.25)'; g.fillRect(0, 0, W, H);
+  // planlanan rota
+  g.lineWidth = 3; g.setLineDash([9, 6]); g.strokeStyle = '#ff9d3d';
+  g.beginPath(); P.forEach((p, k) => (k ? g.lineTo(px(p.x), pz(p.z)) : g.moveTo(px(p.x), pz(p.z)))); g.stroke(); g.setLineDash([]);
+  // gerçek iz
+  g.lineWidth = 2.5; g.strokeStyle = '#5fe0f0';
+  g.beginPath(); track.forEach((p, k) => (k ? g.lineTo(px(p.x), pz(p.z)) : g.moveTo(px(p.x), pz(p.z)))); g.stroke();
+  if (track.length) { const e = track[track.length - 1]; g.fillStyle = '#5fe0f0'; g.beginPath(); g.arc(px(e.x), pz(e.z), 5, 0, Math.PI * 2); g.fill(); }
+  // dönüm noktaları
+  g.font = '700 14px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  R.pts.forEach((p, i) => {
+    const ok = score?.wps[i]?.ok;
+    g.fillStyle = ok ? '#3ddc97' : '#ff5d5d'; g.strokeStyle = '#061015'; g.lineWidth = 2;
+    g.beginPath(); g.arc(px(p.x), pz(p.z), 11, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#061015'; g.fillText(String(i + 1), px(p.x), pz(p.z) + 1);
+  });
+  // ölçek ve kuzey
+  const bar = span > 200 ? 50 : span > 90 ? 20 : 10;
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(14, H - 18, (bar / span) * W, 3);
+  g.textAlign = 'left'; g.font = '600 12px "Barlow Condensed", sans-serif'; g.fillText(`${bar} m`, 14, H - 28);
+  g.textAlign = 'center'; g.fillText('K ▲', W - 24, 18);
+}
+
+function navAssessment() {
+  const m = siteMap(), R = siteRoute();
+  if (!R || !stats.track.length) return null;
+  const sc = MAP.routeScore(m, stats.track);
+  const items = [];
+  sc.wps.forEach((w, i) => {
+    const p = R.pts[i], name = p.n ? ` (${p.n})` : '';
+    if (w.ok) items.push(['ok', `${i + 1}. nokta${name}: ${w.min.toFixed(1)} m yakınından geçtin${w.t !== null ? ` · ${Math.floor(w.t / 60)}:${String(w.t % 60).padStart(2, '0')}` : ''}.`]);
+    else items.push(['bad', `${i + 1}. nokta${name}: bulunamadı, en yakın ${Number.isFinite(w.min) ? w.min.toFixed(0) : '—'} m.`]);
+  });
+  items.push([sc.meanDev < 5 ? 'ok' : sc.meanDev < 12 ? 'warn' : 'bad', `Rotadan ortalama sapma ${sc.meanDev.toFixed(1)} m, en fazla ${sc.maxDev.toFixed(0)} m.`]);
+  const end = stats.track[stats.track.length - 1], b = m.boat, eb = Math.hypot(end.x - b.x, end.z - b.z);
+  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye teknenin ${eb.toFixed(0)} m uzağında çıktın.`]);
+  const s = Math.max(0, sc.score - (eb > 40 ? 10 : 0));
+  return { items, score: s, sc, m };
+}
+
+function showDebrief(reason) {
+  const d = diver, c = comp, v = c.violations;
+  const safety = [], buoy = [], gas = [];
+  let sS = 100, sB = 100, sG = 100;
+  const fatal = reason === 'ooa' || reason === 'lung';
+  const finalCeil = d.deco.ceiling(d.deco.gfHi);
+
+  if (reason === 'ooa') { safety.push(['bad', 'Havasız kaldın ve bilincini kaybettin. SPG\'ni düzenli kontrol et, dönüş basıncına uy.']); sS = 0; }
+  if (reason === 'lung') { safety.push(['bad', 'Nefesini tutarak yükseldin: akciğer aşırı genişleme yaralanması. Su altında asla nefesini tutma.']); sS = 0; }
+  if (reason === 'abort') safety.push(['warn', 'Dalış yarıda bırakıldı.']);
+  if (c.diveTime < 60 && !fatal) safety.push(['warn', 'Dalış çok kısa sürdü.']);
+
+  if (v.ascent === 0 && v.ascentSevere < 1) safety.push(['ok', 'Çıkış hızı limit içinde (≤ 10 m/dk).']);
+  else { safety.push(['bad', `${v.ascent} kez hızlı çıkış${v.ascentSevere > 1 ? `, ${Math.round(v.ascentSevere)} sn kontrolsüz (>18 m/dk)` : ''}.`]); sS -= 15 * v.ascent + Math.min(30, v.ascentSevere * 2); }
+  if (c.safetyStop.required) {
+    if (c.safetyStop.done) safety.push(['ok', 'Emniyet beklemesi tamamlandı.']);
+    else { safety.push(['bad', `Emniyet beklemesi eksik (${Math.ceil(c.safetyStop.remaining / 60 * 10) / 10} dk).`]); sS -= 15; }
+  } else safety.push(['ok', '10 m\'yi geçmedin — emniyet beklemesi gerekmedi.']);
+  if (v.decoEntered) {
+    if (finalCeil > 0.5 || v.ceiling > 0) { safety.push(['bad', `Deko yükümlülüğü tamamlanmadan çıktın (tavan ${finalCeil.toFixed(1)} m). DCS riski yüksek.`]); sS -= 45; }
+    else { safety.push(['warn', 'NDL aşıldı; deko durakları tamamlandı.']); sS -= 15; }
+  } else safety.push(['ok', `NDL içinde kaldın (en düşük ${v.minNDL === Infinity ? '99+' : Math.floor(v.minNDL)} dk).`]);
+  if (v.ppO2 > 2) { safety.push(['bad', `pO₂ > 1.6: ${Math.round(v.ppO2)} sn.`]); sS -= 30; }
+  if (d.ears.ruptured) { safety.push(['bad', 'Kulak zarı yırtıldı.']); sS -= 30; }
+  else if (stats.earPainTime > 3) { safety.push(['warn', `${Math.round(stats.earPainTime)} sn kulak ağrısıyla indin.`]); sS -= Math.min(20, stats.earPainTime); }
+  else if (c.maxDepth > 3) safety.push(['ok', 'Kulak eşitleme sorunsuz.']);
+  if (c.settings.o2 > tankO2()) { safety.push(['bad', `Bilgisayar %${c.settings.o2} O₂'ye ayarlıydı, tüpte %${tankO2()} vardı: NDL olduğundan uzun gösterildi.`]); sS -= 20; }
+  else if (c.settings.o2 < tankO2()) safety.push(['warn', `Bilgisayar %${c.settings.o2} O₂'ye ayarlıydı (tüp %${tankO2()}): hesaplar gereğinden muhafazakâr.`]);
+  if (stats.lungWarn) { safety.push(['bad', `${stats.lungWarn} kez nefes tutarak yükseldin.`]); sS -= 15 * stats.lungWarn; }
+
+  if (d.coralContacts === 0) buoy.push(['ok', 'Mercana dokunmadın.']);
+  else { buoy.push(['bad', `${d.coralContacts} kez mercana çarptın.`]); sB -= 10 * d.coralContacts; }
+  if (d.bottomContacts > 0) { buoy.push(['warn', `${d.bottomContacts} kez zemine temas.`]); sB -= 4 * d.bottomContacts; }
+  if (stats.siltPuffs > 4) { buoy.push(['warn', 'Dibi bulandırdın.']); sB -= Math.min(20, stats.siltPuffs); }
+  const yoyo = countYoyo(c.profile);
+  if (yoyo > 1) { buoy.push(['warn', `${yoyo} kez yo-yo (≥3 m).`]); sB -= 8 * yoyo; }
+  else if (c.diveTime > 120) buoy.push(['ok', 'Derinlik profili istikrarlı.']);
+  if (stats.fastDesc > 10) { buoy.push(['warn', 'Kontrolsüz hızlı iniş.']); sB -= 10; }
+
+  const used = (stats.gasStart - d.tankP) * d.tank.volume;
+  const sacReal = stats.gasIntegralP > 0 ? used / (stats.gasIntegralP / 60) : 0;
+  if (d.tankP >= 50) gas.push(['ok', `Yüzeye ${Math.round(d.tankP)} bar ile çıktın.`]);
+  else if (d.tankP >= 30) { gas.push(['warn', `${Math.round(d.tankP)} bar — rezervin altında.`]); sG -= 25; }
+  else { gas.push(['bad', `${Math.round(d.tankP)} bar — tehlikeli derecede az.`]); sG -= 55; }
+  if (c.diveTime > 60) {
+    gas.push([sacReal < 18 ? 'ok' : sacReal < 25 ? 'warn' : 'bad', `SAC ${sacReal.toFixed(1)} L/dk${sacReal < 15 ? ' — çok verimli' : sacReal < 20 ? '' : ' — yüksek'}.`]);
+    if (sacReal > 22) sG -= 15;
+  }
+  const rec = recommendedWeight(cfg.suit, cfg.tank);
+  if (cfg.weight > rec + 1.5) { gas.push(['warn', `Fazla ağırlık (${cfg.weight} / ${rec} kg).`]); sG -= 5; }
+  if (stats.maxStress > 0.6) gas.push(['warn', 'Stres seviyen yükseldi.']);
+
+  sS = Math.max(0, sS); sB = Math.max(0, sB); sG = Math.max(0, sG);
+  const nav = navAssessment();
+  const total = fatal ? 0 : nav ? sS * 0.4 + sB * 0.25 + sG * 0.15 + nav.score * 0.2 : sS * 0.5 + sB * 0.3 + sG * 0.2;
+  const grade = total >= 90 ? 'A' : total >= 78 ? 'B' : total >= 62 ? 'C' : total >= 45 ? 'D' : 'F';
+
+  $('dTitle').textContent = fatal ? 'Ölümcül olay' : reason === 'abort' ? 'Dalış yarıda kaldı' : 'Dalış tamamlandı';
+  $('dSub').textContent = `${site.name} · ${GASES[cfg.gas].label} · GF ${c.settings.gfLo}/${c.settings.gfHi}`;
+  $('dGrade').textContent = grade;
+  $('dGrade').className = 'grade ' + grade;
+  const mm = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const stat = (l, val) => `<div class="stat"><span>${l}</span><b>${val}</b></div>`;
+  $('dStats').innerHTML = stat('Süre', mm(c.diveTime)) + stat('Maks', `${c.maxDepth.toFixed(1)} m`) + stat('Ort', `${c.avgDepth.toFixed(1)} m`)
+    + stat('Basınç', `${Math.round(stats.gasStart)}→${Math.round(d.tankP)}`) + stat('Gaz', `${Math.round(used)} L`) + stat('SAC', `${sacReal.toFixed(1)}`);
+  const li = (arr) => arr.map(([kind, txt]) => `<li class="${kind}">${txt}</li>`).join('');
+  $('dSafety').innerHTML = li(safety); $('dBuoy').innerHTML = li(buoy); $('dGas').innerHTML = li(gas);
+  drawProfile(c.profile, c.maxDepth);
+  $('dNavWrap').classList.toggle('hidden', !nav);
+  if (nav) {
+    $('dNavScore').textContent = `${nav.score} / 100 · ${nav.sc.reached}/${nav.sc.total} nokta`;
+    $('dNav').innerHTML = li(nav.items);
+    drawRouteMap(nav.m, stats.track, nav.sc);
+  }
+  $('debrief').classList.remove('hidden');
+}
+$('btnAgain').onclick = () => { audio.ui('select'); startSite(); };
+$('btnMenu').onclick = () => { audio.ui('back'); goMenu(); };
+
+function countYoyo(profile) {
+  let n = 0, dir = 0, ext = profile.length ? profile[0].d : 0;
+  for (const p of profile) {
+    if (dir >= 0) { if (p.d > ext) ext = p.d; else if (ext - p.d > 3) { dir = -1; ext = p.d; } }
+    else { if (p.d < ext) ext = p.d; else if (p.d - ext > 3) { n++; dir = 1; ext = p.d; } }
+    if (dir === 0 && p.d > 3) dir = 1;
+  }
+  return n;
+}
+
+function drawProfile(prof, maxD) {
+  const cv = $('dProfile'), g = cv.getContext('2d');
+  const W = cv.width, H = cv.height, padL = 44, padB = 26, padT = 12, padR = 12;
+  g.clearRect(0, 0, W, H);
+  const T = Math.max(60, prof.length ? prof[prof.length - 1].t : 60);
+  const D = Math.max(10, Math.ceil((maxD + 2) / 5) * 5);
+  const x = (tt) => padL + (tt / T) * (W - padL - padR);
+  const y = (dd) => padT + (dd / D) * (H - padT - padB);
+  g.font = '600 13px "Barlow Condensed", sans-serif';
+  g.fillStyle = 'rgba(102,232,168,0.08)';
+  g.fillRect(padL, y(3), W - padL - padR, y(6) - y(3));
+  g.strokeStyle = 'rgba(255,255,255,0.07)'; g.fillStyle = '#8ea8b3';
+  for (let dd = 0; dd <= D; dd += 5) { g.beginPath(); g.moveTo(padL, y(dd)); g.lineTo(W - padR, y(dd)); g.stroke(); g.fillText(`${dd} m`, 6, y(dd) + 4); }
+  const step = T > 1800 ? 600 : T > 600 ? 300 : 60;
+  for (let tt = 0; tt <= T; tt += step) g.fillText(`${Math.round(tt / 60)}'`, x(tt) - 6, H - 6);
+  if (prof.length < 2) return;
+  const grad = g.createLinearGradient(0, padT, 0, H - padB);
+  grad.addColorStop(0, 'rgba(95,224,240,0.22)'); grad.addColorStop(1, 'rgba(20,60,120,0.3)');
+  g.beginPath(); g.moveTo(x(0), y(0));
+  for (const p of prof) g.lineTo(x(p.t), y(p.d));
+  g.lineTo(x(prof[prof.length - 1].t), y(0)); g.closePath(); g.fillStyle = grad; g.fill();
+  g.lineWidth = 2.5;
+  for (let i = 1; i < prof.length; i++) {
+    const a = prof[i - 1], b = prof[i];
+    g.strokeStyle = b.r > 12 ? '#ff5d5d' : b.r > 10 ? '#ffbf4d' : b.ndl <= 0 ? '#c58cff' : '#5fe0f0';
+    g.beginPath(); g.moveTo(x(a.t), y(a.d)); g.lineTo(x(b.t), y(b.d)); g.stroke();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Açılış
+buildScene(cfg.site);
+applyPrefs();
+menu.title();
+loadAllMaps();
+requestAnimationFrame(frame);
+setTimeout(fadeIn, 150);
+
+// Hata ayıklama ve test için
+window.__sim = {
+  get diver() { return diver; }, get comp() { return comp; }, get stats() { return stats; }, get state() { return state; }, get menu() { return menu; },
+  startSite, enterWater, cfg, prefs, endDive, pause,
+  teleport(depth, yaw = diver?.yaw ?? 0, pitch = -0.2, x, z) {
+    if (state !== 'dive' || !diver) return 'önce dalışa başla';
+    const d = diver;
+    d.inWater = true;
+    if (x !== undefined) { d.pos.x = x; d.pos.z = z; }
+    d.pos.y = -depth; d.vel = { x: 0, y: 0, z: 0 };
+    const P = ambientPressure(depth);
+    d.ears.pMid = P; d.bcGas = 0; d.bcGas = Math.max(0, -d.buoyancyAt(depth) / 1.025 * P);
+    d.yaw = yaw; d.pitch = pitch;
+  },
+  set torch(v) { torchOn = v; },
+  set cam(v) { camOverride = v; },
+  look(yaw, pitch) { if (state === 'boat') { deckYaw = yaw; deckPitch = pitch; } else if (diver) { diver.yaw = yaw; diver.pitch = pitch; } },
+  get deckYaw() { return deckYaw; },
+  holdKey(code, on) { if (on) keys.add(code); else keys.delete(code); },
+  bench(n = 20) {
+    const gl = renderer.getContext(), px = new Uint8Array(4);
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) { post.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    return { ms: (performance.now() - t0) / n };
+  },
+  renderer, post, wrist, editor, openEditor, MAPS, camera, get scene() { return scene; }, get world() { return world; },
+};

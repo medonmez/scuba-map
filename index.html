@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Derinlik</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="fader"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-depth" viewBox="0 0 24 24"><path d="M12 3v15m0 0-5-5m5 5 5-5M4 21h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-temp" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0Z" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><path d="M3 8c3-2 6 2 9 0s6-2 9 0M3 16c3-2 6 2 9 0s6-2 9 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
+<!-- ======================= MENÜLER ======================= -->
+<div id="ui" class="hidden">
+  <section id="s-title" class="screen">
+    <div class="logo"><h1>DERİNLİK</h1><p>SCUBA</p></div>
+    <ul id="titleList" class="mlist big"></ul>
+  </section>
+
+  <section id="s-sites" class="screen hidden">
+    <button class="corner-back" data-back aria-label="Geri">‹ GERİ</button>
+    <div class="site-info">
+      <div id="siteIndex" class="idx">01 / 03</div>
+      <div id="siteKind" class="kind">Resif</div>
+      <h2 id="siteName">—</h2>
+      <div id="siteStats" class="stats"></div>
+      <button id="siteGo" class="go">SEÇ</button>
+    </div>
+    <button id="sitePrev" class="arrow l" aria-label="Önceki nokta">‹</button>
+    <button id="siteNext" class="arrow r" aria-label="Sonraki nokta">›</button>
+    <div id="siteDots" class="dots"></div>
+  </section>
+
+  <section id="s-gear" class="screen hidden">
+    <div class="side-panel">
+      <div class="panel-kicker" id="gearSite">—</div>
+      <h2>Ekipman</h2>
+      <ul id="gearList" class="mlist rows"></ul>
+    </div>
+  </section>
+
+  <section id="s-settings" class="screen hidden">
+    <div class="side-panel">
+      <div class="panel-kicker">Derinlik</div>
+      <h2>Ayarlar</h2>
+      <ul id="settingsList" class="mlist rows"></ul>
+    </div>
+  </section>
+
+  <section id="s-controls" class="screen hidden">
+    <div class="side-panel wide">
+      <div class="panel-kicker">Derinlik</div>
+      <h2>Kontroller</h2>
+      <div class="keygrid">
+        <div><span class="key">W</span><span class="key">S</span><em>Fin vuruşu</em></div>
+        <div><span class="key">A</span><span class="key">D</span><em>Yana</em></div>
+        <div><span class="key">Shift</span><em>Güçlü vuruş</em></div>
+        <div><span class="key">Q</span><em>BC şişir</em></div>
+        <div><span class="key">E</span><em>BC boşalt</em></div>
+        <div><span class="key">Space</span><em>Nefes al, tut</em></div>
+        <div><span class="key">C</span><em>Nefes ver</em></div>
+        <div><span class="key">V</span><em>Kulak eşitle</em></div>
+        <div><span class="key">G</span><em>Bilgisayar / SPG</em></div>
+        <div><span class="key">F</span><em>Fener</em></div>
+        <div><span class="key">T</span><em>Zamanı hızlandır</em></div>
+        <div><span class="key">Enter</span><em>Suya gir · Bitir</em></div>
+        <div><span class="key">Esc</span><em>Duraklat</em></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="s-pause" class="screen hidden">
+    <div class="logo small"><h1>DURAKLATILDI</h1></div>
+    <ul id="pauseList" class="mlist big"></ul>
+  </section>
+
+  <div id="navHints" class="navhints"></div>
+</div>
+
+<!-- ======================= HUD ======================= -->
+<div id="hud" class="hidden">
+  <div id="banner" class="banner"></div>
+  <div id="prompt" class="pill"></div>
+  <!-- Durum kümesi: derinlik hep (silik); BC, hava, kulak yalnız ilgili anda belirir -->
+  <div id="status">
+    <div id="depthBox">
+      <div id="infoRow" class="info"></div>
+      <div id="vsRow" class="vs"><i></i><span id="vsVal"></span></div>
+      <div class="dnum"><b id="depthVal">0.0</b><small>m</small></div>
+    </div>
+    <div id="gBC" class="gauge">
+      <div id="bcFlow" class="flow"><i></i><i></i></div>
+      <div class="gbody">
+        <svg viewBox="0 0 40 48" class="vest" aria-hidden="true">
+          <defs><clipPath id="vestClip"><path d="M9 3h6q5 8 10 0h6l5 11v28q0 4-4 4H8q-4 0-4-4V14z"/></clipPath></defs>
+          <path class="bg" d="M9 3h6q5 8 10 0h6l5 11v28q0 4-4 4H8q-4 0-4-4V14z"/>
+          <g clip-path="url(#vestClip)"><rect id="bcFill" class="fill" x="0" y="0" width="40" height="48"/></g>
+          <path class="ol" d="M9 3h6q5 8 10 0h6l5 11v28q0 4-4 4H8q-4 0-4-4V14z M20 13v33 M4 30h9 M27 30h9"/>
+        </svg>
+        <div class="trim" title="Denge"><b></b><i id="trimDot"></i></div>
+      </div>
+      <div class="glab"><span id="bcPct">0</span><small>%</small></div>
+    </div>
+    <div id="gAir" class="gauge">
+      <div class="gbody">
+        <svg viewBox="0 0 22 48" class="tank" aria-hidden="true">
+          <defs><clipPath id="tankClip"><rect x="2" y="9" width="18" height="38" rx="8"/></clipPath></defs>
+          <rect class="bg" x="2" y="9" width="18" height="38" rx="8"/>
+          <g clip-path="url(#tankClip)"><rect id="airFill" class="fill" x="0" y="9" width="22" height="39"/></g>
+          <path class="ol" d="M10 9V4h2v5M7 3h8" />
+          <rect class="ol" x="2" y="9" width="18" height="38" rx="8"/>
+        </svg>
+      </div>
+      <div class="glab"><span id="airVal">0</span><small>bar</small></div>
+    </div>
+    <div id="gEar" class="gauge">
+      <div class="gbody">
+        <svg viewBox="0 0 30 40" class="ear" aria-hidden="true">
+          <path class="ol" d="M7 15a9 9 0 0 1 18 0c0 6-5 8-6 12s-2 9-7 9a5 5 0 0 1-5-5M12 16a4 4 0 0 1 8 0c0 3-3 3-3 6"/>
+        </svg>
+        <div class="earbar"><i id="earFill"></i></div>
+      </div>
+      <div class="glab"><span id="earTxt">Kulak</span></div>
+    </div>
+  </div>
+  <div id="warp"><svg viewBox="0 0 24 24"><path d="M3 5l8 7-8 7zM12 5l8 7-8 7z" fill="currentColor"/></svg>6×</div>
+  <div id="titleCard"><div id="tcKind"></div><div id="tcName"></div></div>
+  <div id="lockHint">Kontrol için tıkla</div>
+</div>
+
+<!-- ======================= DEĞERLENDİRME ======================= -->
+<div id="debrief" class="overlay hidden">
+  <div class="panel wide">
+    <div class="deb-head">
+      <div>
+        <div class="panel-kicker" id="dSub"></div>
+        <h2 id="dTitle">Dalış tamamlandı</h2>
+      </div>
+      <div class="grade" id="dGrade">A</div>
+    </div>
+    <div class="deb-stats" id="dStats"></div>
+    <canvas id="dProfile" width="900" height="220"></canvas>
+    <div id="dNavWrap" class="deb-nav hidden">
+      <canvas id="dRoute" width="440" height="440"></canvas>
+      <div><h3>Navigasyon <small id="dNavScore"></small></h3><ul id="dNav" class="assess"></ul>
+        <p class="deb-legend"><i class="pl"></i>Plan <i class="tr"></i>İzlediğin yol <i class="ok"></i>Ulaşılan nokta <i class="no"></i>Kaçırılan</p></div>
+    </div>
+    <div class="deb-cols">
+      <div><h3>Güvenlik</h3><ul id="dSafety" class="assess"></ul></div>
+      <div><h3>Yüzerlilik</h3><ul id="dBuoy" class="assess"></ul></div>
+      <div><h3>Gaz</h3><ul id="dGas" class="assess"></ul></div>
+    </div>
+    <div class="deb-actions">
+      <button id="btnAgain" class="go">TEKRAR DAL <span class="key">Enter</span></button>
+      <button id="btnMenu" class="ghost">ANA MENÜ <span class="key">Esc</span></button>
+    </div>
+  </div>
+</div>
+
+<div id="fatal" class="hidden"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

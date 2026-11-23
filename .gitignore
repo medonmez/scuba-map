@@ -1,0 +1,7 @@
+# macOS
+.DS_Store
+# Editör / sunucu geçici dosyaları
+maps/.trash/
+*.tmp
+# Kişisel Claude Code ayarları
+.claude/settings.local.json

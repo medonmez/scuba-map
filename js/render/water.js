@@ -1,0 +1,675 @@
+// Su optiği: malzeme yaması (derinliğe bağlı spektral ışık kaybı + kostikler),
+// gökyüzü, dalgalı yüzey (Snell penceresi), ve tam ekran post-proses (saçılma, ışık huzmeleri, maske).
+import * as THREE from 'three';
+import { WAVE_SET, G } from '../config.js';
+
+// Tüm yamalanmış malzemelerin paylaştığı uniform'lar
+export const UW = {
+  uwK: { value: new THREE.Vector3(0.36, 0.055, 0.024) },
+  uwTime: { value: 0 },
+  uwCausticStr: { value: 1 },
+  uwSunRefr: { value: new THREE.Vector3(0, -1, 0) },
+  uwSway: { value: 0 },
+};
+
+const UW_COMMON = /* glsl */`
+uniform vec3 uwK;
+uniform float uwTime;
+uniform float uwCausticStr;
+uniform vec3 uwSunRefr;
+float uwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float uwVN(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(uwHash(i), uwHash(i + vec2(1, 0)), u.x), mix(uwHash(i + vec2(0, 1)), uwHash(i + vec2(1, 1)), u.x), u.y);
+}
+float uwCaus(vec2 p, float t) {
+  vec2 i = p;
+  float c = 0.0;
+  for (int n = 0; n < 4; n++) {
+    float tt = t * (1.0 - 3.5 / float(n + 2));
+    i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+    c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.006), p.y / (cos(i.y + tt) / 0.006)));
+  }
+  c /= 4.0;
+  c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.0);
+}
+`;
+
+const DIR_LINE = /getDirectionalLightInfo\(\s*directionalLight\s*,\s*directLight\s*\);/;
+let patchedBegin = null;
+function getPatchedBegin() {
+  if (patchedBegin) return patchedBegin;
+  const src = THREE.ShaderChunk.lights_fragment_begin;
+  if (!DIR_LINE.test(src)) console.warn('Işık parçası beklenen biçimde değil; su altı ışık kaybı devre dışı.');
+  patchedBegin = /* glsl */`
+  vec3 uwWorld = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition);
+  float uwD = max(0.0, -uwWorld.y);
+  vec3 uwDown = exp(-uwK * uwD);
+  vec2 uwCp = uwWorld.xz + uwSunRefr.xz * (uwD / min(uwSunRefr.y, -0.2));
+  float uwC = min(uwCaus(uwCp * 1.1, uwTime * 0.6), 1.6);
+  float uwCs = uwCausticStr * exp(-uwD * 0.055) * smoothstep(0.0, 0.6, uwD);
+  vec3 uwDirect = uwDown * (1.0 - 0.2 * uwCs + uwC * uwCs * 1.5);
+  vec3 uwAmb = exp(-uwK * uwD * 0.92);
+  ` + src.replace(DIR_LINE, '$&\n\t\tdirectLight.color *= uwDirect;');
+  return patchedBegin;
+}
+
+/**
+ * Bir MeshStandardMaterial'ı su altı aydınlatmasına bağlar.
+ * opts.sway: >0 ise yumuşak mercan/yelpaze salınımı (yerel y'ye bağlı)
+ * opts.fish: yüzgeç/kuyruk dalgalanması (instanced)
+ */
+export function patchMaterial(mat, opts = {}) {
+  const prev = mat.onBeforeCompile;
+  const surf = opts.ground || opts.surface || opts.shell;
+  mat.onBeforeCompile = (shader, r) => {
+    if (prev) prev(shader, r);
+    Object.assign(shader.uniforms, UW);
+    if (surf) patchSurface(shader, opts);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + UW_COMMON + (surf ? SURF_COMMON : ''))
+      .replace('#include <lights_fragment_begin>', getPatchedBegin())
+      .replace('#include <lights_fragment_end>', '#if defined( RE_IndirectDiffuse )\n irradiance *= uwAmb;\n#endif\n#include <lights_fragment_end>');
+    if (opts.detail) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec3 dw = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition);
+        vec2 dp = dw.xz + dw.y * 0.37;
+        #ifndef FLAT_SHADED
+          vec3 dnrm = transpose(mat3(viewMatrix)) * normalize(vNormal);
+          dp = mix(vec2(dw.x + dw.z * 0.7, dw.y + dw.z * 0.3), dw.xz, smoothstep(0.35, 0.75, abs(dnrm.y)));
+        #endif
+        float dn = uwVN(dp * 0.9) * 0.45 + uwVN(dp * 3.7) * 0.3 + uwVN(dp * 11.0 + dw.y) * 0.25;
+        diffuseColor.rgb *= 0.68 + 0.64 * dn;
+      }`);
+    }
+    if (opts.sway || opts.fish) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uwTime;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 uwIp = instanceMatrix[3].xyz;
+        #else
+          vec3 uwIp = vec3(0.0);
+        #endif
+        float uwPh = uwIp.x * 0.73 + uwIp.z * 1.31 + uwIp.y * 0.37;
+        ${opts.sway ? `
+          float uwH = max(position.y, 0.0);
+          transformed.x += sin(uwTime * 0.9 + uwPh) * ${opts.sway.toFixed(3)} * uwH * uwH;
+          transformed.z += cos(uwTime * 0.7 + uwPh * 1.3) * ${(opts.sway * 0.6).toFixed(3)} * uwH * uwH;
+        ` : ''}
+        ${opts.fish ? `
+          float uwTail = clamp(0.35 - position.z, 0.0, 1.4);
+          transformed.x += sin(uwTime * ${opts.fish.toFixed(2)} + uwPh * 5.0 - position.z * 4.0) * 0.11 * uwTail * uwTail;
+        ` : ''}`);
+    }
+  };
+  mat.customProgramCacheKey = () => 'uw' + (opts.sway || 0) + '_' + (opts.fish || 0) + (opts.detail ? 'd' : '')
+    + (opts.ground ? 'G' : '') + (opts.surface ? 'S' : '') + (opts.shell ? 'H' : '');
+  return mat;
+}
+
+// ----------------------------------------------------------------------------
+// Prosedürel yüzeyler: üç yönlü (triplanar) albedo + normal haritası
+const SURF_COMMON = /* glsl */`
+varying vec3 vGW;
+varying vec3 vGN;
+vec4 sfTri(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
+vec3 sfTriN(sampler2D t, vec3 p, vec3 n, vec3 w, float k) {
+  vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0, ty = texture2D(t, p.xz).xyz * 2.0 - 1.0, tz = texture2D(t, p.xy).xyz * 2.0 - 1.0;
+  tx.xy *= k; ty.xy *= k; tz.xy *= k;
+  tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x);
+  ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
+  tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
+  return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+}
+vec3 sfBlend(vec3 n, float p) { vec3 b = pow(abs(n), vec3(p)); return b / dot(b, vec3(1.0)); }
+`;
+const SURF_VERTEX = /* glsl */`
+  {
+    vec4 gw4 = vec4(transformed, 1.0); vec3 gn3 = objectNormal;
+    #ifdef USE_INSTANCING
+      gw4 = instanceMatrix * gw4; gn3 = mat3(instanceMatrix) * gn3;
+    #endif
+    vGW = (modelMatrix * gw4).xyz; vGN = normalize(mat3(modelMatrix) * gn3);
+  }
+`;
+
+// Zemin: kum ve kaya dokuları; geçiş kaya ağırlığı + doku yüksekliğine göre (kaya tümsekleri kumdan çıkar)
+const GROUND_COLOR = /* glsl */`
+  vec3 gN0 = normalize(vGN);
+  vec3 gBw = sfBlend(gN0, 6.0);
+  vec3 gPS = vGW * sfSandS, gPR = vGW * sfRockS;
+  float gMac = uwVN(vGW.xz * 0.045) * 0.65 + uwVN(vGW.xz * 0.13 + 7.0) * 0.35;
+  vec2 gRot = mat2(0.5, -0.866, 0.866, 0.5) * (vGW.xz * sfSandS * 0.71) + 0.37;
+  float gSw = smoothstep(0.4, 0.6, gMac);
+  vec4 gSA = texture2D(sfSandA, gPS.zy) * gBw.x + mix(texture2D(sfSandA, gPS.xz), texture2D(sfSandA, gRot), gSw) * gBw.y + texture2D(sfSandA, gPS.xy) * gBw.z;
+  vec4 gRA = mix(sfTri(sfRockA, gPR, gBw), sfTri(sfRockA, gPR * 0.43 + 0.21, gBw), 0.35);
+  float gA1 = vGRock * 1.7 + gRA.a * 0.75, gA2 = (1.0 - vGRock) * 1.7 + gSA.a * 0.55;
+  float gMa = max(gA1, gA2) - 0.22;
+  float gB1 = max(gA1 - gMa, 0.0), gB2 = max(gA2 - gMa, 0.0);
+  float gRockW = gB1 / (gB1 + gB2 + 1e-4);
+  vec3 gAlb = mix(gSA.rgb, gRA.rgb, gRockW) * 1.6;
+  diffuseColor.rgb *= mix(vColor, vGCol2, gRockW) * gAlb * (0.9 + 0.2 * gMac);
+`;
+const GROUND_NORMAL = /* glsl */`
+  {
+    vec3 gNS = texture2D(sfSandN, gPS.xz).xyz * 2.0 - 1.0;
+    vec3 gNS2 = texture2D(sfSandN, gRot).xyz * 2.0 - 1.0;
+    gNS2.xy = mat2(0.5, 0.866, -0.866, 0.5) * gNS2.xy;
+    gNS = mix(gNS, gNS2, gSw);
+    vec3 gSy = normalize(vec3(gNS.x * 1.1 + gN0.x, abs(gNS.z) * gN0.y, gNS.y * 1.1 + gN0.z));
+    vec3 gNR = sfTriN(sfRockN, gPR, gN0, gBw, 1.5);
+    vec3 gNW = normalize(mix(mix(gN0, gSy, gBw.y), gNR, gRockW));
+    normal = normalize((viewMatrix * vec4(gNW, 0.0)).xyz);
+  }
+`;
+// Nesne yüzeyi: tek doku; isteğe bağlı üstte alg/kireçli kırmızı yosun örtüsü
+const OBJ_COLOR = /* glsl */`
+  vec3 oN0 = normalize(vGN) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 oBw = sfBlend(oN0, 4.0);
+  vec3 oP = vGW * sfS;
+  vec4 oA = sfTri(sfA, oP, oBw);
+  diffuseColor.rgb *= mix(vec3(1.0), oA.rgb * 1.6, sfAmt);
+  if (sfCover > 0.0) {
+    float oUp = smoothstep(0.2, 0.8, oN0.y);
+    float oCn = uwVN(vGW.xz * 1.3 + vGW.y) * 0.6 + uwVN(vGW.xz * 4.1 + 3.0) * 0.4;
+    float oCov = oUp * smoothstep(0.5, 0.7, oCn + (oA.a - 0.5) * 0.5) * sfCover;
+    vec3 oCc = mix(vec3(0.2, 0.25, 0.11), vec3(0.42, 0.28, 0.29), smoothstep(0.45, 0.75, uwVN(vGW.xz * 0.6 + 11.0)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, oCc * (0.7 + 0.5 * oA.r), oCov * 0.7);
+  }
+`;
+const OBJ_NORMAL = /* glsl */`
+  normal = normalize((viewMatrix * vec4(sfTriN(sfN, oP, oN0, oBw, sfK), 0.0)).xyz);
+`;
+
+// Posidonia halısı: zemin kopyası katmanlar (shell); her katmanda yaprak kesitleri, uçlar akıntıyla eğilir
+const SHELL_VERTEX = /* glsl */`
+  vec3 shBase = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vShB = shBase.xz;
+  float shK = shH * (0.4 + 0.6 * shGr);
+  transformed += objectNormal * shK * shLayer;
+  float shS = sin(uwTime * 0.8 + shBase.x * 0.31 + shBase.z * 0.17), shC = cos(uwTime * 0.6 + shBase.z * 0.27 - shBase.x * 0.11);
+  transformed.xz += vec2(0.3 + 0.12 * shS, 0.12 + 0.1 * shC) * shLayer * shLayer * shK;
+  vShL = shLayer; vShG = shGr;
+`;
+const SHELL_MASK = /* glsl */`
+  vec2 shQ = vShB * shDens;
+  vec2 shId = floor(shQ), shF = fract(shQ);
+  float shPx = max(length(dFdx(shQ)), length(dFdy(shQ)));
+  float shTone = 0.6, shVar = 0.5;
+  if (shPx < 0.45) {
+    float shHit = 0.0;
+    for (int k = 0; k < 2; k++) {
+      vec2 o = vec2(float(k) * 13.1, float(k) * 7.7);
+      float h1 = uwHash(shId + o), h2 = uwHash(shId + o + 3.3), h3 = uwHash(shId + o + 9.1), h4 = uwHash(shId + o + 5.7), h5 = uwHash(shId + o + 1.9);
+      if (h5 > vShG * 1.25 - 0.03) continue;
+      float L = vShL / (0.45 + 0.55 * h4);
+      if (L > 1.0) continue;
+      vec2 d = shF - vec2(0.2 + 0.6 * h1, 0.2 + 0.6 * h2);
+      float an = h3 * 6.2832; vec2 dv = vec2(cos(an), sin(an));
+      float al = dot(d, dv), ac = dot(d, vec2(-dv.y, dv.x)), wd = mix(0.12, 0.05, L);
+      if (al * al / 0.1 + ac * ac / (wd * wd) < 1.0) { shHit = 1.0; shTone = L; shVar = h1; }
+    }
+    if (shHit < 0.5) discard;
+  } else if (vShL > 0.07 || uwHash(floor(gl_FragCoord.xy)) > vShG * 1.2) discard;
+`;
+const SHELL_COLOR = /* glsl */`
+  vec3 shCol = mix(vec3(0.06, 0.11, 0.04), vec3(0.17, 0.28, 0.1), smoothstep(0.0, 0.55, shTone));
+  shCol = mix(shCol, vec3(0.38, 0.36, 0.18), smoothstep(0.72, 1.0, shTone) * 0.8);
+  diffuseColor.rgb = shCol * (0.5 + 0.5 * sqrt(vShL)) * (0.8 + 0.4 * shVar);
+`;
+
+function patchSurface(shader, opts) {
+  const V = shader.vertexShader, F = shader.fragmentShader;
+  let vDecl = 'varying vec3 vGW;\nvarying vec3 vGN;\n', vBegin = '', fDecl = '', fColor = '', fNormal = '', fStart = '';
+  if (opts.ground) {
+    const s = opts.ground;
+    Object.assign(shader.uniforms, { sfSandA: { value: s.sand.a }, sfSandN: { value: s.sand.n }, sfRockA: { value: s.rock.a }, sfRockN: { value: s.rock.n }, sfSandS: { value: s.sandScale }, sfRockS: { value: s.rockScale } });
+    vDecl += 'attribute float gRock;\nattribute vec3 gCol2;\nvarying float vGRock;\nvarying vec3 vGCol2;\n';
+    vBegin = 'vGRock = gRock; vGCol2 = gCol2;';
+    fDecl = 'uniform sampler2D sfSandA, sfSandN, sfRockA, sfRockN;\nuniform float sfSandS, sfRockS;\nvarying float vGRock;\nvarying vec3 vGCol2;\n';
+    fColor = GROUND_COLOR; fNormal = GROUND_NORMAL;
+  } else if (opts.surface) {
+    const s = opts.surface;
+    Object.assign(shader.uniforms, { sfA: { value: s.tex.a }, sfN: { value: s.tex.n }, sfS: { value: s.scale }, sfK: { value: s.normal ?? 1 }, sfAmt: { value: s.amount ?? 1 }, sfCover: { value: s.cover ?? 0 } });
+    fDecl = 'uniform sampler2D sfA, sfN;\nuniform float sfS, sfK, sfAmt, sfCover;\n';
+    fColor = OBJ_COLOR; fNormal = OBJ_NORMAL;
+  } else if (opts.shell) {
+    const s = opts.shell;
+    Object.assign(shader.uniforms, { shH: { value: s.height }, shDens: { value: s.density } });
+    vDecl += 'attribute float shGr;\nattribute float shLayer;\nuniform float shH;\nuniform float uwTime;\nvarying float vShL;\nvarying float vShG;\nvarying vec2 vShB;\n';
+    vBegin = SHELL_VERTEX;
+    fDecl = 'uniform float shDens;\nvarying float vShL;\nvarying float vShG;\nvarying vec2 vShB;\n';
+    fStart = SHELL_MASK; fColor = SHELL_COLOR;
+  }
+  shader.vertexShader = V
+    .replace('#include <common>', '#include <common>\n' + vDecl)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vBegin)
+    .replace('#include <project_vertex>', SURF_VERTEX + '\n#include <project_vertex>');
+  shader.fragmentShader = F
+    .replace('#include <common>', '#include <common>\n' + fDecl)
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + fStart)
+    // zemin rengini kendisi kurar (iki köşe rengi arasında); diğerleri köşe/örnek rengini korur
+    .replace('#include <color_fragment>', (opts.ground ? '' : '#include <color_fragment>\n') + fColor)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + fNormal);
+}
+
+// ----------------------------------------------------------------------------
+// Gökyüzü
+export const SKY_GLSL = /* glsl */`
+uniform vec3 uSunDir;
+float skHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float skNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(skHash(i), skHash(i + vec2(1, 0)), u.x), mix(skHash(i + vec2(0, 1)), skHash(i + vec2(1, 1)), u.x), u.y);
+}
+vec3 skyColor(vec3 d) {
+  float y = max(d.y, 0.0);
+  vec3 zen = vec3(0.11, 0.28, 0.66);
+  vec3 hor = vec3(0.62, 0.76, 0.90);
+  vec3 c = mix(hor, zen, pow(y, 0.5));
+  float s = max(dot(d, uSunDir), 0.0);
+  c += vec3(1.0, 0.86, 0.62) * (pow(s, 6.0) * 0.18 + pow(s, 60.0) * 0.5);
+  if (d.y > 0.0) {
+    vec2 uv = d.xz / (d.y + 0.12) * 1.6;
+    float n = skNoise(uv) * 0.5 + skNoise(uv * 2.1 + 3.0) * 0.3 + skNoise(uv * 4.3) * 0.2;
+    float cl = smoothstep(0.55, 0.85, n) * smoothstep(0.0, 0.25, d.y);
+    c = mix(c, vec3(0.95, 0.96, 1.0) * (0.85 + 0.4 * s), cl * 0.8);
+  }
+  c += vec3(1.0, 0.95, 0.85) * smoothstep(0.99955, 0.9998, s) * 30.0;
+  return c * 1.5;
+}
+`;
+
+export function createSky(sunDir) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uSunDir: { value: sunDir } },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
+    fragmentShader: SKY_GLSL + `varying vec3 vDir; void main(){ gl_FragColor = vec4(skyColor(normalize(vDir)), 1.0); }`,
+    side: THREE.BackSide, depthWrite: false,
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(2000, 32, 16), mat);
+  m.frustumCulled = false;
+  m.renderOrder = -10;
+  return m;
+}
+
+// ----------------------------------------------------------------------------
+// Su yüzeyi
+export function createSurface(sunDir, waveScale) {
+  const waves = WAVE_SET.map(([a, l, dx, dz, ph]) => {
+    const k = (2 * Math.PI) / l;
+    return { a: new THREE.Vector4(a * waveScale, k, dx, dz), b: new THREE.Vector2(Math.sqrt(G * k), ph) };
+  });
+  const uniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: sunDir },
+    uUnder: { value: 0 },
+    uDeep: { value: new THREE.Color(0.02, 0.12, 0.2) },
+    uUpColor: { value: new THREE.Color(0.05, 0.2, 0.3) },
+    uWa: { value: waves.map((w) => w.a) },
+    uWb: { value: waves.map((w) => w.b) },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      uniform float uTime; uniform vec4 uWa[4]; uniform vec2 uWb[4];
+      varying vec3 vWorld; varying vec3 vN;
+      void main(){
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        float h = 0.0, dx = 0.0, dz = 0.0;
+        for (int i = 0; i < 4; i++) {
+          vec4 w = uWa[i];
+          float ph = w.y * (w.z * wp.x + w.w * wp.z) - uWb[i].x * uTime + uWb[i].y;
+          h += w.x * sin(ph);
+          float c = w.x * w.y * cos(ph);
+          dx += c * w.z; dz += c * w.w;
+        }
+        wp.y += h;
+        vN = normalize(vec3(-dx, 1.0, -dz));
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: SKY_GLSL + /* glsl */`
+      uniform float uTime; uniform float uUnder; uniform vec3 uDeep; uniform vec3 uUpColor;
+      varying vec3 vWorld; varying vec3 vN;
+      vec2 ripple(vec2 p) {
+        float t = uTime;
+        vec2 g = vec2(0.0);
+        g += vec2(cos(p.x * 2.3 + t * 1.9 + sin(p.y * 1.7)), cos(p.y * 2.1 - t * 1.6)) * 0.05;
+        g += vec2(cos(p.x * 5.1 - p.y * 3.3 + t * 3.1), cos(p.y * 4.7 + p.x * 2.9 - t * 2.7)) * 0.03;
+        g += vec2(cos(p.x * 11.0 + p.y * 7.0 + t * 4.3), cos(p.y * 12.0 - p.x * 6.0 + t * 3.9)) * 0.015;
+        return g;
+      }
+      void main(){
+        float dist = length(cameraPosition - vWorld);
+        vec2 rp = ripple(vWorld.xz) * exp(-dist * 0.02);
+        vec3 N = normalize(vN + vec3(rp.x, 0.0, rp.y));
+        vec3 V = normalize(cameraPosition - vWorld);
+        vec3 col;
+        if (gl_FrontFacing) {
+          float cosi = clamp(dot(N, V), 0.0, 1.0);
+          float F = 0.02 + 0.98 * pow(1.0 - cosi, 5.0);
+          vec3 R = reflect(-V, N); R.y = abs(R.y);
+          vec3 refl = skyColor(R);
+          vec3 body = uUpColor * (0.6 + 0.4 * cosi);
+          float spec = pow(max(dot(R, uSunDir), 0.0), 900.0) * 80.0 + pow(max(dot(R, uSunDir), 0.0), 120.0) * 1.5;
+          col = mix(body, refl, F) + vec3(1.0, 0.95, 0.85) * spec;
+        } else {
+          vec3 D = -V;                    // kameradan yukarı
+          vec3 T = refract(D, -N, 1.333); // havaya kırılma
+          if (dot(T, T) < 0.001) {
+            col = uDeep;                  // tam iç yansıma: aşağıdaki suyu yansıtır
+          } else {
+            float cosi = dot(D, N);
+            float edge = smoothstep(0.655, 0.72, cosi);
+            vec3 sky = skyColor(normalize(T));
+            float sun = pow(max(dot(normalize(T), uSunDir), 0.0), 200.0) * 40.0;
+            col = mix(uDeep * 1.4, sky * 1.2 + sun, edge);
+            col += vec3(0.5, 0.8, 1.0) * (1.0 - smoothstep(0.0, 0.05, abs(cosi - 0.67))) * 0.5;
+          }
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const geo = new THREE.PlaneGeometry(500, 500, 400, 400);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.userData.follow = (cam) => {
+    mesh.position.x = Math.round(cam.position.x / 1.25) * 1.25;
+    mesh.position.z = Math.round(cam.position.z / 1.25) * 1.25;
+  };
+  return { mesh, uniforms };
+}
+
+// ----------------------------------------------------------------------------
+// Post-proses
+export class PostFX {
+  constructor(renderer) {
+    this.renderer = renderer;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.rt = new THREE.WebGLRenderTarget(size.x, size.y, {
+      type: THREE.HalfFloatType,
+      depthTexture: new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType),
+    });
+    this.uniforms = {
+      tColor: { value: this.rt.texture },
+      tDepth: { value: this.rt.depthTexture },
+      uProjInv: { value: new THREE.Matrix4() },
+      uViewInv: { value: new THREE.Matrix4() },
+      uCamPos: { value: new THREE.Vector3() },
+      uUnder: { value: 0 },
+      uK: { value: new THREE.Vector3(0.36, 0.055, 0.024) },
+      uB: { value: 0.05 },
+      uSunRefr: { value: new THREE.Vector3(0, -1, 0) },
+      uSunE: { value: new THREE.Vector3(1, 1, 1) },
+      uTime: { value: 0 },
+      uExposure: { value: 1 },
+      uShafts: { value: 1 },
+      uPain: { value: 0 },
+      uNarc: { value: 0 },
+      uVertigo: { value: 0 },
+      uRes: { value: new THREE.Vector2(size.x, size.y) },
+      uMask: { value: 1 },
+      uDark: { value: 0 },
+      uSplash: { value: 0 },
+      uHaze: { value: new THREE.Color(0.62, 0.76, 0.9) },
+      uWB: { value: new THREE.Vector3(1, 1, 1) },
+      // Maske
+      uFog: { value: 0 },
+      uWet: { value: 0 },
+      // Lens: Bodycam tarzı balık gözü (0 = düz) ve dikey yarı-FOV tanjantı
+      uFish: { value: 0.75 },
+      uTanHalf: { value: 0.7 },
+      // Su çizgisi (dalga seti yüzeyle aynı)
+      uSurfMode: { value: 0 },
+      uWaveT: { value: 0 },
+      uWa: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+      uWb: { value: [0, 1, 2, 3].map(() => new THREE.Vector2()) },
+    };
+    this.material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      depthTest: false, depthWrite: false,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: POST_FRAG,
+    });
+    this.scene = new THREE.Scene();
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    q.frustumCulled = false;
+    this.scene.add(q);
+  }
+
+  setWaves(scale) {
+    WAVE_SET.forEach(([a, l, dx, dz, ph], i) => {
+      const k = (2 * Math.PI) / l;
+      this.uniforms.uWa.value[i].set(a * scale, k, dx, dz);
+      this.uniforms.uWb.value[i].set(Math.sqrt(G * k), ph);
+    });
+  }
+
+  setSize(w, h) {
+    this.rt.setSize(w, h);
+    this.uniforms.uRes.value.set(w, h);
+  }
+
+  render(scene, camera) {
+    const u = this.uniforms;
+    u.uProjInv.value.copy(camera.projectionMatrixInverse);
+    u.uViewInv.value.copy(camera.matrixWorld);
+    u.uCamPos.value.copy(camera.position);
+    u.uTanHalf.value = Math.tan((camera.fov * Math.PI) / 360);
+    this.renderer.setRenderTarget(this.rt);
+    this.renderer.render(scene, camera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.scene, this.cam);
+  }
+}
+
+const POST_FRAG = /* glsl */`
+precision highp float;
+uniform sampler2D tColor; uniform sampler2D tDepth;
+uniform mat4 uProjInv; uniform mat4 uViewInv;
+uniform vec3 uCamPos; uniform float uUnder;
+uniform vec3 uK; uniform float uB; uniform vec3 uSunRefr; uniform vec3 uSunE;
+uniform float uTime; uniform float uExposure; uniform float uShafts;
+uniform float uPain; uniform float uNarc; uniform float uVertigo; uniform vec2 uRes;
+uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform vec3 uWB;
+uniform float uFog; uniform float uWet; uniform float uFish; uniform float uTanHalf;
+uniform float uSurfMode; uniform float uWaveT; uniform vec4 uWa[4]; uniform vec2 uWb[4];
+varying vec2 vUv;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+vec3 aces(vec3 x) {
+  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+vec3 toSRGB(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+vec3 inscatter(float d, vec3 dir) {
+  vec3 ext = uK + uB;
+  vec3 alb = uB / ext;
+  vec3 E = uSunE * exp(-uK * max(d, 0.0));
+  float mu = max(dot(dir, -uSunRefr), 0.0);
+  float phase = 0.45 + 1.3 * pow(mu, 4.0) + 0.9 * pow(mu, 24.0);
+  float up = 0.55 + 0.45 * dir.y;
+  return 2.2 * alb * E * phase * up;   // 2.2: sığda parlak, derinde koyu su rengi (derinlik hissinin ana ipucu)
+}
+
+float shaftNoise(vec2 p) {
+  float n = vnoise(p * 0.32 + vec2(uTime * 0.05, uTime * 0.035)) * 0.65
+          + vnoise(p * 0.8 - vec2(uTime * 0.07, -uTime * 0.04)) * 0.35;
+  return smoothstep(0.5, 0.95, n);
+}
+
+float waveH(vec2 p) {
+  float h = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 w = uWa[i];
+    h += w.x * sin(w.y * (w.z * p.x + w.w * p.y) - uWb[i].x * uWaveT + uWb[i].y);
+  }
+  return h;
+}
+
+// Camdaki damlalar: (kırılma ofseti xy, maske z)
+vec3 dropLayer(vec2 uv, float aspect, float scale, float seed) {
+  vec2 p = uv * vec2(aspect, 1.0) * scale;
+  float colId = floor(p.x);
+  float sp = hash(vec2(colId, seed));
+  p.y += uTime * 0.05 * scale * step(0.7, sp) * (0.4 + sp);   // bazı sütunlarda damla aşağı kayar
+  vec2 id = floor(p);
+  vec2 f = fract(p) - 0.5;
+  float h = hash(id + seed);
+  if (h > uWet * 0.32) return vec3(0.0);
+  vec2 c = (vec2(hash(id + seed + 1.7), hash(id + seed + 3.1)) - 0.5) * 0.5;
+  float r = 0.1 + 0.22 * hash(id + seed + 5.3);
+  vec2 d = f - c; d.y *= 1.2;
+  float m = smoothstep(r, r * 0.7, length(d));
+  return vec3(-d / r * m, m);
+}
+
+void main() {
+  float aspect = uRes.x / uRes.y;
+  vec2 q0 = (vUv - 0.5) * vec2(aspect, 1.0);
+  // Ekran köşesine göre normalize yarıçap (0 merkez, 1 köşe)
+  float rc = 0.5 * sqrt(aspect * aspect + 1.0);
+  float rn = length(q0) / rc;
+
+  // Balık gözü: geniş açılı görüntüyü eşit-mesafe projeksiyonuna doğru büker.
+  // Köşeler yerinde kalır, merkez büyür, kenarlar sıkışır (Bodycam tarzı).
+  float thM = atan(uTanHalf * rc / 0.5);
+  float rs = tan(rn * thM) / tan(thM);
+  float fk = mix(1.0, rs / max(rn, 1e-4), uFish);
+  vec2 uv = 0.5 + (vUv - 0.5) * fk;
+
+  if (uVertigo > 0.0 || uNarc > 0.0) {
+    vec2 c = uv - 0.5;
+    float a = (sin(uTime * 0.8) * 0.02 * uVertigo) + sin(uTime * 0.37 + length(c) * 6.0) * 0.006 * uNarc;
+    uv = 0.5 + mat2(cos(a), -sin(a), sin(a), cos(a)) * c * (1.0 - 0.01 * uNarc);
+  }
+
+  // Piksel başına su içi/dışı: camdaki noktanın dalga yüzeyine göre konumu
+  bool under = uUnder > 0.5;
+  float wline = 0.0;
+  if (uSurfMode > 0.5) {
+    vec4 nn = uProjInv * vec4(uv * 2.0 - 1.0, -1.0, 1.0); nn /= nn.w;
+    vec3 np = (uViewInv * nn).xyz;
+    float dd = np.y - waveH(np.xz);
+    under = dd < 0.0;
+    float fw = max(fwidth(dd), 1e-5);
+    wline = 1.0 - smoothstep(0.0, 5.0 * fw, abs(dd));
+    uv.y += wline * 0.01 * (0.6 + 0.4 * sin(vUv.x * 37.0 + uTime * 2.3));
+  }
+
+  // Havadayken camdaki su damlaları
+  float dropM = 0.0;
+  if (!under && uWet > 0.001 && uMask > 0.0) {
+    vec3 d1 = dropLayer(vUv, aspect, 7.0, 1.0);
+    vec3 d2 = dropLayer(vUv, aspect, 13.0, 7.0);
+    uv += d1.xy * 0.03 + d2.xy * 0.016;
+    dropM = max(d1.z, d2.z);
+  }
+
+  // Kromatik sapma: lens kenarı, narkoz, damla
+  float ca = 0.016 * rn * rn * uFish + 0.006 * uNarc + dropM * 0.006;
+  vec2 cd = uv - 0.5;
+  vec3 col;
+  col.g = texture2D(tColor, uv).g;
+  col.r = texture2D(tColor, uv + cd * ca).r;
+  col.b = texture2D(tColor, uv - cd * ca).b;
+
+  float depth = texture2D(tDepth, uv).r;
+  vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 vp = uProjInv * ndc; vp /= vp.w;
+  vec3 wp = (uViewInv * vp).xyz;
+  vec3 dir = normalize(wp - uCamPos);
+  float r = depth >= 0.99999 ? 1e4 : length(vp.xyz);
+
+  if (under) {
+    vec3 ext = uK + uB;
+    float camD = max(0.0, -uCamPos.y);
+    float rr = min(r, 600.0);
+    vec3 T = exp(-ext * rr);
+    float reff = min(rr, 1.2 / ext.g);
+    float dEff = max(0.0, camD - dir.y * reff * 0.5);
+    col = col * T + inscatter(dEff, dir) * (1.0 - T);
+    if (uShafts > 0.0) {
+      float tMax = min(rr, 32.0);
+      float stepT = tMax / 14.0;
+      float j = ign(gl_FragCoord.xy + fract(uTime) * 97.0);
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 14; i++) {
+        float t = (float(i) + j) * stepT;
+        vec3 p = uCamPos + dir * t;
+        float d = -p.y;
+        if (d > 0.0) {
+          vec2 e = p.xz + uSunRefr.xz * (d / min(uSunRefr.y, -0.2));
+          acc += exp(-uK * d - ext * t) * shaftNoise(e) * stepT;
+        }
+      }
+      float mu = max(dot(dir, -uSunRefr), 0.0);
+      col += acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;
+    }
+    col *= uWB;
+  } else {
+    if (r < 1e4) col = mix(col, uHaze * 1.5, 1.0 - exp(-r * 0.00035));
+  }
+
+  col *= uExposure;
+
+  if (uSplash > 0.0) {
+    float n = vnoise(uv * vec2(aspect, 1.0) * 9.0 + uTime * 3.0) * vnoise(uv * 23.0 - uTime * 5.0);
+    col = mix(col, vec3(0.75, 0.88, 0.95) * 1.2, clamp(uSplash * (0.4 + n * 1.2), 0.0, 1.0));
+  }
+
+  col = aces(col);
+
+  // Damla kenarı: karanlık halka + üst-sol parlama
+  if (dropM > 0.0) {
+    col *= 1.0 - smoothstep(0.05, 0.5, dropM) * (1.0 - smoothstep(0.5, 0.95, dropM)) * 0.22;
+    col += vec3(0.025) * dropM;
+  }
+
+  // Su çizgisi: menisküs parlaması
+  col = mix(col, vec3(0.82, 0.93, 1.0), wline * 0.45);
+
+  // Buğu: maskede, kenarlardan içeri hafif
+  if (uMask > 0.0 && uFog > 0.0) {
+    float fogM = uFog * smoothstep(0.45, 1.0, rn) * (0.7 + 0.3 * vnoise(q0 * 9.0 + 3.0));
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, vec3(lum) * 0.85 + vec3(0.14, 0.17, 0.19), clamp(fogM, 0.0, 0.6));
+  }
+
+  // Vinyet: köşeler belirgin karanlık (maskede daha güçlü), narkozda tünel
+  float vig = pow(smoothstep(0.38, 1.0, rn * (1.0 + uNarc * 0.5)), 1.6);
+  col *= 1.0 - vig * (0.42 + uMask * 0.36 + uNarc * 0.2);
+
+  // Hafif film greni
+  col += (hash(gl_FragCoord.xy * 0.71 + fract(uTime * 7.3) * 113.0) - 0.5) * 0.03 * (0.4 + col);
+
+  if (uPain > 0.0) {
+    float pulse = 0.6 + 0.4 * sin(uTime * 7.0);
+    col = mix(col, vec3(0.55, 0.02, 0.02), smoothstep(0.25, 0.75, length(q0)) * uPain * pulse * 0.8);
+  }
+  col *= 1.0 - uDark;
+
+  col = toSRGB(col);
+  col += (hash(gl_FragCoord.xy + fract(uTime * 13.0)) - 0.5) / 255.0 * 1.5;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;

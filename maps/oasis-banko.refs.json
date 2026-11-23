@@ -1,0 +1,29 @@
+{
+ "format": "derinlik-refs",
+ "version": 1,
+ "refs": {
+  "uydu": {
+   "path": "maps/kaynak/oasis-banko-uydu.webp",
+   "width": 1038,
+   "height": 1116,
+   "t": {
+    "a": 0.2264,
+    "b": 0,
+    "tx": -117.5016,
+    "tz": -116.3312
+   }
+  },
+  "cizim": {
+   "path": "maps/kaynak/oasis-banko-cizim.webp",
+   "width": 1458,
+   "height": 1079,
+   "t": {
+    "a": 0.005075470688697311,
+    "b": 0.20515709376736146,
+    "tx": 68.78343096771538,
+    "tz": -172.8759498096669
+   },
+   "rms": 6.87322497109786
+  }
+ }
+}

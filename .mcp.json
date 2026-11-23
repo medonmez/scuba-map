@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "derinlik-maps": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["tools/mcp/derinlik-maps.mjs"]
+    }
+  }
+}
