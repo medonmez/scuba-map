@@ -397,6 +397,38 @@ function platformGeo() {
   return merge(parts);
 }
 
+/** Su altı heykeli: beton kaide üstünde şaha kalkmış stilize at (bronz, yosun tutmuş). Yerel +x atın baktığı yön. */
+function statueGeo() {
+  const parts = [];
+  const ell = (rx, ry, rz, x, y, z, rotZ = 0, seg = 18) => { const g = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)); g.scale(rx, ry, rz); g.rotateZ(rotZ); g.translate(x, y, z); return g; };
+  const limb = (pts, r0, r1, z) => { for (let k = 0; k < pts.length - 1; k++) { const t0 = k / (pts.length - 1), t1 = (k + 1) / (pts.length - 1); parts.push({ geo: branch(V(pts[k][0], pts[k][1], z), V(pts[k + 1][0], pts[k + 1][1], z), lerp(r0, r1, t0), lerp(r0, r1, t1), 9), kind: 'horse' }); parts.push({ geo: ell(lerp(r0, r1, t1) * 1.05, lerp(r0, r1, t1) * 1.05, lerp(r0, r1, t1) * 1.05, pts[k + 1][0], pts[k + 1][1], z, 0, 8), kind: 'horse' }); } };
+  // Kaide: 2.3 × 0.5 × 1.1 m beton blok
+  const base = rockify(new THREE.BoxGeometry(2.3, 0.5, 1.1, 8, 3, 4), { amp: 0.025, freq: 3, seed: 61, ao: false });
+  base.translate(0, 0.25, 0); parts.push({ geo: base, kind: 'base' });
+  // Gövde 35° şahlanmış; göğüs önde ve yukarıda
+  const tilt = 0.61, C = [0, 1.32];
+  parts.push({ geo: ell(0.68, 0.31, 0.27, C[0], C[1], 0, tilt, 22), kind: 'horse' });
+  parts.push({ geo: ell(0.3, 0.3, 0.28, 0.42, 1.62, 0, tilt), kind: 'horse' });    // göğüs
+  parts.push({ geo: ell(0.32, 0.31, 0.3, -0.45, 1.02, 0, tilt), kind: 'horse' });  // sağrı
+  parts.push({ geo: branch(V(0.48, 1.7, 0), V(0.78, 2.32, 0), 0.19, 0.12, 12), kind: 'horse' });   // boyun
+  parts.push({ geo: ell(0.31, 0.13, 0.12, 0.93, 2.3, 0, -0.75), kind: 'horse' });                  // baş, aşağı-öne
+  for (const z of [0.05, -0.05]) { const e = new THREE.ConeGeometry(0.04, 0.13, 6); e.rotateZ(0.35); e.translate(0.74, 2.5, z); parts.push({ geo: e, kind: 'horse' }); }
+  const mane = new THREE.BoxGeometry(0.06, 0.62, 0.05); mane.rotateZ(-0.45); mane.translate(0.55, 2.02, 0); parts.push({ geo: mane, kind: 'horse' });
+  // Ön bacaklar havada, kıvrık; arka bacaklar kaideye basar
+  limb([[0.42, 1.42], [0.78, 1.3], [0.74, 0.96]], 0.085, 0.05, 0.13);
+  limb([[0.42, 1.42], [0.86, 1.52], [0.98, 1.18]], 0.085, 0.05, -0.13);
+  limb([[-0.42, 0.98], [-0.18, 0.76], [-0.42, 0.62], [-0.34, 0.52]], 0.11, 0.055, 0.15);
+  limb([[-0.42, 0.98], [-0.2, 0.78], [-0.46, 0.63], [-0.4, 0.52]], 0.11, 0.055, -0.15);
+  limb([[-0.66, 1.0], [-0.92, 0.78], [-1.02, 0.52]], 0.07, 0.05, 0);   // kuyruk kaideye değer (üçüncü dayanak)
+  return merge(parts.map((pp) => ({ geo: pp.geo, color: (P, i) => {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), n = fbm3(x * 2.2, y * 2.2, z * 2.2, 3, 29);
+    if (pp.kind === 'base') { const v = 0.62 + (n - 0.5) * 0.25, g = smoothstep(0.58, 0.75, n) * 0.5; return [lerp(v, 0.45, g), lerp(v * 0.98, 0.47, g), lerp(v * 0.92, 0.3, g)]; }
+    const bronze = [0.36, 0.33, 0.24], patina = [0.3, 0.42, 0.36], grow = [0.42, 0.44, 0.26];
+    const t = smoothstep(0.4, 0.62, n), g = smoothstep(0.55, 0.7, n + y * 0.06);
+    return bronze.map((v, k) => lerp(lerp(v, patina[k], t), grow[k], g * 0.6));
+  } })));
+}
+
 /** Tür → geometri ya da geometri dizisi (çeşitler örnekler arasında dağıtılır) */
 export function propGeometries(rnd) {
   const brainG = lumpySphere(0.6, 5, 0.05, rnd, 0.012);
@@ -410,6 +442,6 @@ export function propGeometries(rnd) {
     pinna: pinnaGeo(rnd), urchin: urchinGeo(rnd), starfish: starfishGeo(), anemone: anemoneGeo(rnd), fanworm: fanwormGeo(rnd), cucumber: cucumberGeo(rnd),
     anchor: anchorGeo(), column: columnGeo(rnd), ribs: ribsGeo(rnd),
     wallrock: [0, 1].map(() => wallRockGeo(rnd)), arch: archGeo(rnd), tunnel: tunnelGeo(), wreck: wreckGeo(rnd),
-    pier: pierGeo(), pierdeck: pierDeckGeo(), mooring: mooringGeo(rnd), mrope: ropeGeo(), mbuoy: buoyGeo(), platform: platformGeo(),
+    pier: pierGeo(), pierdeck: pierDeckGeo(), mooring: mooringGeo(rnd), mrope: ropeGeo(), mbuoy: buoyGeo(), platform: platformGeo(), statue: statueGeo(),
   };
 }

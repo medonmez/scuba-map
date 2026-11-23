@@ -23,6 +23,11 @@ Amaç noktayı 1:1 kurmak: dalgıç orayı dalıştan önce 3B görüp rotasın�
    - 3–5 ortak nokta seç: resif merkezi, ada ya da kaya, burun ucu, Posidonia lekesi, iskele.
    - `register_image` ile kaydet: `name:"cizim"`, `control_points:[{px:[çizim u,v], ref:"uydu", ref_px:[uydu u,v], name:"resif"}, ...]`.
    - Sonuçtaki artıklar **5–8 m** çıkıyorsa çizim için normaldir. Daha büyük bir artık yanlış eşleşmiş nokta demektir; o noktayı düzelt ya da çıkar.
+5b. **Çizim katmanlı bir SVG ise (Inkscape) önce onu oku; görüntüden okumaktan çok daha doğrudur.**
+   - Katman adlarına bak (`inkscape:label`): izobatlar ("4m", "6m"…), kara, beton, mendirek, falez, su altı kayalar, Posidonia, heykel, rota çoğu zaman ayrı katmandır. İzobat ve rota `path`'leri doğrudan koordinattır: `transform`'ları zincirleyip mm → piksel çevir (`viewBox` genişliği → render genişliği).
+   - Kaya, Posidonia gibi **görüntü dokulu** katmanların kutuları kırpılmış büyük karolardır; merkezleri yanıltır. Her katmanı tek başına, şeffaf arka planla render et (diğer katmanları `<style>#id{display:none}</style>` ile gizle; başsız Chromium `--default-background-color=00000000 --screenshot`) ve alfa maskesinden bileşenleri, dış hatları çıkar.
+   - Gizli bir altlık görüntü (ör. "apple maps") varsa çizim onun üstüne çizilmiştir: kontrol noktalarını o görüntüden okuyup çizim pikseline çevirmek eşlemeyi 1 m'ye indirir. Altlığın döndürülmüş olabileceğini unutma; kuzeyi ölçek çubuklu uydu görüntüsünden ya da OSM kıyı çizgisinden doğrula.
+   - Büyük gömülü SVG'leri (100+ MB) Quick Look açamaz; başsız Chromium'la PNG'ye çevir.
 6. `image_spots` ile uydudaki lekeleri ölç:
    - Koyu lekeler: `ref:"uydu", kind:"dark"`.
    - Kara: `kind:"bright"`.
@@ -37,7 +42,8 @@ Kısa, seçenekli sorular sor ve önerdiğin seçeneği işaretle. Tipik sorular
 - **Kayaların arası:** İçinden geçilen derin yarık mı, sığ geçitler mi, tek parça mı?
 - **Posidonia:** Yalnız koyu leke mi, yoksa çevresinde seyrelen çayır da var mı? Kayalar çayırın içinde mi?
 - **Kıyı:** Alçak kaya (2–4 m), orta (6–8 m) ya da falez (12–20 m)?
-- **Tekne:** Kıyıya mı bağlı, şamandıraya mı? Başı hangi yöne bakıyor?
+- **Başlangıç:** Dalış tekneden mi (kıyıya ya da şamandıraya bağlı, başı hangi yöne) yoksa kıyıdan mı (plaj, iskele)? Kıyıdansa `set_entry`.
+- Çizimde oyunda karşılığı olmayan bir şey varsa (heykel, özel yapı): yeni nesne mi eklensin, yakın bir nesneyle mi temsil edilsin?
 - Orta bölgedeki koyu lekeler belirsizse: kaya mı, Posidonia mı?
 
 ## 3. Zemin (izobatlar)
@@ -70,7 +76,8 @@ Kısa, seçenekli sorular sor ve önerdiğin seçeneği işaretle. Tipik sorular
   - Dönüm noktalarını belirgin yerlere yerleştir: resif köşesi, kayalar arası geçit, Posidonia, kaya tarlası ucu. Her birine not ve hedef derinlik ver.
   - Ayaklar 25–90 m olsun. Dönüş varsa `loop:true`.
   - Resif ölçeklendiyse ya da kaydırıldıysa resifteki noktaları da aynı şekilde kaydır.
-- **Tekne ve şamandıra:** Çizimdeki yerlerine koy (`set_boat units:"ref:cizim"`, `place_objects type:"mooring"`).
+- **Tekne ve şamandıra:** Çizimdeki yerlerine koy (`set_boat units:"ref:cizim"`, `place_objects type:"mooring"`). Dalış kıyıdan başlıyorsa tekne yerine `set_entry` (çizimdeki başlangıç işaretine, ≥ 1 m suya).
+- **Çizimdeki küçük kayalar** çoğu kez abartılı simgelerdir: gerçek boyut için çizimdekinin yaklaşık yarısını al ve kullanıcıya sor.
 - **Su ve ortam:** `doldurma` rehberindeki gibi. Kaş/Ege için `rock_tone:"light"`, `aegean`, görüş 35–45 m.
 
 ## 6. Kontrol

@@ -32,6 +32,7 @@
   - `pier`: iskele kazıkları.
   - `mooring`: şamandıra bloğu.
   - `platform`: eğitim platformu.
+  - `statue`: su altı heykeli (beton kaide üstünde şaha kalkmış at, ~2.6 m). `rotation_deg` 0'da at doğuya bakar; 90 kuzey, 180 batı.
 - **Çizgi boyunca dizme ve düzeltme:**
   - `place_along_line`: amfora sırası, kaya hattı.
   - `transform_objects`: kaymış bir grubu düzeltir.
@@ -47,8 +48,13 @@
 - **Akıntı:** `current_heading` akıntının **aktığı** pusula yönüdür.
 - **Açıklama:** `set_info description` dalışın kısa tarifidir: tekneden nereye, hangi derinlikte, nasıl dönülür. Oyunda menüde görünür.
 
-## Tekne ve rota
+## Başlangıç (tekne ya da kıyı girişi) ve rota
 
+- **Kıyı girişi** (`set_entry`): Dalış kıyıdan başlıyorsa (çizimde plajda başlangıç karesi, iskele, merdiven) tekne yerine bunu kullan.
+  - `x, z` suya girilen nokta: plajın ya da kayalığın hemen önü, **en az 1 m su**. Çizimdeki başlangıç işaretine koy.
+  - `heading_deg` açık denize, rotanın ilk ayağına bakan yön.
+  - Oyuncu hazırlığı bu noktanın arkasında karada ayakta yapar (araç bulduğu noktayı ve mesafeyi söyler); Enter ile girişte yüzeyde suya girer. Tekne gizlenir, dalış sonunda çıkış mesafesi girişe göre ölçülür.
+  - Rota `start_at_boat` ile giriş noktasından başlar. `remove:true` tekneye döndürür.
 - **Tekne** (`set_boat`):
   - Dalış alanının yakınında, en az 3–5 m suda olsun.
   - Çizimde yeri varsa oraya koy.

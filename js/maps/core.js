@@ -41,6 +41,7 @@ export const OBJECTS = {
   pier: { label: 'İskele ayakları', group: 'Yapı', r: 0.3, cy: 0, scale: [1, 1], fp: 6 },
   mooring: { label: 'Şamandıra bağlama', group: 'Yapı', r: 0.8, cy: 0.4, scale: [1, 1], fp: 1.2 },
   platform: { label: 'Eğitim platformu', group: 'Yapı', r: 1.6, cy: 0.6, scale: [1, 1], fp: 2.2 },
+  statue: { label: 'Heykel (at)', group: 'Yapı', r: 0.8, cy: 1.0, scale: [1, 1.5], fp: 1.4 },
 };
 export const STRUCTURES = Object.keys(OBJECTS).filter((k) => OBJECTS[k].group === 'Yapı');
 
@@ -152,7 +153,7 @@ export function createMap({ id, name, size = 200, res, depth = 14, template = 'f
     format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region),
     size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
     heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
-    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, life: { fish: 1, turtle: true }, route: null,
+    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, turtle: true }, route: null,
     updated: new Date().toISOString(),
   };
   const nz = new Noise2D(m.seed);
@@ -821,7 +822,7 @@ export function mapToSite(m) {
     temp: w.temp, tempDeep: w.tempDeep, thermocline: w.thermocline,
     current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, sunElev: w.sunElev, sunAz: w.sunAz,
     deepTint: [0.05, 0.3, 0.5], suggestedSuit: suit, fishDensity: m.life?.fish ?? 1, particles: w.particles ?? 1,
-    custom: true, mapId: m.id, region: m.region || 'diger',
+    custom: true, mapId: m.id, region: m.region || 'diger', shore: !!m.entry,
   };
 }
 
@@ -852,6 +853,7 @@ export function encode(m) {
     heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
     objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s]),
     ...(m.route?.pts?.length ? { route: m.route } : {}),
+    ...(m.entry ? { entry: m.entry } : {}),
   };
 }
 
@@ -872,8 +874,32 @@ export function decode(j) {
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s]) => ({ t, x, z, r, s })),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
     boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ...(j.life || {}) }, updated: j.updated,
-    route: cleanRoute(j.route),
+    route: cleanRoute(j.route), entry: cleanEntry(j.entry),
   };
+}
+
+// ------------------------------------------------------------------ kıyı girişi
+// entry: { x, z, heading } — dalış tekne yerine kıyıdan başlar. (x, z) suya girilen nokta (≥ 1 m su),
+// heading açık denize bakan pusula yönü (derece). Hazırlık bu noktanın arkasında, karada ayakta yapılır.
+export function cleanEntry(e) {
+  if (!e || !Number.isFinite(e.x) || !Number.isFinite(e.z)) return null;
+  const h = Number.isFinite(e.heading) ? e.heading : 90;
+  return { x: Math.round(e.x * 10) / 10, z: Math.round(e.z * 10) / 10, heading: Math.round(((h % 360) + 360) % 360) };
+}
+/** Pusula yönü → birim vektör (x doğu, z güney) */
+export const headingVec = (deg) => [Math.sin(deg * Math.PI / 180), -Math.cos(deg * Math.PI / 180)];
+/**
+ * Kıyı girişinde hazırlık (ayakta durma) noktası: girişten geriye, karaya doğru yürüyüp
+ * zeminin su yüzünün en az 0.15 m üstüne çıktığı ilk yer. Bulunamazsa null (hazırlık suda yapılır).
+ */
+export function entryStand(m, e = m.entry) {
+  if (!e) return null;
+  const [fx, fz] = headingVec(e.heading);
+  for (let d = 1; d <= 40; d += 0.5) {
+    const x = e.x - fx * d, z = e.z - fz * d, h = baseHeight(m, x, z);
+    if (h >= 0.15) { const x2 = x - fx * 1.5, z2 = z - fz * 1.5; return { x: x2, z: z2, h: Math.max(h, baseHeight(m, x2, z2)), dist: d + 1.5 }; }
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ dalış rotası
@@ -949,8 +975,15 @@ export function cloneMap(m) { return decode(encode(m)); }
 export function validate(m) {
   const issues = [];
   const st = stats(m);
-  const bh = baseHeight(m, m.boat.x, m.boat.z);
-  if (bh > -2.5) issues.push(`Tekne ${(-bh).toFixed(1)} m derinlikte; en az 2.5 m olmalı (karaya oturur).`);
+  if (m.entry) {
+    const eh = baseHeight(m, m.entry.x, m.entry.z), half = m.size / 2;
+    if (Math.abs(m.entry.x) > half || Math.abs(m.entry.z) > half) issues.push('Kıyı girişi harita dışında.');
+    else if (eh > -1) issues.push(`Kıyı girişi ${(-eh).toFixed(1)} m suda; en az 1 m olmalı (biraz açığa al).`);
+    else if (!entryStand(m)) issues.push('Kıyı girişinin arkasında (baktığı yönün tersinde, 40 m içinde) kara yok; hazırlık suda yapılacak.');
+  } else {
+    const bh = baseHeight(m, m.boat.x, m.boat.z);
+    if (bh > -2.5) issues.push(`Tekne ${(-bh).toFixed(1)} m derinlikte; en az 2.5 m olmalı (karaya oturur).`);
+  }
   if (st.maxDepth < 3) issues.push('Harita çok sığ; dalış için en az 3 m derinlik gerekir.');
   if (st.maxDepth > 60) issues.push(`En derin nokta ${st.maxDepth} m; eğlence dalışı sınırı 40 m.`);
   if (st.objectTotal > 15000) issues.push(`${st.objectTotal} nesne var; performans için 15000 altı önerilir.`);
@@ -965,7 +998,7 @@ const OBJ_COLORS = {
   fan: [235, 70, 90], soft: [245, 120, 170], sponge: [220, 120, 60], algae: [80, 170, 60], kelp: [140, 160, 40], amphora: [200, 110, 60],
   slab: [110, 102, 95], pinna: [170, 130, 90], urchin: [60, 30, 70], starfish: [230, 90, 40], anemone: [150, 200, 110], fanworm: [240, 200, 160],
   cucumber: [90, 60, 40], anchor: [120, 70, 50], column: [235, 230, 215], ribs: [100, 70, 45],
-  wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40],
+  wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40], statue: [90, 200, 170],
 };
 export function depthColor(d) {
   if (d < 0) return [196, 186, 140];                       // kara
@@ -1024,6 +1057,14 @@ export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid =
       for (let t = 0; t <= n; t++) if ((t % 6) < 4) dot(lerp(a.x, b.x, t / n), lerp(a.z, b.z, t / n), rw, [255, 157, 61]);
     }
     for (const p of R.pts) { dot(p.x, p.z, Math.max(3, 2.2 / px), [30, 20, 10]); dot(p.x, p.z, Math.max(2.2, 1.6 / px), [255, 157, 61]); }
+  }
+  // kıyı girişi: sarı nokta + baktığı yöne ok (tekne yerine)
+  if (boat && m.entry) {
+    const e = m.entry, [ex, ez] = headingVec(e.heading), st = entryStand(m);
+    if (st) for (let t = 0; t <= 1; t += 0.05) dot(lerp(st.x, e.x, t), lerp(st.z, e.z, t), Math.max(0.8, 0.7 / px), [255, 230, 90]);
+    for (let k = 0; k <= 8; k++) dot(e.x + ex * k, e.z + ez * k, Math.max(1.2, 1.4 / px), [255, 220, 40]);
+    dot(e.x, e.z, Math.max(3.2, 2.6 / px), [30, 20, 10]); dot(e.x, e.z, Math.max(2.4, 2 / px), [255, 220, 40]);
+    return { width: W, height: H, data, contourStep: step };
   }
   // tekne: beyaz gövde + kırmızı baş
   const b = m.boat, fx = Math.cos(b.yaw), fz = -Math.sin(b.yaw);

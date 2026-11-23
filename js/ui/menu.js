@@ -168,7 +168,7 @@ export function createMenu(opts) {
         display: () => `${cfg.weight.toFixed(1)} kg${Math.abs(cfg.weight - rec()) < 0.25 ? '<small>önerilen</small>' : cfg.weight > rec() ? '<small class="w">ağır</small>' : '<small class="w">hafif</small>'}`,
         change: (d) => { cfg.weight = Math.max(0, Math.min(16, cfg.weight + d * 0.5)); },
       },
-      { label: 'Tekneye Çık', action: () => { opts.save(); opts.onStart(); } },
+      { label: SITES[cfg.site]?.shore ? 'Kıyıya İn' : 'Tekneye Çık', action: () => { opts.save(); opts.onStart(); } },
     ], sfx);
     list.focus(5, true);
     $('gearSite').textContent = SITES[cfg.site].name;

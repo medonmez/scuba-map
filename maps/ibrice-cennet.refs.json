@@ -1,0 +1,29 @@
+{
+ "format": "derinlik-refs",
+ "version": 1,
+ "refs": {
+  "uydu": {
+   "path": "maps/kaynak/ibrice-cennet-uydu.webp",
+   "width": 1516,
+   "height": 800,
+   "t": {
+    "a": 0.20408163265306123,
+    "b": 0,
+    "tx": -154.69387755102042,
+    "tz": -65.63265306122449
+   }
+  },
+  "cizim": {
+   "path": "maps/kaynak/ibrice-cennet-cizim.jpg",
+   "width": 2000,
+   "height": 1414,
+   "t": {
+    "a": 0.13583803507394898,
+    "b": 0.024280758119471415,
+    "tx": -115.67339835277653,
+    "tz": -120.37932475210476
+   },
+   "rms": 1.1091549931622733
+  }
+ }
+}

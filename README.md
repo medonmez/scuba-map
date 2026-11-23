@@ -71,16 +71,17 @@ Ana menüde **Harita Editörü**. Haritalar `maps/<id>.json` olarak kaydedilir v
   - Mercan ve sünger: dallı, masa ve beyin mercanı, deniz yelpazesi, yumuşak mercan, fıçı sünger.
   - Canlı: pina (dev midye), deniz kestanesi, deniz yıldızı, deniz şakayığı, tüp kurdu, deniz hıyarı; yosun öbeği, uzun yosun.
   - Kalıntı: amfora, eski çapa, sütun parçası, ahşap batık iskeleti.
-  - Yapı: kaya duvarı, kaya kemeri ve tünel/mağara (içinden yüzülebilir), tekne batığı, iskele ayakları (kazıklar su yüzüne uzanır, üstte tabliye), şamandıra bağlama bloğu (ip ve turuncu şamandıra yüzeye çıkar), eğitim platformu. Yapılar eğimde en alçak taban noktasına oturur ve birden çok çarpışma küresiyle katıdır.
+  - Yapı: kaya duvarı, kaya kemeri ve tünel/mağara (içinden yüzülebilir), tekne batığı, iskele ayakları (kazıklar su yüzüne uzanır, üstte tabliye), şamandıra bağlama bloğu (ip ve turuncu şamandıra yüzeye çıkar), eğitim platformu, su altı heykeli (kaide üstünde şahlanmış at). Yapılar eğimde en alçak taban noktasına oturur ve birden çok çarpışma küresiyle katıdır.
   - Hazır karışımlar: mercan, resif, Akdeniz kayalığı, Akdeniz canlıları, kaya döküntüsü.
-- **Sahne:** Tekne (B), **Dalış rotası** (J), Su (U: su tipi, görüş, ısılar, termoklin, akıntı, dalga, güneş, parçacık), Harita (I: bilgiler, kaya tonu, balık, kaplumbağa, oynanabilirlik denetimi).
-- **Dalış rotası (J):** navigasyon provası için dönüm noktaları. Tıkla: nokta ekle (ilk tıkta tekne başlangıç olur), çizgiye tıkla: araya ekle, noktayı sürükle: taşı, Alt+tık ya da ⌫: sil. Her noktaya not ("büyük kaya") ve isteğe bağlı hedef derinlik verilir; panel her ayağın pusula yönünü, mesafesini ve tahmini süresini gösterir. Kapalı rota (başlangıca dön) seçilebilir.
+- **Sahne:** Başlangıç (B: **tekne** ya da **kıyı girişi**), **Dalış rotası** (J), Su (U: su tipi, görüş, ısılar, termoklin, akıntı, dalga, güneş, parçacık), Harita (I: bilgiler, kaya tonu, balık, kaplumbağa, oynanabilirlik denetimi).
+- **Kıyı girişi (B → Kıyı girişi):** dalış tekne yerine kıyıdan başlar. Tıkla: suya girilen noktayı taşı (en az 1 m su), sürükle: açık denize bakış yönü. Oyunda hazırlık bu noktanın arkasında karada ayakta yapılır, **Enter** ile girişte yüzeyde suya girilir; tekne gizlenir, dalış sonunda çıkış mesafesi girişe göre ölçülür.
+- **Dalış rotası (J):** navigasyon provası için dönüm noktaları. Tıkla: nokta ekle (ilk tıkta tekne ya da kıyı girişi başlangıç olur), çizgiye tıkla: araya ekle, noktayı sürükle: taşı, Alt+tık ya da ⌫: sil. Her noktaya not ("büyük kaya") ve isteğe bağlı hedef derinlik verilir; panel her ayağın pusula yönünü, mesafesini ve tahmini süresini gösterir. Kapalı rota (başlangıca dön) seçilebilir.
   - Oyunda rota çizgisi görünmez. Teknede plan tableti açık gelir; suda **R** tableti açıp kapatır, yön için bilek pusulası (G) kullanılır.
-  - Dalış sonunda **Navigasyon** bölümü: planlanan rota ile izlediğin yol harita üstünde üst üste çizilir; her nokta sırayla 5 m içinden geçildiyse ulaşılmış sayılır, rotadan ortalama/en fazla sapma ve yüzeye çıktığın yerin tekneye uzaklığı puanlanır. Rotalı haritalarda navigasyon puanı genel notun %20'sidir.
+  - Dalış sonunda **Navigasyon** bölümü: planlanan rota ile izlediğin yol harita üstünde üst üste çizilir; her nokta sırayla 5 m içinden geçildiyse ulaşılmış sayılır, rotadan ortalama/en fazla sapma ve yüzeye çıktığın yerin tekneye (kıyı girişli haritada girişe) uzaklığı puanlanır. Rotalı haritalarda navigasyon puanı genel notun %20'sidir.
 - **Yardımcı:** **Ölç** (M) iki nokta arasında mesafe, pusula yönü, derinlik farkı, eğim ve zemin kesiti grafiği verir. **Referans** (O) bir uydu görüntüsünü, deniz haritasını ya da izobat çizimini zeminin üstüne yansıtır; genişlik, konum, dönüş ve saydamlık ayarlanır. Referans görüntü haritaya yazılmaz, tarayıcıda harita başına hatırlanır.
 - **Ayar çubukları:** Çubuğun herhangi bir yerine basıp sürükle; **Shift** basılıyken ince ayar yapar. Değere tıklayınca sayı yazılabilir; odaktayken ok tuşları adım adım değiştirir.
 - **Fırça boyutu:** **[ ]** ya da **Shift+tekerlek**. **Geri al / yinele:** Ctrl+Z / Ctrl+Shift+Z. **Kaydet:** Ctrl+S. Araç ve fırça ayarları tarayıcıda hatırlanır.
-- **Dalışı dene** doğrudan tekneden başlatır; duraklatma menüsündeki **Editöre Dön** geri getirir.
+- **Dalışı dene** doğrudan başlangıç noktasından (tekne ya da kıyı) başlatır; duraklatma menüsündeki **Editöre Dön** geri getirir.
 - Silinen haritalar `maps/.trash/` klasörüne taşınır, kalıcı olarak silinmez.
 
 ## Agent ile harita (MCP)
@@ -115,7 +116,7 @@ Zemin ve resif için:
 - `level_terrain`: bir bölgeyi kayaları ezmeden tabana ya da tavana getirir.
 - `rock_cluster`: kayaları tek tek çizimden okuyarak banko kurar. Kaya tümsekleri, iri kayalar, sığ geçitler ve rotanın geçtiği yolu açık tutma bu araçla yapılır.
 
-Araçlar: `guide`, `list_maps`, `get_map`, `create_map`, `register_image`, `image_spots`, `set_terrain_from_contours`, `set_terrain_from_image` (gri tonlu görüntü), `sculpt` (fırçalar ve `ramp`), `bend_terrain` (derinlik iğneleri / eş derinlik çizgileriyle yerel bükme), `carve_line` (kanal / sırt), `level_terrain`, `rock_cluster`, `place_along_line`, `transform_objects`, `set_route` (dalış rotası), `paint_layer`, `scatter_objects`, `place_objects`, `clear_objects`, `set_water`, `set_boat`, `set_info`, `render_preview`, `validate_map`.
+Araçlar: `guide`, `list_maps`, `get_map`, `create_map`, `register_image`, `image_spots`, `set_terrain_from_contours`, `set_terrain_from_image` (gri tonlu görüntü), `sculpt` (fırçalar ve `ramp`), `bend_terrain` (derinlik iğneleri / eş derinlik çizgileriyle yerel bükme), `carve_line` (kanal / sırt), `level_terrain`, `rock_cluster`, `place_along_line`, `transform_objects`, `set_route` (dalış rotası), `paint_layer`, `scatter_objects`, `place_objects`, `clear_objects`, `set_water`, `set_boat`, `set_entry` (kıyı girişi), `set_info`, `render_preview`, `validate_map`.
 
 Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni araçların istemcide görünmesi için ise istemciyi (Claude Code) yeniden başlatmak gerekir.
 

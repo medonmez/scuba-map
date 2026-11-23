@@ -50,7 +50,7 @@ const TOOLS = [
     { id: 'erase', label: 'Nesne sil', key: 'R', icon: 'M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3', desc: 'Basılı tutup sürükle: fırça altındaki nesneleri siler.' },
   ] },
   { group: 'Sahne', items: [
-    { id: 'boat', label: 'Tekne', key: 'B', icon: 'M3 15h18l-3 4H6zM7 15V9h7l3 6M10 9V5', desc: 'Dalışın başladığı tekne. Tıkla: taşı, sürükle: baş yönü.' },
+    { id: 'boat', label: 'Başlangıç', key: 'B', icon: 'M3 15h18l-3 4H6zM7 15V9h7l3 6M10 9V5', desc: 'Dalışın başladığı yer: tekne ya da kıyı girişi. Tıkla: taşı, sürükle: yön.' },
     { id: 'route', label: 'Dalış rotası', key: 'J', icon: 'M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.5 15.5 10 12l3 2 4.5-6', desc: 'Navigasyon prova rotası: tıklayarak dönüm noktaları koy. Her ayak için pusula yönü ve mesafe hesaplanır. Dalışta rota görünmez; dalgıç tabletten (R) okur ve dalış sonunda izlediği yol rotayla karşılaştırılıp puanlanır.' },
     { id: 'water', label: 'Su', key: 'U', icon: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z', desc: 'Su tipi, görüş, sıcaklık, akıntı, dalga ve güneş.' },
     { id: 'info', label: 'Harita', key: 'I', icon: 'M4 5l5-2 6 2 5-2v16l-5 2-6-2-5 2zM9 3v16M15 5v16', desc: 'Harita bilgileri, zemin görünümü, canlılar ve oynanabilirlik denetimi.' },
@@ -78,7 +78,7 @@ const HINTS = {
   place: 'Sol tık: nesne koy',
   scatter: 'Sol tık + sürükle: dağıt · [ ]: fırça boyutu',
   erase: 'Sol tık + sürükle: sil · [ ]: fırça boyutu',
-  boat: 'Tık: tekneyi taşı · Sürükle: baş yönü',
+  boat: 'Tık: tekneyi / kıyı girişini taşı · Sürükle: yön',
   measure: 'Sol tık + sürükle: ölç · Esc: ölçümü temizle',
   pin: 'Tık: iğne koy · İğneye tık: derinliği değiştir · Alt+tık: iğneyi sil · Enter: zemine uygula',
   contour: 'Tık: nokta ekle · İlk noktaya tık: kapat · Enter: çizgiyi bitir, sonra uygula · ⌫: son nokta · Esc: iptal',
@@ -255,6 +255,22 @@ export function createEditor(engine) {
   }
   const marker = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.6, 12), new THREE.MeshBasicMaterial({ color: 0xffd34d, depthTest: false }));
   marker.rotation.x = Math.PI; marker.renderOrder = 999;
+  // Kıyı girişi işareti: sarı direk + baktığı yöne (yerel -z) ok
+  const entryMark = new THREE.Group();
+  {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd34d });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3, 8), mat); pole.position.y = 1.5;
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.4, 12), mat); arrow.rotation.x = -Math.PI / 2; arrow.position.set(0, 3, -0.9);
+    const ringM = new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 32), mat); ringM.rotation.x = Math.PI / 2; ringM.position.y = 0.05;
+    entryMark.add(pole, arrow, ringM);
+  }
+  function updateStart() {
+    const e = map?.entry;
+    entryMark.visible = !!e;
+    if (e) { entryMark.position.set(e.x, Math.max(0, world.heightAt(e.x, e.z)), e.z); entryMark.rotation.y = -e.heading * Math.PI / 180; }
+    if (world?.boat) world.boat.visible = !e;
+    if (!e && world?.edit) world.edit.setBoat(map.boat.x, map.boat.z, map.boat.yaw);
+  }
   let depthMat = null, naturalMat = null;
   const raycaster = new THREE.Raycaster();
   const mouse = new THREE.Vector2();
@@ -303,7 +319,7 @@ export function createEditor(engine) {
           </div>
         </div>
         <button class="ed-save" data-act="save" id="edSave"></button>
-        <button class="ed-go" data-act="test" title="Haritayı tekneden başlayarak dene">Dalışı dene</button>
+        <button class="ed-go" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">Dalışı dene</button>
       </header>
       <nav class="ed-tools" id="edTools" aria-label="Araçlar">${TOOLS.map((g) => `<div class="ed-group"><span>${g.group}</span>${g.items.map((t) => `
         <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em><kbd>${t.key}</kbd></button>`).join('')}</div>`).join('')}
@@ -419,7 +435,7 @@ export function createEditor(engine) {
     } else if (tool === 'route') {
       const R = map.route, legs = M.routeLegs(map);
       if (!R?.pts?.length) {
-        h += note('Haritaya tıklayarak dönüm noktalarını sırayla koy. İlk tıkta tekne başlangıç noktası olarak eklenir. Her ayak için pusula yönü, mesafe ve derinlik hesaplanır.')
+        h += note('Haritaya tıklayarak dönüm noktalarını sırayla koy. İlk tıkta tekne (ya da kıyı girişi) başlangıç noktası olarak eklenir. Her ayak için pusula yönü, mesafe ve derinlik hesaplanır.')
           + note('Dalışta rota çizgisi görünmez: dalgıç teknede ve suda <b>R</b> ile dalış tabletini açıp yönleri okur, pusulayla yüzer. Dalış sonunda izlediği yol rotayla üst üste gösterilir ve puanlanır.');
       } else {
         const total = legs.reduce((a, l) => a + l.dist, 0);
@@ -435,7 +451,7 @@ export function createEditor(engine) {
             + (p.d !== undefined ? sl('wpDepth', 'Hedef derinlik', 0, 60, 0.5, p.d, 'Dalgıcın bu noktada olması gereken derinlik') : note('Hedef derinlik yok: tablette zemin derinliği yazar.'))
             + `<div class="ed-row4"><button class="ed-btn" data-act="wpUp" ${wpSel ? '' : 'disabled'}>↑ Önce</button><button class="ed-btn" data-act="wpDown" ${wpSel < R.pts.length - 1 ? '' : 'disabled'}>↓ Sonra</button><button class="ed-btn" data-act="wpFocus">Git</button><button class="ed-btn danger" data-act="wpDel">Sil</button></div>`;
         }
-        h += `<div class="ed-row4"><button class="ed-btn" data-act="routeRev" title="Rotayı tersine çevir">Ters</button><button class="ed-btn" data-act="routeBoat" title="Başlangıcı tekneye taşı">Tekne</button><span></span><button class="ed-btn danger" data-act="routeClear">Temizle</button></div>`;
+        h += `<div class="ed-row4"><button class="ed-btn" data-act="routeRev" title="Rotayı tersine çevir">Ters</button><button class="ed-btn" data-act="routeBoat" title="İlk noktayı tekneye ya da kıyı girişine taşı">Başla</button><span></span><button class="ed-btn danger" data-act="routeClear">Temizle</button></div>`;
       }
     } else if (tool === 'select') {
       const L = [...sel];
@@ -473,9 +489,17 @@ export function createEditor(engine) {
     } else if (tool === 'erase') {
       h += sec('Fırça') + sl('radius', 'Fırça', 1, 40, 1, brush.radius) + toggle('eraseAll', 'Tüm nesne türleri', brush.eraseAll);
       if (!brush.eraseAll) h += sec('Yalnız bu tür') + objPicker(false);
+    } else if (tool === 'boat' && map.entry) {
+      const e = map.entry, d = -M.baseHeight(map, e.x, e.z), st = M.entryStand(map);
+      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir']], 'shore')
+        + sec('Kıyı girişi') + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${e.x.toFixed(1)} · z ${e.z.toFixed(1)}</dd><dt>Su derinliği</dt><dd class="${d < 1 ? 'bad' : ''}">${d.toFixed(1)} m</dd><dt>Hazırlık</dt><dd class="${st ? '' : 'bad'}">${st ? `karada, girişe ${st.dist.toFixed(0)} m` : 'arkada kara yok (suda)'}</dd></dl>`
+        + sl('entryHeading', 'Bakış yönü', 0, 359, 1, e.heading)
+        + `<button class="ed-wide" data-act="focusBoat">Girişe git</button>`
+        + note('Tıkla: suya girilen noktayı taşı (en az 1 m su; plajın ya da kayalığın hemen önü). Sürükle: açık denize bakış yönü. Dalgıç hazırlığı bu noktanın arkasında karada ayakta yapar, Enter ile girişte yüzeyde suya girer. Tekne gizlenir.');
     } else if (tool === 'boat') {
       const d = -M.baseHeight(map, map.boat.x, map.boat.z);
-      h += sec('Konum') + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${map.boat.x.toFixed(1)} · z ${map.boat.z.toFixed(1)}</dd><dt>Su derinliği</dt><dd class="${d < 2.5 ? 'bad' : ''}">${d.toFixed(1)} m</dd></dl>`
+      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir']], 'boat')
+        + sec('Konum') + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${map.boat.x.toFixed(1)} · z ${map.boat.z.toFixed(1)}</dd><dt>Su derinliği</dt><dd class="${d < 2.5 ? 'bad' : ''}">${d.toFixed(1)} m</dd></dl>`
         + sl('boatHeading', 'Baş yönü', 0, 359, 1, Math.round(((90 - map.boat.yaw * 180 / Math.PI) % 360 + 360) % 360))
         + `<button class="ed-wide" data-act="focusBoat">Tekneye git</button>`
         + note('Tekne en az 2.5 m suda olmalı. Dalış teknenin kıçındaki platformdan başlar.');
@@ -617,6 +641,15 @@ export function createEditor(engine) {
     dirty = true;
     const w = map.water;
     if (k === 'boatHeading') { map.boat.yaw = (90 - v) * Math.PI / 180; world.edit.setBoat(map.boat.x, map.boat.z, map.boat.yaw); }
+    else if (k === 'entryHeading' && map.entry) { map.entry.heading = v; updateStart(); }
+    else if (k === 'startMode') {
+      snapshot();
+      if (v === 'shore' && !map.entry) {
+        map.entry = M.cleanEntry({ x: map.boat.x, z: map.boat.z, heading: Math.round(((90 - map.boat.yaw * 180 / Math.PI) % 360 + 360) % 360) });
+        toast('Kıyı girişi tekne yerine kondu; tıklayarak plajın önüne taşı');
+      } else if (v === 'boat') map.entry = null;
+      updateStart(); setMeta(); renderPanel();
+    }
     else if (k === 'speed' || k === 'heading') w.current[k] = v;
     else if (k in w) w[k] = v;
     else if (k === 'detail') { map.terrain.detail = v; clearTimeout(waterTimer); waterTimer = setTimeout(() => world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]), 250); }
@@ -780,10 +813,11 @@ export function createEditor(engine) {
   function rebuild() {
     engine.registerMap(map);
     for (const l of HELPERS) l.removeFromParent();
-    marker.removeFromParent();
+    marker.removeFromParent(); entryMark.removeFromParent();
     refMesh?.removeFromParent(); refMesh = null;
     world = engine.buildScene('map:' + map.id);
-    engine.scene.add(...HELPERS, marker);
+    engine.scene.add(...HELPERS, marker, entryMark);
+    updateStart();
     naturalMat = world.edit.terrainMat;
     if (!depthMat) depthMat = depthMaterial();
     attachRef();
@@ -1108,7 +1142,7 @@ export function createEditor(engine) {
     if (Math.abs(ang - (updateNorth.last ?? 99)) > 0.002) { el.style.setProperty('--rot', `${ang}rad`); updateNorth.last = ang; }
   }
 
-  const snapState = () => ({ h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, rt: map.route ? structuredClone(map.route) : null });
+  const snapState = () => ({ h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, rt: map.route ? structuredClone(map.route) : null });
   function snapshot() {
     undo.push(snapState());
     if (undo.length > 40) undo.shift();
@@ -1116,13 +1150,14 @@ export function createEditor(engine) {
     updateUndoUi();
   }
   function restore(s) {
-    map.heights.set(s.h); map.rock.set(s.r); map.seagrass.set(s.g); map.objects = s.o.map((o) => ({ ...o })); map.boat = { ...s.b };
+    map.heights.set(s.h); map.rock.set(s.r); map.seagrass.set(s.g); map.objects = s.o.map((o) => ({ ...o })); map.boat = { ...s.b }; map.entry = s.e ? { ...s.e } : null;
     sel.clear(); selDrag = null;
     map.route = s.rt ? structuredClone(s.rt) : null; wpSel = -1; wpDrag = null;
     if (tool === 'route') renderPanel();
     world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]);
     world.edit.refreshObjects();
     world.edit.setBoat(map.boat.x, map.boat.z, map.boat.yaw);
+    updateStart();
     dirty = true; setMeta();
     if (tool === 'boat' || tool === 'info') renderPanel();
     if (tool === 'measure') paintMeasure();
@@ -1173,6 +1208,13 @@ export function createEditor(engine) {
       const [s0, s1] = M.OBJECTS[t].scale;
       M.addObject(map, t, hit.x, hit.z, Math.random() * Math.PI * 2, (s0 + Math.random() * (s1 - s0)) * brush.scaleMul);
       world.edit.refreshObjects(); setMeta();
+      return;
+    }
+    if (tool === 'boat' && map.entry) {
+      if (-M.baseHeight(map, hit.x, hit.z) < 1) { toast('Kıyı girişi için en az 1 m su gerekli; biraz açığa tıkla', 'bad'); undo.pop(); updateUndoUi(); return; }
+      map.entry.x = +hit.x.toFixed(1); map.entry.z = +hit.z.toFixed(1);
+      updateStart();
+      boatDrag = hit.clone();
       return;
     }
     if (tool === 'boat') {
@@ -1321,7 +1363,7 @@ export function createEditor(engine) {
     if (i >= 0) { wpSel = i; wpDrag = { i, moved: false }; return renderPanel(); }
     if (e.altKey) return;
     snapshot();
-    if (!map.route) map.route = { pts: [{ x: map.boat.x, z: map.boat.z, n: 'Tekne' }], loop: false };
+    if (!map.route) map.route = { pts: [map.entry ? { x: map.entry.x, z: map.entry.z, n: 'Giriş' } : { x: map.boat.x, z: map.boat.z, n: 'Tekne' }], loop: false };
     const k = segAt(hit.x, hit.z);
     if (k > 0) { map.route.pts.splice(k, 0, { x, z }); wpSel = k; }
     else { map.route.pts.push({ x, z }); wpSel = map.route.pts.length - 1; }
@@ -1335,7 +1377,7 @@ export function createEditor(engine) {
     else if (act === 'wpUp' && wpSel > 0) { [R.pts[wpSel - 1], R.pts[wpSel]] = [R.pts[wpSel], R.pts[wpSel - 1]]; wpSel--; }
     else if (act === 'wpDown' && wpSel < R.pts.length - 1) { [R.pts[wpSel + 1], R.pts[wpSel]] = [R.pts[wpSel], R.pts[wpSel + 1]]; wpSel++; }
     else if (act === 'routeRev') { R.pts.reverse(); wpSel = -1; }
-    else if (act === 'routeBoat') { R.pts[0] = { ...R.pts[0], x: map.boat.x, z: map.boat.z, n: R.pts[0].n || 'Tekne' }; }
+    else if (act === 'routeBoat') { const b = map.entry || map.boat; R.pts[0] = { ...R.pts[0], x: b.x, z: b.z, n: R.pts[0].n || (map.entry ? 'Giriş' : 'Tekne') }; }
     else if (act === 'routeClear') { map.route = null; wpSel = -1; toast('Rota silindi · Ctrl+Z geri alır'); }
     if (map.route && !map.route.pts.length) map.route = null;
     dirty = true; setMeta(); renderPanel();
@@ -1602,7 +1644,7 @@ export function createEditor(engine) {
       case 'saveas': return saveAsDialog();
       case 'export': return exportMap();
       case 'import': return $('#edFile', root).click();
-      case 'focusBoat': return focusOn(map.boat.x, map.boat.z, 45);
+      case 'focusBoat': return map.entry ? focusOn(map.entry.x, map.entry.z, 35) : focusOn(map.boat.x, map.boat.z, 45);
       case 'measureClear': measure = null; return renderMeasure();
       case 'anEdit': { const r = b.getBoundingClientRect(); return editAnchor(+b.dataset.i, { x: r.left - 250, y: r.top + 10 }); }
       case 'anDel': anchors.splice(+b.dataset.i, 1); return renderPanel();
@@ -1624,7 +1666,7 @@ export function createEditor(engine) {
       case 'refFit': Object.assign(ref, { size: map.size, x: 0, z: 0, rot: 0 }); updateRef(); persistRef(false); return renderPanel();
       case 'test': {
         const v = M.validate(map);
-        const boatBad = v.issues.find((i) => i.startsWith('Tekne'));
+        const boatBad = v.issues.find((i) => i.startsWith('Tekne') || (i.startsWith('Kıyı girişi') && !i.includes('hazırlık suda')));
         if (boatBad) { setTool('boat'); return toast(boatBad, 'bad'); }
         engine.registerMap(map);
         return engine.testDive(map);
@@ -1822,7 +1864,7 @@ export function createEditor(engine) {
     window.removeEventListener('drop', onDrop);
     window.removeEventListener('beforeunload', onBeforeUnload);
     for (const l of HELPERS) l.removeFromParent();
-    marker.removeFromParent();
+    marker.removeFromParent(); entryMark.removeFromParent();
   }
 
   const held = new Set();
@@ -1930,7 +1972,10 @@ export function createEditor(engine) {
       $('#edCursor', root).textContent = `x ${hit.x.toFixed(1)}  z ${hit.z.toFixed(1)}  ·  derinlik ${d.toFixed(1)} m  ·  eğim ${M.slopeDeg(map, hit.x, hit.z).toFixed(0)}°  ·  kaya %${Math.round(M.layerAt(map, 'rock', hit.x, hit.z) * 100)}  ·  çayır %${Math.round(M.layerAt(map, 'seagrass', hit.x, hit.z) * 100)}`;
     }
     if (painting && hit) applyStroke(Math.min(dt, 0.05));
-    if (boatDrag && hit && hit.distanceTo(boatDrag) > 1.5) {
+    if (boatDrag && hit && map.entry && hit.distanceTo(boatDrag) > 1.5) {
+      map.entry.heading = Math.round(M.bearing(map.entry.x, map.entry.z, hit.x, hit.z));
+      updateStart();
+    } else if (boatDrag && hit && hit.distanceTo(boatDrag) > 1.5) {
       map.boat.yaw = Math.atan2(-(hit.z - map.boat.z), hit.x - map.boat.x);
       world.edit.setBoat(map.boat.x, map.boat.z, map.boat.yaw);
     }

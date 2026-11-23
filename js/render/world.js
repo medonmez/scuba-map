@@ -178,7 +178,7 @@ const PALETTES = {
   grass: [[1, 1, 1], [0.9, 0.95, 0.85], [1.05, 1, 0.9]],
   amphora: [[0.68, 0.36, 0.2], [0.6, 0.4, 0.27], [0.55, 0.3, 0.2]],
   wreck: [[1, 1, 1], [0.92, 0.9, 0.88]], pier: [[1, 1, 1], [0.94, 0.95, 0.9]], pierdeck: [[1, 1, 1]], mooring: [[1, 1, 1], [0.92, 0.94, 0.9]],
-  mrope: [[1, 1, 1]], mbuoy: [[1, 1, 1]], platform: [[1, 1, 1], [0.9, 0.92, 0.95]],
+  mrope: [[1, 1, 1]], mbuoy: [[1, 1, 1]], platform: [[1, 1, 1], [0.9, 0.92, 0.95]], statue: [[1, 1, 1], [0.94, 0.97, 0.93]],
 };
 for (const k of ['wallrock', 'arch', 'tunnel']) PALETTES[k] = PALETTES.rock;
 const COLLIDE = { branching: [0.55, 0.4], table: [0.9, 0.4], brain: [0.55, 0.15], fan: [0.5, 0.6], sponge: [0.4, 0.45], soft: [0.35, 0.25], rock: [0.85, 0.1], boulder: [0.85, 0.1], slab: [1.0, 0.05], amphora: [0.3, 0.2], pinna: [0.15, 0.3], anchor: [0.55, 0.12], column: [0.5, 0.22], ribs: [1.0, 0.3] };
@@ -194,6 +194,7 @@ const STRUCT_SPHERES = (() => {
     wreck: [-4.8, -3.2, -1.6, 0, 1.6, 3.2, 4.6].map((x) => [x, 0.9, 0, x > 3 ? 1.1 : 1.6]).concat([[-2.6, 3.1, 0, 1.3]]),
     mooring: [[0, 0.4, 0, 0.75]],
     platform: [[-0.8, 0.75, -0.8, 0.75], [0.8, 0.75, -0.8, 0.75], [-0.8, 0.75, 0.8, 0.75], [0.8, 0.75, 0.8, 0.75], [0, 0.75, 0, 0.75]],
+    statue: [[-0.75, 0.3, 0, 0.5], [0, 0.3, 0, 0.5], [0.75, 0.3, 0, 0.5], [-0.35, 0.95, 0, 0.35], [0.1, 1.4, 0, 0.42], [0.75, 2.1, 0, 0.3]],
     pier: [],
   };
 })();
@@ -328,7 +329,7 @@ export function buildWorld(siteKey, scene, map = null) {
     rock: rockMat, boulder: rockMat, slab: rockMat, algae: algaeMat, kelp: kelpMat, grass: grassMat, amphora: amphoraMat,
     anchor: relicMat, column: relicMat, ribs: relicMat, pinna: shellMat, urchin: critterMat, starfish: critterMat, cucumber: critterMat,
     anemone: anemoneMat, fanworm: wormMat,
-    wallrock: rockMat, arch: rockMat, tunnel: rockMat, wreck: relicMat, pier: relicMat, pierdeck: relicMat, mooring: relicMat, platform: relicMat,
+    wallrock: rockMat, arch: rockMat, tunnel: rockMat, wreck: relicMat, pier: relicMat, pierdeck: relicMat, mooring: relicMat, platform: relicMat, statue: relicMat,
     mrope: patchMaterial(std({ roughness: 0.8 })), mbuoy: patchMaterial(std({ roughness: 0.45 })),
   };
   const NO_SHADOW = new Set(['soft', 'grass', 'algae', 'kelp', 'urchin', 'starfish', 'anemone', 'fanworm', 'cucumber', 'mrope']);
@@ -580,9 +581,13 @@ export function buildWorld(siteKey, scene, map = null) {
   else if (siteKey === 'reef') { boatPos = new THREE.Vector3(0, 0, 4); boatYaw = 0.4; }
   else if (siteKey === 'wall') { boatPos = new THREE.Vector3(4, 0, -12); boatYaw = -0.2; }
   else { boatPos = new THREE.Vector3(buoyPos.x + 9, 0, buoyPos.z + 9); boatYaw = 2.2; }
+  // Kıyı girişli haritada tekne yok: haritanın çok dışına alınır ve gizlenir (uzaktaki tekne girişe göre aranır)
+  const shoreEntry = map?.entry ? new THREE.Vector3(map.entry.x, 0, map.entry.z) : null;
+  if (shoreEntry) boatPos.set(map.size * 4, 0, map.size * 4);
   const boat = buildBoat();
   boat.position.copy(boatPos);
   boat.rotation.y = boatYaw;
+  boat.visible = !shoreEntry;
   group.add(boat);
   addBox(boat, 0, 0.1, 0, 7.4, 0.9, 2.35, 'boat');
   // Uzakta demirli ikinci tekne (atmosfer için; çarpışma yok)
@@ -593,7 +598,7 @@ export function buildWorld(siteKey, scene, map = null) {
     let best = null;
     for (let k = 0; k < 48 && !best; k++) {
       const a = k * 2.4, d = 70 + (k % 4) * 15;
-      const x = boatPos.x + Math.cos(a) * d, z = boatPos.z + Math.sin(a) * d;
+      const c0 = shoreEntry || boatPos, x = c0.x + Math.cos(a) * d, z = c0.z + Math.sin(a) * d;
       if (heightAt(x, z) < -6 && heightAt(x + 6, z) < -4 && heightAt(x - 6, z) < -4) best = new THREE.Vector3(x, 0, z);
     }
     if (best) farPos = best; else farBoat.visible = false;
@@ -625,6 +630,7 @@ export function buildWorld(siteKey, scene, map = null) {
   }
   const lineMesh = new THREE.Mesh(branch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.014, 0.014, 5), rope);
   group.add(lineMesh);
+  if (shoreEntry) { lineMesh.visible = false; if (anchorMesh) anchorMesh.visible = false; }
   const updateLine = (top) => {
     const g = branch(lineBottom, top, 0.014, 0.014, 5);
     lineMesh.geometry.dispose();

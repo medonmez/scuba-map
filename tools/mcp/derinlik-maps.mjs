@@ -102,7 +102,9 @@ function summary(m, gridN = 0) {
     `Derinlik: ${st.minDepth} – ${st.maxDepth} m (ortalama ${st.meanDepth}). Kara: %${st.landPct}. Kaya zemin: %${st.rockPct}. Posidonia: %${st.seagrassPct}.`,
     `Nesneler (${st.objectTotal}): ${Object.entries(st.objects).map(([k, n]) => `${k} ${n}`).join(', ') || 'yok'}`,
     `Su: ${JSON.stringify(m.water)}`,
-    `Tekne: x ${m.boat.x}, z ${m.boat.z}, baş yönü ${Math.round(((90 - m.boat.yaw * 180 / Math.PI) % 360 + 360) % 360)}° (pusula). Yaşam: ${JSON.stringify(m.life)}`,
+    m.entry
+      ? `Kıyı girişi: x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${(-M.baseHeight(m, m.entry.x, m.entry.z)).toFixed(1)} m su)${(() => { const s = M.entryStand(m); return s ? `; hazırlık karada x ${s.x.toFixed(1)}, z ${s.z.toFixed(1)}` : '; arkasında kara yok'; })()}. Tekne kullanılmaz. Yaşam: ${JSON.stringify(m.life)}`
+      : `Tekne: x ${m.boat.x}, z ${m.boat.z}, baş yönü ${Math.round(((90 - m.boat.yaw * 180 / Math.PI) % 360 + 360) % 360)}° (pusula). Yaşam: ${JSON.stringify(m.life)}`,
     m.route?.pts?.length ? `Rota (${m.route.pts.length} nokta${m.route.loop ? ', kapalı' : ''}): ${M.routeLegs(m).map((l) => `${l.i}) ${Math.round(l.brg)}° ${l.dist.toFixed(0)} m${l.b.d !== undefined ? ` ↓${l.b.d}` : ''}${l.b.n ? ` "${l.b.n}"` : ''}`).join(' · ') || 'tek nokta'}` : 'Rota: yok.',
     v.issues.length ? `Uyarılar: ${v.issues.join(' | ')}` : 'Doğrulama: sorun yok.',
   ];
@@ -272,13 +274,17 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
       type: 'object', required: ['id', 'points'], properties: {
         id: ID, units: UNITS,
         points: { type: 'array', items: { type: 'object', required: ['x', 'z'], properties: { x: { type: 'number' }, z: { type: 'number' }, depth: num('İsteğe bağlı hedef derinlik (m)'), note: str('Kısa not: "büyük kaya", "ipe dön"') } } },
-        loop: { type: 'boolean', description: 'Son noktadan başlangıca dönülür' }, start_at_boat: { type: 'boolean', description: 'İlk nokta olarak tekne konumunu ekle (varsayılan true)' },
+        loop: { type: 'boolean', description: 'Son noktadan başlangıca dönülür' }, start_at_boat: { type: 'boolean', description: 'İlk nokta olarak tekne konumunu (kıyı girişi varsa giriş noktasını) ekle (varsayılan true)' },
       },
     },
   },
   {
     name: 'set_boat', description: 'Dalış teknesinin konumu ve baş yönü (pusula derecesi). Altında en az 2.5 m su olmalı.',
     inputSchema: { type: 'object', required: ['id', 'x', 'z'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: { type: 'number' } } },
+  },
+  {
+    name: 'set_entry', description: 'Kıyı girişi: dalış tekne yerine kıyıdan başlar. (x, z) suya girilen nokta (en az 1 m su; plajın/kayalığın hemen önü), heading_deg açık denize bakan pusula yönü. Oyuncu hazırlığı bu noktanın arkasında karada ayakta yapar, Enter ile girişte yüzeyde suya girer; tekne gizlenir ve dalış sonu çıkış mesafesi girişe göre ölçülür. remove:true kıyı girişini kaldırır (tekneye döner).',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
     name: 'set_info', description: 'Ad, tür, açıklama, zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone: light = açık kireçtaşı ör. Kaş/Ege, default, dark = volkanik), balık yoğunluğu (fish 0..3), kaplumbağa.',
@@ -489,7 +495,7 @@ const HANDLERS = {
   set_route(a) {
     const m = load(a.id);
     const pts = (a.points || []).map((p) => { const [x, z] = P(m, a.units, [p.x, p.z]); return { x, z, d: p.depth, n: p.note }; });
-    if (pts.length && opt(a.start_at_boat, true)) pts.unshift({ x: m.boat.x, z: m.boat.z, n: 'Tekne' });
+    if (pts.length && opt(a.start_at_boat, true)) pts.unshift(m.entry ? { x: m.entry.x, z: m.entry.z, n: 'Giriş' } : { x: m.boat.x, z: m.boat.z, n: 'Tekne' });
     m.route = M.cleanRoute({ pts, loop: !!a.loop });
     store(m);
     return text((m.route ? `Rota kaydedildi.` : 'Rota silindi.') + '\n' + summary(m));
@@ -503,6 +509,19 @@ const HANDLERS = {
     if (a.heading_deg !== undefined) m.boat.yaw = ((90 - A(m, a.units, a.heading_deg)) * Math.PI) / 180;
     store(m);
     return text(`Tekne x ${m.boat.x}, z ${m.boat.z} (${d.toFixed(1)} m su).`);
+  },
+  set_entry(a) {
+    const m = load(a.id);
+    if (a.remove) { m.entry = null; store(m); return text('Kıyı girişi kaldırıldı; dalış tekneden başlar.\n' + summary(m)); }
+    if (a.x === undefined || a.z === undefined) throw new Error('x ve z gerekli (ya da remove:true).');
+    const [x, z] = P(m, a.units, [a.x, a.z]);
+    const d = -M.baseHeight(m, x, z);
+    if (d < 1) throw new Error(`Bu noktada derinlik ${d.toFixed(1)} m; giriş için en az 1 m su gerekli (biraz açığa al).`);
+    const heading = a.heading_deg !== undefined ? A(m, a.units, a.heading_deg) : (m.entry?.heading ?? 90);
+    m.entry = M.cleanEntry({ x, z, heading });
+    store(m);
+    const st = M.entryStand(m);
+    return text(`Kıyı girişi x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${d.toFixed(1)} m su). ` + (st ? `Hazırlık noktası karada x ${st.x.toFixed(1)}, z ${st.z.toFixed(1)} (girişe ${st.dist.toFixed(0)} m).` : 'Arkasında 40 m içinde kara yok; hazırlık suda yapılır.') + '\n' + summary(m));
   },
   set_info(a) {
     const m = load(a.id);

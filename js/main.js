@@ -295,6 +295,8 @@ async function goMenu() {
 let deckYaw = 0, deckPitch = -0.05, splash = 0, surfaceTimer = 0, blackout = 0, endReason = null;
 let stats = null, gasCheck = 0, siltNear = 0, wet = 0, fog = 0, wasUnder = false;
 let torchOn = false;
+// Kıyı girişi (haritada entry varsa): { e: {x,z,heading}, stand: {x,z,h}|null } — hazırlık karada, tekne yok
+let shore = null, entering = false;
 
 async function startSite() {
   await fadeOut();
@@ -311,8 +313,11 @@ async function startSite() {
   site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
   slateOn = !!siteRoute();
   stats = { track: [], trackT: 0, gasIntegralP: 0, gasStart: diver.tankP, siltPuffs: 0, earPainTime: 0, earLocked: 0, maxStress: 0, fastDesc: 0, lungWarn: 0, turnSeen: false, resSeen: false };
-  const dp = world.deckPose();
-  deckYaw = dp.yaw; deckPitch = -0.08;
+  const sm = MAPS.get(cfg.site);
+  shore = sm?.entry ? { e: sm.entry, stand: MAP.entryStand(sm) } : null;
+  entering = false;
+  if (shore) { deckYaw = -shore.e.heading * Math.PI / 180; deckPitch = -0.12; }
+  else { const dp = world.deckPose(); deckYaw = dp.yaw; deckPitch = -0.08; }
   state = 'boat';
   paused = false;
   hud.reset();
@@ -328,9 +333,22 @@ function applyPc() {
   save();
 }
 
-function enterWater() {
-  if (state !== 'boat') return;
+async function enterWater() {
+  if (state !== 'boat' || entering) return;
   wristLock = false;
+  if (shore) {
+    // Kıyıdan giriş: plajdan yürüyüp girilmiş sayılır; dalgıç giriş noktasında yüzeyde başlar
+    entering = true;
+    await fadeOut();
+    const e = shore.e, h = e.heading * Math.PI / 180;
+    diver.pos = { x: e.x, y: 0.15, z: e.z };
+    diver.vel = { x: Math.sin(h) * 0.3, y: 0, z: -Math.cos(h) * 0.3 };
+    diver.yaw = -h; diver.pitch = -0.1;
+    diver.inWater = false;
+    state = 'dive'; entering = false;
+    fadeIn();
+    return;
+  }
   const dp = world.deckPose();
   diver.pos = { x: dp.pos.x, y: dp.pos.y + 1.15, z: dp.pos.z };
   const fx = -Math.sin(deckYaw), fz = -Math.cos(deckYaw);
@@ -716,7 +734,14 @@ function renderScene(dt) {
   post.uniforms.uWaveT.value = t;
 
   if (state === 'menu') attractCamera(t, dt);
-  else if (state === 'boat') {
+  else if (state === 'boat' && shore) {
+    // Kıyıda ayakta hazırlık (kara yoksa girişte yüzeyde)
+    const st = shore.stand, sway = Math.sin(t * 0.6) * 0.012;
+    if (st) camera.position.set(st.x, Math.max(world.heightAt(st.x, st.z), 0) + 1.66 + sway, st.z);
+    else camera.position.set(shore.e.x, 0.35 + waveHeight(shore.e.x, shore.e.z, t, site.waves), shore.e.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.set(deckPitch, deckYaw, 0);
+  } else if (state === 'boat') {
     const dp = world.deckPose();
     camera.position.copy(dp.pos).add(new THREE.Vector3(0, 1.62, 0));
     camera.rotation.order = 'YXZ';
@@ -827,7 +852,7 @@ function renderScene(dt) {
   const bp = world.boat.position;
   audio.update({
     under, depth: camD, earPain: diver && state === 'dive' ? diver.ears.pain(diver.Pamb) : 0,
-    nearBoat: Math.hypot(camera.position.x - bp.x, camera.position.z - bp.z), site: siteKey,
+    nearBoat: shore ? Infinity : Math.hypot(camera.position.x - bp.x, camera.position.z - bp.z), site: siteKey,
     surfaceSwim: state === 'dive' && !under, menu: state === 'menu',
   });
   if (state === 'dive' && diver) audio.heartbeat(diver.stress);
@@ -947,13 +972,14 @@ function navAssessment() {
   const sc = MAP.routeScore(m, stats.track);
   const items = [];
   sc.wps.forEach((w, i) => {
-    const p = R.pts[i], name = p.n ? ` (${p.n})` : '';
+    // Kapalı rotada son nokta başlangıca dönüştür (wps bir fazla)
+    const back = i >= R.pts.length, p = R.pts[i % R.pts.length], name = back ? ' (başlangıca dönüş)' : p.n ? ` (${p.n})` : '';
     if (w.ok) items.push(['ok', `${i + 1}. nokta${name}: ${w.min.toFixed(1)} m yakınından geçtin${w.t !== null ? ` · ${Math.floor(w.t / 60)}:${String(w.t % 60).padStart(2, '0')}` : ''}.`]);
     else items.push(['bad', `${i + 1}. nokta${name}: bulunamadı, en yakın ${Number.isFinite(w.min) ? w.min.toFixed(0) : '—'} m.`]);
   });
   items.push([sc.meanDev < 5 ? 'ok' : sc.meanDev < 12 ? 'warn' : 'bad', `Rotadan ortalama sapma ${sc.meanDev.toFixed(1)} m, en fazla ${sc.maxDev.toFixed(0)} m.`]);
-  const end = stats.track[stats.track.length - 1], b = m.boat, eb = Math.hypot(end.x - b.x, end.z - b.z);
-  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye teknenin ${eb.toFixed(0)} m uzağında çıktın.`]);
+  const end = stats.track[stats.track.length - 1], b = m.entry || m.boat, eb = Math.hypot(end.x - b.x, end.z - b.z);
+  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye ${m.entry ? 'giriş noktasının' : 'teknenin'} ${eb.toFixed(0)} m uzağında çıktın.`]);
   const s = Math.max(0, sc.score - (eb > 40 ? 10 : 0));
   return { items, score: s, sc, m };
 }
