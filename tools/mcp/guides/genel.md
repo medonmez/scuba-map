@@ -1,6 +1,13 @@
 # Derinlik haritası: genel kurallar
 
-Haritalar `maps/<id>.json` dosyalarıdır. Oyunda **Dalış Noktaları** menüsünde görünürler, **Harita Editörü**'nde de düzenlenirler. Dosyayı elle yazma. Her zaman bu MCP'nin araçlarını kullan; kodlama, doğrulama ve kayıt onlarda.
+Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü olarak açılır; haritalar başlangıç ekranında listelenir ve **Menü → Dalış Noktaları**'nda dalınır. Dosyayı elle yazma. Her zaman bu MCP'nin araçlarını kullan; kodlama, doğrulama ve kayıt onlarda.
+
+## Resmî haritalar ve Çalışmalarım
+
+- **Resmî** (`official: true`): bölgenin (Kaş / Bodrum / İbrice) sabit haritası. Editörde kilitlidir; üzerine kaydetmek ana şifre ister, değişiklikler "Kopyasını kaydet" ile Çalışmalarım'a alınır.
+- **Çalışmalarım** (bayrak yok): kopyalar ve yeni haritalar. Bölge alanı yalnız bilgi amaçlıdır.
+- MCP dosyaya doğrudan yazar, şifre sormaz. Bu yüzden resmî bir haritayı değiştirmeden önce kullanıcıya onayını al.
+- `create_map` haritayı Çalışmalarım'da açar. Gerçek bir dalış noktası bölge haritası olarak bitince `set_info official:true` ver; kullanıcı aksini istemedikçe bölgeyi de (`region`) doldur.
 
 ## Koordinatlar ve birimler
 
@@ -41,4 +48,4 @@ Haritalar `maps/<id>.json` dosyalarıdır. Oyunda **Dalış Noktaları** menüs�
 - **`sculpt flatten` iki yöne çalışır.** Kayaları da düzler. Kayalar arasını sığlaştırmak için `level_terrain mode:"raise"` kullan.
 - **Eski sunucu.** Araç listesi (yeni araçlar, nesne türleri) istemci yeniden başlatılana kadar eski kalır. Çekirdek (`core.js`) değişikliklerini sunucu kendiliğinden yükler, ama istemcide görünmeyen bir aracı çağıramazsın. Böyle bir durumda kullanıcıya istemciyi yeniden başlatmasını söyle.
 - **Geri alma yok.** Araçların geri alması yoktur. Büyük bir değişiklikten önce harita dosyasının yedeğini almayı öner.
-- **Oyunda kontrol.** Bitince haritayı oyunda/editörde açtır: **Harita Editörü → Dosya → Haritalarım**. Sonra H tuşuyla dalgıç gözü, J ile rota kontrolü yapılır.
+- **Oyunda kontrol.** Bitince haritayı editörde açtır: başlangıç ekranındaki kart ya da **Dosya → Haritalar**. Sonra H tuşuyla dalgıç gözü, J ile rota kontrolü yapılır.

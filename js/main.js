@@ -14,6 +14,7 @@ import { createMenu } from './ui/menu.js';
 import { Wrist, PAGES } from './ui/wrist.js';
 import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
+import { APP_NAME, MASTER_SHA256 } from './brand.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -159,7 +160,7 @@ function lsMaps() { try { return JSON.parse(localStorage.getItem(LS_MAPS) || '{}
 async function apiOk() { try { const r = await fetch('/api/maps'); return r.ok ? await r.json() : null; } catch { return null; } }
 async function listMaps() {
   const out = new Map();
-  for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, region: j.region, local: true });
+  for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, region: j.region, official: !!j.official, local: true });
   const api = await apiOk();
   if (api) for (const m of api) out.set(m.id, m);
   return [...out.values()].sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
@@ -173,23 +174,53 @@ async function loadMap(id) {
   registerMap(m);
   return m;
 }
-async function saveMap(m) {
-  const body = JSON.stringify(MAP.encode(m));
-  registerMap(m);
+// Resmî haritalar ana şifre ister: sunucu X-Map-Password başlığını doğrular (403 → kilitli).
+// Sunucu API'si yoksa (statik barındırma) şifre tarayıcıda SHA-256 özetiyle denetlenir.
+const lockedError = () => Object.assign(new Error('Resmî harita: ana şifre gerekli'), { locked: true });
+const cleanPw = (pw) => String(pw || '').replace(/\s+/g, '');
+async function localPasswordOk(pw) {
+  if (!crypto?.subtle || !cleanPw(pw)) return false;
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cleanPw(pw)));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('') === MASTER_SHA256;
+}
+async function verifyPassword(pw) {
   try {
-    const r = await fetch(`/api/maps/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
-    if (r.ok) return 'server';
+    const r = await fetch('/api/auth', { method: 'POST', headers: { 'X-Map-Password': cleanPw(pw) } });
+    if (r.status === 200) return true;
+    if (r.status === 403) return false;
+  } catch { /* sunucu yok */ }
+  return localPasswordOk(pw);
+}
+async function saveMap(m, { password } = {}) {
+  const body = JSON.stringify(MAP.encode(m));
+  let r = null;
+  try {
+    r = await fetch(`/api/maps/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Map-Password': cleanPw(password) }, body });
   } catch { /* sunucu API'si yok */ }
-  const all = lsMaps(); all[m.id] = JSON.parse(body);
+  if (r?.ok) { registerMap(m); return 'server'; }
+  if (r?.status === 403) throw lockedError();
+  if (r && r.status >= 400 && r.status !== 404 && r.status !== 405 && r.status !== 501) {
+    throw new Error((await r.json().catch(() => null))?.error || `sunucu hatası ${r.status}`);
+  }
+  // Tarayıcı yedeği
+  const all = lsMaps();
+  if ((m.official || all[m.id]?.official) && !(await localPasswordOk(password))) throw lockedError();
+  all[m.id] = JSON.parse(body);
   localStorage.setItem(LS_MAPS, JSON.stringify(all));
+  registerMap(m);
   return 'local';
 }
-async function deleteMap(id) {
-  try { await fetch(`/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch { /* yok */ }
-  const all = lsMaps(); delete all[id]; try { localStorage.setItem(LS_MAPS, JSON.stringify(all)); } catch { /* özel pencere */ }
+async function deleteMap(id, { password } = {}) {
+  let r = null;
+  try { r = await fetch(`/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Map-Password': cleanPw(password) } }); } catch { /* yok */ }
+  if (r?.status === 403) throw lockedError();
+  const all = lsMaps();
+  if (all[id]?.official && !(r?.ok) && !(await localPasswordOk(password))) throw lockedError();
+  delete all[id]; try { localStorage.setItem(LS_MAPS, JSON.stringify(all)); } catch { /* özel pencere */ }
   MAPS.delete('map:' + id); delete SITES['map:' + id];
   if (cfg.site === 'map:' + id) cfg.site = 'reef';
 }
+async function getMap(id) { return MAPS.get('map:' + id) || loadMap(id); }
 async function loadAllMaps() {
   for (const m of await listMaps()) { try { await loadMap(m.id); } catch { /* bozuk dosya */ } }
   if (SITES[wantedSite]) cfg.site = wantedSite;
@@ -255,10 +286,12 @@ let fromEditor = false;
 const editor = createEditor({
   camera, canvas, post, audio,
   get scene() { return scene; },
-  buildScene, registerMap, saveMap, listMaps, loadMap, deleteMap, applyOptics,
+  buildScene, registerMap, saveMap, listMaps, loadMap, getMap, deleteMap, verifyPassword, applyOptics,
   testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
   exitToMenu: () => { fromEditor = false; goMenu(); },
 });
+// Uygulama editörde açılır; Menü dalış simülasyonuna (dalışa başla, ayarlar, kontroller) geçer.
+// m verilmezse editör açık haritaya (kaydedilmemiş değişiklikleriyle) ya da başlangıç ekranına döner.
 async function openEditor(m) {
   await fadeOut();
   menu.close();
@@ -273,7 +306,7 @@ async function openEditor(m) {
 }
 
 async function goMenu() {
-  if (fromEditor) { const m = MAPS.get(cfg.site) || editor.map; return openEditor(m); }
+  if (fromEditor) return openEditor();
   await fadeOut();
   editor.close();
   audio.mute(false);
@@ -469,6 +502,7 @@ function frame(now) {
   hud.update(dt);
 
   if (state === 'editor') {
+    if (!editor.map) return;   // başlangıç ekranı: sahne çizilmez
     simTime += dt;
     editor.update(dt);
     world.update(simTime, site.waves);
@@ -1104,9 +1138,12 @@ function drawProfile(prof, maxD) {
 
 // ---------------------------------------------------------------------------
 // Açılış
+document.title = APP_NAME;
 buildScene(cfg.site);
 applyPrefs();
-menu.title();
+state = 'editor';
+audio.mute(true);
+editor.open(null);
 loadAllMaps();
 requestAnimationFrame(frame);
 setTimeout(fadeIn, 150);

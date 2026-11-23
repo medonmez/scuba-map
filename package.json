@@ -1,0 +1,13 @@
+{
+  "name": "scuba-map",
+  "private": true,
+  "description": "Dalış noktası harita editörü ve Derinlik dalış simülasyonu",
+  "type": "module",
+  "scripts": {
+    "start": "python3 tools/serve.py --open",
+    "serve": "python3 tools/serve.py",
+    "test": "node tests/physics.test.mjs",
+    "mcp": "node tools/mcp/derinlik-maps.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

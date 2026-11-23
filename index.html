@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Derinlik</title>
+<title>Scuba Map</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -26,7 +26,12 @@
 <!-- ======================= MENÜLER ======================= -->
 <div id="ui" class="hidden">
   <section id="s-title" class="screen">
-    <div class="logo"><h1>DERİNLİK</h1><p>SCUBA</p></div>
+    <button id="toEditor" class="to-editor" title="Harita editörüne dön (Esc)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span><b>Harita Editörüne Dön</b><small>Açık harita olduğu gibi duruyor</small></span>
+      <span class="key">Esc</span>
+    </button>
+    <div class="logo"><h1>DERİNLİK</h1><p>DALIŞ SİMÜLASYONU</p></div>
     <ul id="titleList" class="mlist big"></ul>
   </section>
 
@@ -167,7 +172,7 @@
     </div>
     <div class="deb-actions">
       <button id="btnAgain" class="go">TEKRAR DAL <span class="key">Enter</span></button>
-      <button id="btnMenu" class="ghost">ANA MENÜ <span class="key">Esc</span></button>
+      <button id="btnMenu" class="ghost">MENÜ <span class="key">Esc</span></button>
     </div>
   </div>
 </div>

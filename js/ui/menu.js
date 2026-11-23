@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const allSiteKeys = () => Object.keys(SITES);
 // Bölgeler: Eğitim (yerleşik noktalar), tanımlı dalış bölgeleri, sonra bölgesiz haritalar
 const regionOf = (k) => SITES[k]?.region || 'diger';
-const regionTabs = () => ['egitim', ...Object.keys(REGIONS), 'diger'].filter((r) => REGIONS[r] || allSiteKeys().some((k) => regionOf(k) === r));
+const regionTabs = () => ['egitim', ...Object.keys(REGIONS), 'calisma', 'diger'].filter((r) => REGIONS[r] || allSiteKeys().some((k) => regionOf(k) === r));
 const siteKeys = (r = regionOf(cfgSite())) => allSiteKeys().filter((k) => regionOf(k) === r);
 let cfgSite = () => null;
 
@@ -94,18 +94,18 @@ export function createMenu(opts) {
     cur = name;
   }
 
-  // ---------------- Başlık
+  // ---------------- Başlık (dalış simülasyonu menüsü; uygulamanın ana ekranı harita editörüdür)
   function title() {
     show('title');
-    back = null;
+    back = () => opts.onEditor();
     list = new List($('titleList'), [
       { label: 'Dalışa Başla', action: () => sites('start') },
       { label: 'Dalış Noktaları', action: () => sites('browse') },
-      { label: 'Harita Editörü', action: () => opts.onEditor() },
       { label: 'Ayarlar', action: () => settings('title') },
       { label: 'Kontroller', action: () => controls('title') },
     ], sfx);
-    nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('Enter')} Onayla`);
+    list.focus(0, true);
+    nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('Enter')} Onayla &nbsp; ${K('Esc')} Harita editörüne dön`);
   }
 
   // ---------------- Dalış noktası seçimi
@@ -221,6 +221,7 @@ export function createMenu(opts) {
   $('sitePrev').onclick = () => stepSite(-1);
   $('siteNext').onclick = () => stepSite(1);
   $('siteGo').onclick = confirmSite;
+  $('toEditor').onclick = () => { sfx('back'); opts.onEditor(); };
   document.querySelectorAll('[data-back]').forEach((b) => (b.onclick = () => { sfx('back'); back?.(); }));
 
   function key(e) {

@@ -97,7 +97,7 @@ function region(m, units, r) {
 function summary(m, gridN = 0) {
   const st = M.stats(m), v = M.validate(m);
   const lines = [
-    `Harita "${m.name}" (id: ${m.id}) — bölge: ${M.regionLabel(m.region)} · tür: ${m.kind}`,
+    `Harita "${m.name}" (id: ${m.id}) — bölge: ${M.regionLabel(m.region)} · ${m.official ? 'RESMÎ (editörde kilitli, ana şifreyle kaydedilir)' : 'Çalışmalarım'} · tür: ${m.kind}`,
     `Boyut: ${m.size} × ${m.size} m, ızgara ${m.res}² (hücre ${(m.size / (m.res - 1)).toFixed(2)} m). x: ${-m.size / 2}..${m.size / 2} (batı→doğu), z: ${-m.size / 2}..${m.size / 2} (kuzey→güney).`,
     `Derinlik: ${st.minDepth} – ${st.maxDepth} m (ortalama ${st.meanDepth}). Kara: %${st.landPct}. Kaya zemin: %${st.rockPct}. Posidonia: %${st.seagrassPct}.`,
     `Nesneler (${st.objectTotal}): ${Object.entries(st.objects).map(([k, n]) => `${k} ${n}`).join(', ') || 'yok'}`,
@@ -287,8 +287,8 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
-    name: 'set_info', description: 'Ad, tür, açıklama, zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), balık yoğunluğu (fish 0..3), kaplumbağa, uzakta demirli süs teknesi (far_boat).',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' } } },
+    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), balık yoğunluğu (fish 0..3), kaplumbağa, uzakta demirli süs teknesi (far_boat).',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
   },
   {
     name: 'render_preview',
@@ -369,13 +369,13 @@ const HANDLERS = {
     const out = [];
     for (const f of fs.readdirSync(MAPS_DIR)) {
       if (!f.endsWith('.json')) continue;
-      try { const j = JSON.parse(fs.readFileSync(path.join(MAPS_DIR, f), 'utf8')); if (j.format === M.FORMAT) out.push({ r: M.REGIONS[j.region] ? j.region : '', t: `  ${j.id} — ${j.name} (${j.kind}, ${j.size} m, ${j.updated || ''})` }); } catch { /* bozuk */ }
+      try { const j = JSON.parse(fs.readFileSync(path.join(MAPS_DIR, f), 'utf8')); if (j.format === M.FORMAT) out.push({ r: !j.official ? 'calisma' : M.REGIONS[j.region] ? j.region : '', t: `  ${j.id} — ${j.name} (${j.kind}, ${j.size} m${j.official ? ', resmî' : `, bölge ${M.regionLabel(j.region)}`}, ${j.updated || ''})` }); } catch { /* bozuk */ }
     }
     if (!out.length) return text('Henüz harita yok. create_map ile başla.');
     const lines = [];
-    for (const r of [...Object.keys(M.REGIONS), '']) {
+    for (const r of [...Object.keys(M.REGIONS), '', 'calisma']) {
       const g = out.filter((o) => o.r === r);
-      if (g.length || r) lines.push(`${M.regionLabel(r || null)} (${g.length})`, ...g.map((o) => o.t));
+      if (g.length || (r && r !== 'calisma')) lines.push(`${M.regionLabel(r || null)} (${g.length})`, ...g.map((o) => o.t));
     }
     return text(lines.join('\n'));
   },
@@ -535,6 +535,7 @@ const HANDLERS = {
     if (a.fish !== undefined) m.life.fish = a.fish;
     if (a.turtle !== undefined) m.life.turtle = a.turtle;
     if (a.far_boat !== undefined) m.farBoat = !!a.far_boat;
+    if (a.official !== undefined) m.official = !!a.official;
     store(m);
     return text(summary(m));
   },

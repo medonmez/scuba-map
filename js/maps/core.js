@@ -62,7 +62,9 @@ export const WATER_DEFAULTS = {
 export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', algae: 'Yosunlu (yeşilimsi)', dark: 'Koyu (volkanik)' };
 // Dalış bölgeleri: haritalar menüde ve editörde bunlara göre gruplanır. Bölgesi olmayan harita "Diğer"de görünür.
 export const REGIONS = { kas: 'Kaş', bodrum: 'Bodrum', ibrice: 'İbrice' };
-export const regionLabel = (r) => REGIONS[r] || (r === 'egitim' ? 'Eğitim' : 'Diğer');
+export const regionLabel = (r) => REGIONS[r] || (r === 'egitim' ? 'Eğitim' : r === 'calisma' ? 'Çalışmalarım' : 'Diğer');
+// Resmî harita: bölge setinin sabit parçası; üzerine kaydetmek ana şifre ister. Değilse "Çalışmalarım"da durur.
+export const isOfficial = (m) => !!m?.official;
 const cleanRegion = (r) => (typeof r === 'string' && ID_RE.test(r) ? r : null);
 export const TEMPLATES = { flat: 'Düz kumluk', slope: 'Eğimli kıyı', reef: 'Resif ve kumluk', island: 'Ada ve sığlık' };
 
@@ -146,12 +148,12 @@ function regionWeight(region, x, z, feather) {
 export const fromNorm = (m, u, v) => [(u - 0.5) * m.size, (v - 0.5) * m.size];
 
 // ------------------------------------------------------------------ oluşturma
-export function createMap({ id, name, size = 200, res, depth = 14, template = 'flat', seed, description = '', kind = 'Özel', populate = true, region = null } = {}) {
+export function createMap({ id, name, size = 200, res, depth = 14, template = 'flat', seed, description = '', kind = 'Özel', populate = true, region = null, official = false } = {}) {
   size = clamp(Math.round(size), MIN_SIZE, MAX_SIZE);
   res = res ? clamp(Math.round(res), 33, 321) : autoRes(size);
   const n = res, half = size / 2, c = size / (n - 1);
   const m = {
-    format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region),
+    format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region), official: !!official,
     size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
     heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
     objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, turtle: true }, route: null,
@@ -823,7 +825,7 @@ export function mapToSite(m) {
     temp: w.temp, tempDeep: w.tempDeep, thermocline: w.thermocline,
     current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, sunElev: w.sunElev, sunAz: w.sunAz,
     deepTint: [0.05, 0.3, 0.5], suggestedSuit: suit, fishDensity: m.life?.fish ?? 1, particles: w.particles ?? 1,
-    custom: true, mapId: m.id, region: m.region || 'diger', shore: !!m.entry,
+    custom: true, mapId: m.id, region: m.official ? (m.region || 'diger') : 'calisma', official: !!m.official, shore: !!m.entry,
   };
 }
 
@@ -848,7 +850,7 @@ export function encode(m) {
     g8[k] = Math.round(clamp(m.seagrass[k], 0, 1) * 255);
   }
   return {
-    format: FORMAT, version: VERSION, id: m.id, name: m.name, kind: m.kind, description: m.description, ...(m.region ? { region: m.region } : {}),
+    format: FORMAT, version: VERSION, id: m.id, name: m.name, kind: m.kind, description: m.description, ...(m.region ? { region: m.region } : {}), ...(m.official ? { official: true } : {}),
     size: m.size, res: m.res, seed: m.seed, terrain: m.terrain, water: m.water, boat: m.boat, life: m.life,
     updated: new Date().toISOString(),
     heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
@@ -870,7 +872,7 @@ export function decode(j) {
   for (let k = 0; k < n; k++) heights[k] = h16[k] / 100;
   const toF = (b64) => { const b = b64 ? bytesFromB64(b64) : new Uint8Array(n); const f = new Float32Array(n); for (let k = 0; k < n; k++) f[k] = (b[k] || 0) / 255; return f; };
   return {
-    format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '', region: cleanRegion(j.region),
+    format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '', region: cleanRegion(j.region), official: !!j.official,
     size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', ...(j.terrain || {}) },
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s]) => ({ t, x, z, r, s })),

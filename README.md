@@ -1,16 +1,55 @@
-# Derinlik — Scuba Dalış Simülasyonu
+# Scuba Map
 
-Tarayıcıda çalışan, birinci şahıs, fizik ağırlıklı bir scuba dalış simülasyonu. Tekneden dev adımla suya girer, dalışı inişten yüzeye kadar kesintisiz yaşarsın.
+Gerçek dalış noktalarının 1:1 haritalarını kuran bir **harita editörü**. Haritalar aynı uygulamadaki **Derinlik** dalış simülasyonunda denenir: birinci şahıs, fizik ağırlıklı bir scuba dalışı. Tekneden ya da kıyıdan suya girer, dalışı inişten yüzeye kadar kesintisiz yaşarsın.
 
-## Çalıştırma
+> Uygulama adı (Scuba Map) çalışma adıdır; `js/brand.js` dosyasından değişir.
 
-ES modülleri `file://` üzerinden yüklenmediği için yerel bir sunucu gerekir:
+## Kurulum ve çalıştırma
+
+Gerekenler: **Python 3** (sunucu, ek paket yok), WebGL2 destekleyen güncel bir tarayıcı ve ilk açılışta internet (Three.js r160 jsDelivr'den yüklenir). MCP için ayrıca **Node.js 18+**.
 
 ```bash
-python3 tools/serve.py 8123
+git clone <depo-adresi> scuba-map
+cd scuba-map
+./start.sh
 ```
 
-Ardından <http://localhost:8123> adresini aç. Three.js (r160) jsDelivr'den yüklenir, bu yüzden ilk açılışta internet gerekir. WebGL2 destekleyen güncel bir tarayıcı gerekir.
+`./start.sh` sunucuyu başlatır ve tarayıcıda <http://localhost:8123> adresini açar. Port doluysa sıradaki boş portu kullanır. Durdurmak için Ctrl+C.
+
+Başka yollar:
+
+- **macOS:** Finder'da `start.command` dosyasına çift tıkla. İlk seferde macOS onay isteyebilir: sağ tık → Aç.
+- **Windows:** `start.bat` dosyasına çift tıkla.
+- **Elle:** `python3 tools/serve.py [port] [--open] [--host 0.0.0.0]` ya da `npm start`.
+
+ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğrudan açma, sunucuyu kullan. Sunucu ayrıca haritaları `maps/` klasörüne kaydeder. Sunucu yoksa (statik barındırma) haritalar tarayıcıya kaydedilir.
+
+## Uygulamanın düzeni
+
+- Uygulama **harita editörüyle** açılır. Harita açık değilken ortada **başlangıç ekranı** görünür:
+  - **Başlat:** Yeni harita, Harita aç, Bilgisayardan yükle (.json) ve Dalış simülasyonu.
+  - **Son açılanlar.**
+  - **Resmî haritalar** bölgelere göre (Kaş, Bodrum, İbrice), derinlik önizlemeli kartlarla.
+  - **Çalışmalarım.**
+- Haritalar her açılışta **Derinlik** görünümünde başlar: renk bantları, eş derinlik çizgileri ve ızgara. Doğal ve Net görünümlere üst çubuktan ya da Tab ile geçilir.
+- Sol üstteki **Menü**, Derinlik dalış simülasyonunun menüsünü açar: Dalışa Başla, Dalış Noktaları, Ayarlar, Kontroller.
+  - Oradan sol üstteki **Harita Editörüne Dön** ya da **Esc** ile editöre dönülür.
+  - Açık harita, kaydedilmemiş değişiklikleri ve geri al geçmişiyle olduğu gibi kalır.
+- Sol üstteki **Scuba Map** yazısı açık haritayı kapatır ve başlangıç ekranına döner. Aynı iş **Dosya → Haritayı kapat** ile de yapılır.
+
+### Resmî haritalar ve Çalışmalarım
+
+- **Resmî haritalar** (`"official": true`) bölgelerin sabit setidir ve kilitlidir.
+  - Üst çubukta adın altında **Resmî** rozeti görünür.
+  - **Kaydet**'e basınca iki seçenek sunulur: **ana şifreyle** üzerine yaz ya da **Kopyasını kaydet** ile ayrı bir harita olarak Çalışmalarım'a al.
+  - Şifre bir kez doğru girilince oturum boyunca hatırlanır (rozet: "kilit açık"). Rozete tıklayınca yeniden kilitlenir.
+  - Resmî bir haritayı silmek de ana şifre ister.
+- **Çalışmalarım**: kopyalar, yeni haritalar ve bilgisayardan yüklenen dosyalar. Bunlar serbestçe kaydedilir.
+  - **Dosya → Resmî haritalara ekle** (ana şifre) bir çalışmayı seçilen bölgenin resmî haritası yapar.
+- Kilidi sunucu uygular: şifresiz yazma ve silme istekleri 403 alır.
+  - Şifre kodda düz metin olarak durmaz (SHA-256 özeti, `js/brand.js` ve `tools/serve.py`).
+  - Sunucu tarafında `DERINLIK_MAP_PASSWORD` ortam değişkeniyle değiştirilebilir. Tarayıcı yedeği için `js/brand.js` dosyasındaki özeti de güncelle.
+  - Bu kilit kazara üzerine yazmayı önler; güvenlik sınırı değildir. Dosyalara erişimi olan herkes onları değiştirebilir.
 
 ## Kontroller
 
@@ -34,8 +73,8 @@ Ardından <http://localhost:8123> adresini aç. Three.js (r160) jsDelivr'den yü
 
 ## Arayüz
 
-- Dalış noktaları **bölgelere** ayrılır: Eğitim (yerleşik noktalar), Kaş, Bodrum, İbrice ve bölgesiz haritalar için Diğer. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir; editördeki Haritalarım listesi de aynı gruplamayı kullanır. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
-- Açılışta canlı su altı arka planlı bir menü var: **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
+- Dalış noktaları **bölgelere** ayrılır: Eğitim (yerleşik noktalar), Kaş, Bodrum, İbrice (resmî haritalar) ve Çalışmalarım. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
+- Simülasyonun canlı su altı arka planlı bir menüsü var (editörde **Menü**): **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
 - Sol altta yalnız derinlik silik olarak hep görünür; belirgin iniş/çıkışta üstünde dikey hız, emniyet beklemesinde geri sayım, NDL azalınca ya da dekoda kısa bir satır belirir.
 - BC göstergesi (yelek, doluluk, akış okları ve denge noktası) yalnız **Q/E** kullanılırken; hava göstergesi suya girişte, her 50 bar düşüşte ve rezervde; kulak göstergesi basınç farkı oluşunca ya da **V**'ye basınca belirir.
 - **Dalış bilgisayarı** (Bühlmann ZHL-16C + GF) dört ekranlıdır: **Ana** (derinlik, dk:sn dalış süresi, NDL/emniyet/deko, çıkış hızı yayı, maks/sıcaklık/pO₂), **Pusula** (sayısal yön, kaydedilebilir rota ve ters rota, sapma), **Deko** (GF99, SurfGF, tavan, TTS, 16 dokunun yük grafiği) ve **Profil** (derinlik–zaman grafiği, maks/ort/süre/su sıcaklığı).
@@ -47,10 +86,18 @@ Ardından <http://localhost:8123> adresini aç. Three.js (r160) jsDelivr'den yü
 
 ## Harita editörü
 
-Ana menüde **Harita Editörü**. Haritalar `maps/<id>.json` olarak kaydedilir ve **Dalış Noktaları** listesine eklenir. Sunucu yoksa tarayıcıya kaydedilir.
+Haritalar `maps/<id>.json` olarak kaydedilir ve simülasyonun **Dalış Noktaları** listesine eklenir. Sunucu yoksa tarayıcıya kaydedilir.
 
-- **Üst çubuk:** Harita adı, görünüm (Doğal / Net / Derinlik, Tab ile geçilir), üstten bak (**T**), ortala (**F**), geri al / yinele, **Dosya** menüsü, **Kaydet** (kaydedilmemiş değişiklik varsa turuncu yanar) ve **Dalışı dene**.
-- **Dosya menüsü:** Yeni harita, Haritalarım (aç / sil), Kopyasını kaydet (yeni adla ayrı harita), Bilgisayara indir / Bilgisayardan yükle (`.json`; yedek ve paylaşım için). Görüntü ya da `.json` dosyasını pencereye sürükleyip bırakmak da olur.
+- **Üst çubuk:**
+  - Solda **Menü** ve uygulama adı.
+  - Harita adı ve altında Resmî / Çalışmalarım rozeti.
+  - Görünüm (Derinlik / Net / Doğal, Tab ile geçilir), üstten bak (**T**), ortala (**F**), geri al / yinele.
+  - **Dosya** menüsü, **Kaydet** (kaydedilmemiş değişiklik varsa turuncu yanar; resmî haritada kilit simgesi) ve **Dalışı dene**.
+- **Dosya menüsü:**
+  - Yeni harita ve Haritalar (resmî haritalar bölgelere göre ve Çalışmalarım; aç / sil).
+  - Kopyasını kaydet (yeni adla Çalışmalarım'a), Resmî haritalara ekle, Haritayı kapat.
+  - Bilgisayara indir / Bilgisayardan yükle (`.json`; yedek ve paylaşım için).
+  - Görüntü ya da `.json` dosyasını pencereye sürükleyip bırakmak da olur.
 - **Kamera:** Sağ tık döndürür, orta tık / WASD kaydırır, tekerlek yakınlaştırır. Kamera zeminin altına inmez. Sol üstteki pusula kuzeyi gösterir. Alt çubuğun solunda kameranın derinliği ve dibe uzaklığı görünür.
   - **Uçuş (G):** oyun gibi serbest kamera. Sağ tık basılıyken etrafa bak, WASD ile bakılan yöne ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri. Hız yüksekliğe göre ayarlanır; uçarken araçlar (fırça, yerleştirme) kullanılabilir.
   - **Su altı bakışı (H):** imlecin altındaki noktaya dalgıç gözüyle iner; oyundaki ışık, renk, sis ve geniş açılı maske görünümüyle etrafa bakıp yavaşça yüzebilirsin (WASD, Q/E, sağ tık). Dalışı dene'ye girmeden bir noktanın gerçekte nasıl görüneceğini kontrol etmek için. H ya da Esc önceki kameraya döner.
@@ -86,7 +133,23 @@ Ana menüde **Harita Editörü**. Haritalar `maps/<id>.json` olarak kaydedilir v
 
 ## Agent ile harita (MCP)
 
-`tools/mcp/derinlik-maps.mjs` bağımlılıksız bir MCP sunucusudur; proje kökündeki `.mcp.json` ile Claude Code'a tanıtılır. Claude Code'u bu klasörde ilk açışta sunucuyu onaylaman gerekir.
+`tools/mcp/derinlik-maps.mjs` bağımlılıksız bir MCP sunucusudur (yalnız Node.js 18+, `npm install` gerekmez). Depoyla birlikte gelir.
+
+**Claude Code** için kurulum gerekmez. Depoyu klonladıktan sonra Claude Code'u proje klasöründe aç:
+
+- Kökteki `.mcp.json` sunucuyu tanıtır. İlk açışta "derinlik-maps" sunucusunu onaylaman yeter.
+- `.claude/skills/derinlik-harita` becerisi de depoyla gelir.
+- Çalıştığını görmek için `/mcp` komutunu kullan.
+
+**Claude Desktop** ya da başka bir MCP istemcisi için yapılandırmaya şunu ekle; yolu kendi klon yolunla değiştir:
+
+```json
+{ "mcpServers": { "derinlik-maps": { "command": "node", "args": ["/tam/yol/scuba-map/tools/mcp/derinlik-maps.mjs"] } } }
+```
+
+Sunucu haritaları kendi klasöründeki `maps/` dizinine yazar. Elle denemek için `npm run mcp` stdio üzerinden konuşur.
+
+MCP dosyalara doğrudan yazar, ana şifre sormaz. `create_map` haritayı Çalışmalarım'da açar; `set_info official:true` haritayı resmî yapar.
 
 **Harita yapma bilgisi sunucunun içindedir** (`tools/mcp/guides/*.md`). Her MCP istemcisi bu rehberlere üç yoldan ulaşır:
 
@@ -120,7 +183,7 @@ Araçlar: `guide`, `list_maps`, `get_map`, `create_map`, `register_image`, `imag
 
 Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni araçların istemcide görünmesi için ise istemciyi (Claude Code) yeniden başlatmak gerekir.
 
-`maps/ornek-koy.json` bu araçlarla izobatlardan üretilmiş bir örnek Akdeniz koyudur; `maps/oasis-banko.json` ise uydu + çizimden kurulmuş gerçek bir Kaş dalış noktasıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
+`maps/oasis-banko.json` (Kaş) ve `maps/ibrice-cennet.json` (İbrice) uydu + çizimden bu araçlarla kurulmuş gerçek dalış noktalarıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
 
 ## Modelin özü
 
@@ -137,11 +200,11 @@ Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni ar
 ## Testler
 
 ```bash
-node tests/physics.test.mjs
+npm test
 ```
 
 NDL tablosunu, deko planını, önerilen ağırlıkla nötrlüğü, fin hızını ve SAC'ı gerçekçi aralıklarla karşılaştırır.
 
 ## Hata ayıklama
 
-Tarayıcı konsolunda `__sim` nesnesi var: `__sim.openEditor()`, `__sim.teleport(derinlik, yaw, pitch, x, z)`, `__sim.look(yaw, pitch)`, `__sim.cam = { p: [x,y,z], l: [x,y,z] }` (serbest kamera, `null` ile kapanır), `__sim.bench()`, `__sim.diver`, `__sim.comp`.
+Tarayıcı konsolunda `__sim` nesnesi var: `__sim.openEditor()`, `__sim.editor`, `__sim.teleport(derinlik, yaw, pitch, x, z)`, `__sim.look(yaw, pitch)`, `__sim.cam = { p: [x,y,z], l: [x,y,z] }` (serbest kamera, `null` ile kapanır), `__sim.bench()`, `__sim.diver`, `__sim.comp`.

@@ -73,4 +73,4 @@
 1. `validate_map`: uyarıları düzelt.
 2. `render_preview mode:"layers"`: varsa `compare:{ref}` ekle. `save_path:"maps/<id>-onizleme.png"` ile kaydet.
 3. Kullanıcıya önizlemeyi göster ve kalan belirsizlikleri söyle.
-4. Haritanın yerini söyle: oyunda **Dalış Noktaları**, editörde **Dosya → Haritalarım**. Oyun açıksa sayfa yenilenmeli.
+4. Bölge haritası olarak bittiyse `set_info official:true region:"…"` ile resmî yap. Haritanın yerini söyle: editörün başlangıç ekranında (resmîyse bölgesinin altında, değilse Çalışmalarım'da) ve **Menü → Dalış Noktaları**'nda. Uygulama açıksa sayfa yenilenmeli.

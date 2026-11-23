@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
+import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -20,6 +21,14 @@ const ICON = {
   fly: 'M3 11l18-7-7 18-2.5-8.5z',
   diver: 'M4 10a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3h-2.5l-1.5-2h-2l-1.5 2H7a3 3 0 0 1-3-3zM12 15v5',
   mini: 'M4 4h16v16H4zM4 12h16M12 4v16',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  plus: 'M12 5v14M5 12h14',
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  upload: 'M12 15V4m0 0-4 4m4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
+  play: 'M7 4.5v15l12.5-7.5z',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  unlock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 6.9-.8',
+  logo: 'M2 9c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-.5M2 14c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-.5M12 18v3m-2-1.5 2 1.5 2-1.5',
 };
 
 const TOOLS = [
@@ -188,11 +197,14 @@ function setLine(l, pts) {
 
 const PREF_KEY = 'derinlik.editor';
 const REF_KEY = (id) => `derinlik.ref.${id}`;
+const RECENT_KEY = 'derinlik.recent';
 
 export function createEditor(engine) {
   const { camera, canvas } = engine;
   let root = null, controls = null, map = null, world = null;
-  let tool = 'raise', view = 'clear', active = false, dirty = false, onDisk = false;
+  let tool = 'raise', view = 'depth', active = false, dirty = false, onDisk = false;
+  // Ana şifre bu oturumda bir kez doğru girildiyse hatırlanır (yalnız bellekte); camSave: Menü'ye geçerken kamera
+  let unlockPw = null, camSave = null;
   const brush = {
     radius: 8, strength: 0.5, falloff: 0.6, flatMode: 'pick', target: 10,
     rampMode: 'terrain', rampFrom: 5, rampTo: 20, rampStrength: 1,
@@ -289,37 +301,44 @@ export function createEditor(engine) {
     root.id = 'editor';
     root.innerHTML = `
       <header class="ed-top">
-        <button class="ed-btn ed-back" data-act="menu" title="Ana menüye dön (Esc)">‹ Menü</button>
-        <div class="ed-title">
+        <button class="ed-menubtn" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller. Açık harita olduğu gibi kalır.">${ico(ICON.menu)}<span>Menü</span></button>
+        <div class="ed-brand" data-act="home" title="Başlangıç ekranı (açık haritayı kapatır)">${ico(ICON.logo)}<b>${APP_NAME}</b></div>
+        <div class="ed-title ed-mapbar">
           <input id="edName" class="ed-name" maxlength="48" spellcheck="false" aria-label="Harita adı" title="Harita adı — değiştirmek için tıkla">
-          <span id="edMeta" class="ed-meta"></span>
+          <span class="ed-metarow"><button id="edLock" class="ed-lock" data-act="lockInfo"></button><span id="edMeta" class="ed-meta"></span></span>
         </div>
-        <div class="ed-seg" id="edView" role="group" aria-label="Görünüm">
+        <div class="ed-seg ed-mapbar" id="edView" role="group" aria-label="Görünüm">
           <button data-view="natural" title="Oyundaki görünüm: su rengi, sis, ışık (Tab)">Doğal</button>
           <button data-view="clear" title="Sissiz, net görünüm (Tab)">Net</button>
           <button data-view="depth" title="Renk bantları, eş derinlik çizgileri ve 10 m ızgara (Tab)">Derinlik</button>
         </div>
+        <span class="ed-mapbar ed-icos">
         <button class="ed-ico" data-act="top" title="Üstten bak (T)">${ico(ICON.top)}</button>
         <button class="ed-ico" data-act="frame" title="Haritayı ortala (F)">${ico(ICON.frame)}</button>
         <button class="ed-ico" data-act="fly" id="edFlyBtn" title="Uçuş modu (G): sağ tık basılı bak, WASD ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri">${ico(ICON.fly)}</button>
         <button class="ed-ico" data-act="diver" id="edDiverBtn" title="Su altı bakışı (H): imlecin altındaki noktaya dalgıç gözüyle in, oyundaki ışık ve renklerle etrafa bak">${ico(ICON.diver)}</button>
         <button class="ed-ico" data-act="mini" id="edMiniBtn" title="Mini harita (N)">${ico(ICON.mini)}</button>
+        </span>
         <div class="ed-spacer"></div>
+        <span class="ed-mapbar ed-icos">
         <button class="ed-ico" data-act="undo" id="edUndo" title="Geri al (Ctrl+Z)">${ico(ICON.undo)}</button>
         <button class="ed-ico" data-act="redo" id="edRedo" title="Yinele (Ctrl+Shift+Z)">${ico(ICON.redo)}</button>
+        </span>
         <div class="ed-dd">
           <button class="ed-btn" data-act="file" aria-haspopup="menu" aria-expanded="false">Dosya ${ico(ICON.caret)}</button>
           <div class="ed-menu hidden" id="edMenu" role="menu">
             <button role="menuitem" data-act="new"><b>Yeni harita…</b><small>Boş ya da hazır şablondan başla</small></button>
-            <button role="menuitem" data-act="open"><b>Haritalarım…</b><small>Kayıtlı bir haritayı aç ya da sil</small></button>
-            <button role="menuitem" data-act="saveas"><b>Kopyasını kaydet…</b><small>Bu haritayı yeni adla ayrı bir harita olarak sakla</small></button>
+            <button role="menuitem" data-act="open"><b>Haritalar…</b><small>Resmî haritaları ve Çalışmalarım'ı aç ya da sil</small></button>
+            <button role="menuitem" data-act="saveas" class="ed-needmap"><b>Kopyasını kaydet…</b><small>Yeni adla Çalışmalarım'a ayrı bir harita olarak sakla</small></button>
+            <button role="menuitem" data-act="publish" class="ed-needmap ed-onlywork"><b>Resmî haritalara ekle…</b><small>Bu çalışmayı bölgenin resmî haritası yap (ana şifre)</small></button>
+            <button role="menuitem" data-act="closeMap" class="ed-needmap"><b>Haritayı kapat</b><small>Başlangıç ekranına dön</small></button>
             <div class="ed-msep">Dosya olarak taşı</div>
-            <button role="menuitem" data-act="export"><b>Bilgisayara indir (.json)</b><small>Yedek almak ya da başkasıyla paylaşmak için</small></button>
+            <button role="menuitem" data-act="export" class="ed-needmap"><b>Bilgisayara indir (.json)</b><small>Yedek almak ya da başkasıyla paylaşmak için</small></button>
             <button role="menuitem" data-act="import"><b>Bilgisayardan yükle (.json)</b><small>İndirilmiş bir harita dosyasını editörde aç</small></button>
           </div>
         </div>
-        <button class="ed-save" data-act="save" id="edSave"></button>
-        <button class="ed-go" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">Dalışı dene</button>
+        <button class="ed-save ed-mapbar" data-act="save" id="edSave"></button>
+        <button class="ed-go ed-mapbar" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">${ico(ICON.play)}Dalışı dene</button>
       </header>
       <nav class="ed-tools" id="edTools" aria-label="Araçlar">${TOOLS.map((g) => `<div class="ed-group"><span>${g.group}</span>${g.items.map((t) => `
         <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em><kbd>${t.key}</kbd></button>`).join('')}</div>`).join('')}
@@ -334,6 +353,7 @@ export function createEditor(engine) {
       <div class="ed-mini" id="edMini" title="Tıkla ya da sürükle: kamerayı oraya götür"><canvas id="edMiniBase" width="256" height="256"></canvas><canvas id="edMiniOv"></canvas></div>
       <div class="ed-flyhud hidden" id="edFlyHud"></div>
       <div class="ed-ask hidden" id="edAsk"><label for="edAskIn">Derinlik</label><input id="edAskIn" type="number" step="0.5" min="-5" max="400"><span>m</span><small>Enter: tamam · Esc: vazgeç</small></div>
+      <section class="ed-welcome hidden" id="edWelcome" aria-label="Başlangıç"></section>
       <div class="ed-modal hidden" id="edModal"></div>
       <input type="file" id="edFile" accept=".json,application/json" hidden>
       <input type="file" id="edImg" accept="image/*" hidden>`;
@@ -363,13 +383,20 @@ export function createEditor(engine) {
   }
 
   function setMeta() {
+    if (!map) return;
     const nm = $('#edName', root);
     if (document.activeElement !== nm) nm.value = map.name;
+    const off = !!map.official, lk = $('#edLock', root);
+    lk.className = 'ed-lock' + (off ? (unlockPw ? ' open' : ' shut') : ' work');
+    lk.innerHTML = off ? `${ico(unlockPw ? ICON.unlock : ICON.lock)}Resmî${unlockPw ? ' · kilit açık' : ''}` : 'Çalışmalarım';
+    lk.title = off ? (unlockPw ? 'Resmî harita — bu oturumda ana şifre girildi, Kaydet doğrudan üzerine yazar' : 'Resmî harita — üzerine kaydetmek ana şifre ister; değişiklikleri Kopyasını kaydet ile Çalışmalarım\'a alabilirsin')
+      : 'Senin çalışman — serbestçe kaydedilir. Dosya → Resmî haritalara ekle ile bölgenin resmî haritası yapılabilir.';
     $('#edMeta', root).textContent = `${M.regionLabel(map.region)} · ${map.size} × ${map.size} m · ${map.objects.length} nesne`;
     const sb = $('#edSave', root);
     sb.classList.toggle('dirty', dirty);
-    sb.innerHTML = dirty ? '<i></i>Kaydet' : onDisk ? `${ico(ICON.check)}Kaydedildi` : 'Kaydet';
-    sb.title = `maps/${map.id}.json dosyasına kaydeder (Ctrl+S)`;
+    sb.innerHTML = (off && !unlockPw ? ico(ICON.lock) : '') + (dirty ? '<i></i>Kaydet' : onDisk ? `${ico(ICON.check)}Kaydedildi` : 'Kaydet');
+    sb.title = off && !unlockPw ? `Resmî harita: maps/${map.id}.json üzerine kaydetmek ana şifre ister (Ctrl+S)` : `maps/${map.id}.json dosyasına kaydeder (Ctrl+S)`;
+    root.querySelector('[data-act="publish"]')?.classList.toggle('hidden', off);
     miniDirty();
   }
   function updateUndoUi() {
@@ -515,7 +542,7 @@ export function createEditor(engine) {
     } else if (tool === 'info') {
       const st = M.stats(map), v = M.validate(map);
       h += sec('Bölge') + chips('region', [...Object.entries(M.REGIONS), ['', 'Yok']], map.region || '')
-        + note('Haritalarım listesinde ve oyundaki dalış noktası seçiminde bu bölgenin altında görünür.')
+        + note(map.official ? 'Resmî harita: haritalar listesinde ve oyundaki dalış noktası seçiminde bu bölgenin altında görünür.' : 'Çalışmalarım\'da durur; bölge, Resmî haritalara ekle denildiğinde hangi bölgeye gireceğini belirler.')
         + sec('Bilgi') + `<label class="ed-field"><span>Tür</span><input data-k="kind" value="${esc(map.kind)}" maxlength="24" placeholder="Koy, banko, duvar…"></label>
         <label class="ed-field"><span>Açıklama</span><textarea data-k="description" rows="4" maxlength="400" placeholder="Dalış noktaları listesinde görünür">${esc(map.description)}</textarea></label>
         <p class="ed-note">Dosya: <code>maps/${esc(map.id)}.json</code></p>`
@@ -1608,9 +1635,10 @@ export function createEditor(engine) {
   }
 
   async function onClick(e) {
-    const b = e.target.closest('button');
     if (!e.target.closest('.ed-dd')) closeMenu();
+    const b = e.target.closest('button, [data-act]');
     if (!b || b.disabled) return;
+    if (b.dataset.openmap) return openById(b.dataset.openmap);
     if (b.dataset.tool) return setTool(b.dataset.tool);
     if (b.dataset.view) { view = b.dataset.view; applyView(); return; }
     if (b.dataset.settype) return setSelType(b.dataset.settype);
@@ -1625,13 +1653,18 @@ export function createEditor(engine) {
     const act = b.dataset.act;
     if (!act) return;
     if (act !== 'file') closeMenu();
+    if (!map && b.closest('.ed-needmap, .ed-mapbar')) return;
     switch (act) {
       case 'file': {
         const open = menuEl().classList.toggle('hidden') === false;
         b.setAttribute('aria-expanded', String(open));
         return;
       }
-      case 'menu': return confirmLeave(() => engine.exitToMenu());
+      case 'menu': return engine.exitToMenu();
+      case 'home': return map ? confirmLeave(closeMap) : undefined;
+      case 'closeMap': return confirmLeave(closeMap);
+      case 'publish': return publishDialog();
+      case 'lockInfo': return lockInfo();
       case 'top': return topView();
       case 'fly': return toggleFly();
       case 'diver': return diverPrev ? exitDiver() : enterDiver();
@@ -1675,12 +1708,84 @@ export function createEditor(engine) {
     }
   }
 
-  async function save() {
+  // Resmî haritanın üzerine yalnız ana şifreyle yazılır; şifre yoksa seçenekler sorulur (şifre / kopya / vazgeç)
+  async function save({ password } = {}) {
+    if (!map) return;
+    const pw = password || unlockPw;
+    if (map.official && !pw) return lockedDialog();
     try {
-      const where = await engine.saveMap(map);
-      dirty = false; onDisk = true; setMeta();
+      const where = await engine.saveMap(map, { password: pw });
+      if (password) unlockPw = password;
+      dirty = false; onDisk = true; setMeta(); pushRecent(map.id);
       toast(where === 'server' ? `Kaydedildi: maps/${map.id}.json` : 'Sunucu yok — tarayıcıya kaydedildi', where === 'server' ? 'good' : '');
-    } catch (err) { toast('Kaydedilemedi: ' + err.message, 'bad'); }
+    } catch (err) {
+      if (err.locked) { unlockPw = null; setMeta(); return lockedDialog(true); }
+      toast('Kaydedilemedi: ' + err.message, 'bad');
+    }
+  }
+
+  // Ana şifre penceresi: doğrulanınca onOk(pw); extra = ek düğmeler [[etiket, fn], ...]
+  function passwordModal({ title, body, okLabel, wrong = false, extra = [] }, onOk) {
+    modal(`<h3>${title}</h3>${body}
+      <label class="ed-field"><span>Ana şifre</span><input name="pw" type="password" autocomplete="off" spellcheck="false"></label>
+      <p class="ed-note bad ed-pwerr${wrong ? '' : ' hidden'}">Şifre yanlış.</p>
+      <div class="ed-actions"><button class="ed-go" data-a="ok">${ico(ICON.unlock)}${okLabel}</button>${extra.map(([l], i) => `<button class="ed-btn" data-x="${i}">${l}</button>`).join('')}<button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
+      const inp = md.querySelector('[name="pw"]'), err = md.querySelector('.ed-pwerr');
+      const go = async () => {
+        if (!(await engine.verifyPassword(inp.value))) { err.classList.remove('hidden'); inp.select(); return; }
+        close(); onOk(inp.value.replace(/\s+/g, ''));
+      };
+      md.querySelector('[data-a="ok"]').onclick = go;
+      inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') close(); });
+      extra.forEach(([, fn], i) => { md.querySelector(`[data-x="${i}"]`).onclick = () => { close(); fn(); }; });
+      setTimeout(() => inp.focus(), 0);
+    });
+  }
+
+  function lockedDialog(wrong = false) {
+    passwordModal({
+      title: 'Resmî harita', okLabel: 'Şifreyle üzerine kaydet', wrong,
+      body: `<p><b>${esc(map.name)}</b>, ${esc(M.regionLabel(map.region))} bölgesinin resmî haritası; dosyası kilitli. Değişikliklerini ayrı bir harita olarak <b>Çalışmalarım</b>'a kaydedebilir ya da ana şifreyle resmî haritanın üzerine yazabilirsin.</p>`,
+      extra: [['Kopyasını kaydet…', saveAsDialog]],
+    }, (pw) => save({ password: pw }));
+  }
+
+  function lockInfo() {
+    if (!map) return;
+    if (!map.official) {
+      return modal(`<h3>Çalışmalarım</h3><p><b>${esc(map.name)}</b> senin çalışman: <b>Kaydet</b> doğrudan <code>maps/${esc(map.id)}.json</code> dosyasına yazar.</p>
+        <p>Bölgenin sabit haritaları arasına almak için <b>Dosya → Resmî haritalara ekle</b> (ana şifre).</p>
+        <div class="ed-actions"><button class="ed-go" data-a="pub">Resmî haritalara ekle…</button><button class="ed-btn" data-close>Tamam</button></div>`, (md, close) => {
+        md.querySelector('[data-a="pub"]').onclick = () => { close(); publishDialog(); };
+      });
+    }
+    if (unlockPw) {
+      return modal(`<h3>Kilit açık</h3><p>Bu oturumda ana şifre girildi; resmî haritalarda <b>Kaydet</b> doğrudan üzerine yazar.</p>
+        <div class="ed-actions"><button class="ed-go" data-a="lock">${ico(ICON.lock)}Yeniden kilitle</button><button class="ed-btn" data-close>Tamam</button></div>`, (md, close) => {
+        md.querySelector('[data-a="lock"]').onclick = () => { unlockPw = null; close(); setMeta(); toast('Resmî haritalar yeniden kilitlendi'); };
+      });
+    }
+    passwordModal({
+      title: 'Resmî harita', okLabel: 'Kilidi aç',
+      body: `<p><b>${esc(map.name)}</b> kilitli. Ana şifreyi girersen bu oturum boyunca resmî haritalara doğrudan kaydedebilirsin.</p>`,
+    }, (pw) => { unlockPw = pw; setMeta(); toast('Kilit açıldı — Kaydet resmî haritanın üzerine yazar', 'good'); });
+  }
+
+  function publishDialog() {
+    if (!map || map.official) return;
+    const regs = Object.entries(M.REGIONS);
+    passwordModal({
+      title: 'Resmî haritalara ekle', okLabel: 'Resmî yap ve kaydet',
+      body: `<p><b>${esc(map.name)}</b> seçtiğin bölgenin resmî haritaları arasına girer ve kilitlenir.</p>
+        <label class="ed-field"><span>Bölge</span><select name="preg">${regs.map(([k, l]) => `<option value="${k}" ${k === (map.region || regs[0][0]) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`,
+    }, async (pw) => {
+      const reg = $('#edModal', root).querySelector('[name="preg"]')?.value;
+      if (reg) map.region = reg;
+      if (!map.region) map.region = regs[0][0];
+      map.official = true; dirty = true;
+      await save({ password: pw });
+      if (dirty) { map.official = false; setMeta(); } else { renderPanel(); toast(`${map.name} artık ${M.regionLabel(map.region)} bölgesinin resmî haritası`, 'good'); }
+    });
   }
 
   function exportMap() {
@@ -1694,8 +1799,9 @@ export function createEditor(engine) {
   async function importFile(f) {
     try {
       const m = M.decode(JSON.parse(await f.text()));
+      m.official = false;   // dışarıdan gelen dosya Çalışmalarım'a girer; resmî yapmak ana şifre ister
       load(m, false); dirty = true; setMeta();
-      toast(`${m.name} yüklendi — saklamak için Kaydet`);
+      toast(`${m.name} yüklendi — Çalışmalarım'a saklamak için Kaydet`);
     } catch (err) { toast('Dosya okunamadı: ' + err.message, 'bad'); }
   }
   function onImport(e) {
@@ -1751,6 +1857,7 @@ export function createEditor(engine) {
       <label class="ed-field"><span>Boyut</span><select name="size">${[200, 250, 300, 350, 400].map((s) => `<option value="${s}" ${s === 200 ? 'selected' : ''}>${s} × ${s} m</option>`).join('')}</select></label>
       <label class="ed-field"><span>Başlangıç</span><select name="template">${Object.entries(M.TEMPLATES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
       <p class="ed-note" id="edTdesc">${TDESC.flat}</p>
+      <p class="ed-note">Yeni harita <b>Çalışmalarım</b>'a kaydedilir. Bölgenin resmî haritası yapmak için sonra Dosya → Resmî haritalara ekle.</p>
       <label class="ed-field"><span>Temel derinlik (m)</span><input name="depth" type="number" min="3" max="40" value="14"></label>
       <div class="ed-actions"><button class="ed-go" data-a="create">Oluştur</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
       const v = (n) => md.querySelector(`[name="${n}"]`).value;
@@ -1758,48 +1865,149 @@ export function createEditor(engine) {
       md.querySelector('[data-a="create"]').onclick = async () => {
         const id = await uniqueId(v('name'));
         const m = M.createMap({ id, name: v('name').trim() || 'Yeni koy', size: +v('size'), template: v('template'), depth: clamp(+v('depth') || 14, 3, 40), region: v('region') || null });
-        close(); load(m, false); dirty = true; setMeta();
+        close(); load(m, false); dirty = true; setMeta(); frameCamera();
       };
     });
   }
 
   function saveAsDialog() {
-    modal(`<h3>Kopyasını kaydet</h3><p>Harita yeni adla ayrı bir dosya olarak saklanır; <b>${esc(map.name)}</b> olduğu gibi kalır. Bundan sonra kopya üzerinde çalışırsın.</p>
+    if (!map) return;
+    modal(`<h3>Kopyasını kaydet</h3><p>Harita yeni adla <b>Çalışmalarım</b>'a ayrı bir dosya olarak kaydedilir; <b>${esc(map.name)}</b> olduğu gibi kalır. Bundan sonra kopya üzerinde çalışırsın.</p>
       <label class="ed-field"><span>Yeni ad</span><input name="name" value="${esc(map.name)} kopya" maxlength="48"></label>
       <div class="ed-actions"><button class="ed-go" data-a="ok">Kaydet</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
       md.querySelector('[data-a="ok"]').onclick = async () => {
         const name = md.querySelector('[name="name"]').value.trim() || `${map.name} kopya`;
-        map.id = await uniqueId(name); map.name = name;
+        map.id = await uniqueId(name); map.name = name; map.official = false;
         close(); persistRef(true); await save();
       };
     });
   }
 
+  // Haritalar ikiye ayrılır: resmî haritalar (bölgelere göre, kilitli) ve Çalışmalarım (kopyalar, yeni haritalar)
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'tr');
+  function groupMaps(list) {
+    const regs = Object.keys(M.REGIONS);
+    const official = list.filter((m) => m.official);
+    return {
+      regions: [...regs, ''].map((r) => [r, official.filter((m) => (regs.includes(m.region) ? m.region : '') === r).sort(byName)]).filter(([r, ms]) => r || ms.length),
+      work: list.filter((m) => !m.official).sort((a, b) => String(b.updated).localeCompare(String(a.updated))),
+    };
+  }
+
+  async function openById(id) {
+    const go = async () => {
+      try { const m = await engine.loadMap(id); $('#edModal', root).classList.add('hidden'); load(m, true); } catch (err) { toast(err.message, 'bad'); }
+    };
+    return map && map.id !== id ? confirmLeave(go) : map ? undefined : go();
+  }
+
   async function openDialog() {
-    const list = await engine.listMaps();
-    // Bölgelere göre grupla: önce tanımlı bölgeler (sırasıyla), sonra bölgesizler
-    const order = [...Object.keys(M.REGIONS), ''];
-    const groups = order.map((r) => [r, list.filter((m) => (M.REGIONS[m.region] ? m.region : '') === r).sort((a, b) => String(a.name).localeCompare(String(b.name), 'tr'))]);
-    const item = (m) => `<li class="${m.id === map.id ? 'cur' : ''}"><b>${esc(m.name)}</b><small>${esc(m.kind || '')} · ${m.size} m · ${m.local ? 'tarayıcıda' : `maps/${esc(m.id)}.json`}${m.updated ? ' · ' + new Date(m.updated).toLocaleString('tr') : ''}</small>
-      <span><button class="ed-btn" data-open="${esc(m.id)}">Aç</button><button class="ed-btn danger" data-del="${esc(m.id)}">Sil</button></span></li>`;
-    const body = groups.filter(([r, ms]) => r || ms.length).map(([r, ms]) => `<h4 class="ed-group">${esc(M.regionLabel(r || null))}<small>${ms.length} harita</small></h4>`
-      + (ms.length ? `<ul class="ed-list">${ms.map(item).join('')}</ul>` : '<p class="ed-empty">Henüz harita yok. Yeni harita açarken bu bölgeyi seç.</p>')).join('');
-    modal(`<h3>Haritalarım</h3><div class="ed-groups">${body}</div>
+    const { regions, work } = groupMaps(await engine.listMaps());
+    const where = (m) => (m.local ? 'tarayıcıda' : `maps/${esc(m.id)}.json`);
+    const item = (m) => `<li class="${m.id === map?.id ? 'cur' : ''}"><b>${m.official ? `<i class="ed-lk">${ico(ICON.lock)}</i>` : ''}${esc(m.name)}</b><small>${esc(m.kind || '')} · ${m.size} m${m.official ? '' : ` · ${esc(M.regionLabel(m.region))}`} · ${where(m)}${m.updated ? ' · ' + new Date(m.updated).toLocaleString('tr') : ''}</small>
+      <span><button class="ed-btn" data-open="${esc(m.id)}">Aç</button><button class="ed-btn danger" data-del="${esc(m.id)}" data-off="${m.official ? 1 : 0}">Sil</button></span></li>`;
+    const body = `<h4 class="ed-sup">Resmî haritalar<small>kilitli · ana şifreyle değişir</small></h4>`
+      + regions.map(([r, ms]) => `<h4 class="ed-group">${esc(M.regionLabel(r || null))}<small>${ms.length} harita</small></h4>`
+        + (ms.length ? `<ul class="ed-list">${ms.map(item).join('')}</ul>` : '<p class="ed-empty">Bu bölgede henüz resmî harita yok.</p>')).join('')
+      + `<h4 class="ed-sup">Çalışmalarım<small>${work.length} harita · serbestçe kaydedilir</small></h4>`
+      + (work.length ? `<ul class="ed-list">${work.map(item).join('')}</ul>` : '<p class="ed-empty">Kopyaladığın ya da yeni oluşturduğun haritalar burada durur.</p>');
+    modal(`<h3>Haritalar</h3><div class="ed-groups">${body}</div>
       <div class="ed-actions"><button class="ed-btn" data-close>Kapat</button></div>`, (md, close) => {
-      md.querySelectorAll('[data-open]').forEach((b) => (b.onclick = async () => {
-        try { const m = await engine.loadMap(b.dataset.open); close(); load(m, true); dirty = false; setMeta(); } catch (err) { toast(err.message, 'bad'); }
+      md.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => {
+        const id = b.dataset.open;
+        if (map?.id === id) return close();
+        close(); openById(id);
       }));
       md.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Emin misin?'; return; }
-        await engine.deleteMap(b.dataset.del);
-        toast('Harita çöp klasörüne taşındı (maps/.trash)');
-        close(); openDialog();
+        const id = b.dataset.del;
+        const del = async (password) => {
+          try { await engine.deleteMap(id, { password }); } catch (err) {
+            if (err.locked) { unlockPw = null; return passwordModal({ title: 'Resmî haritayı sil', okLabel: 'Şifreyle sil', wrong: !!password, body: '<p>Resmî bir haritayı silmek ana şifre ister. Dosya <code>maps/.trash</code> klasörüne taşınır.</p>' }, (pw) => { unlockPw = pw; del(pw); }); }
+            return toast(err.message, 'bad');
+          }
+          if (map?.id === id) { onDisk = false; dirty = true; setMeta(); }
+          toast('Harita çöp klasörüne taşındı (maps/.trash)');
+          openDialog(); if (!map) renderWelcome();
+        };
+        if (b.dataset.off === '1' && !unlockPw) { close(); return passwordModal({ title: 'Resmî haritayı sil', okLabel: 'Şifreyle sil', body: '<p>Resmî bir haritayı silmek ana şifre ister. Dosya <code>maps/.trash</code> klasörüne taşınır.</p>' }, (pw) => { unlockPw = pw; del(pw); }); }
+        del(unlockPw);
       }));
     });
   }
 
+  // ------------------------------------------------------------------ başlangıç ekranı
+  function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]').filter((x) => typeof x === 'string'); } catch { return []; } }
+  function pushRecent(id) { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recent().filter((x) => x !== id)].slice(0, 8))); } catch { /* yok say */ } }
+
+  async function renderWelcome() {
+    const el = $('#edWelcome', root);
+    let list = [];
+    try { list = await engine.listMaps(); } catch { /* sunucu yok */ }
+    if (map) return;
+    const byId = new Map(list.map((m) => [m.id, m]));
+    const { regions, work } = groupMaps(list);
+    const card = (m) => `<button class="ew-card" data-openmap="${esc(m.id)}" title="${esc(m.name)} — aç">
+        <canvas width="168" height="112" data-thumb="${esc(m.id)}"></canvas>
+        <b>${m.official ? `<i class="ed-lk">${ico(ICON.lock)}</i>` : ''}${esc(m.name)}</b>
+        <small>${esc(m.kind || 'Harita')} · ${m.size} m${m.official ? '' : ` · ${esc(M.regionLabel(m.region))}`}</small></button>`;
+    const rec = recent().map((id) => byId.get(id)).filter(Boolean).slice(0, 5);
+    el.innerHTML = `<div class="ew-panel">
+      <header class="ew-head"><span class="ew-logo">${ico(ICON.logo)}</span><div><h1>${APP_NAME}</h1><p>${APP_TAGLINE} · haritaları <b>${GAME_NAME}</b> dalış simülasyonunda dene</p></div></header>
+      <div class="ew-cols">
+        <div class="ew-side">
+          <h2>Başlat</h2>
+          <button class="ew-act" data-act="new">${ico(ICON.plus)}<span><b>Yeni harita…</b><small>Boş ya da şablondan; Çalışmalarım'a kaydedilir</small></span></button>
+          <button class="ew-act" data-act="open">${ico(ICON.folder)}<span><b>Harita aç…</b><small>Resmî haritalar ve Çalışmalarım</small></span></button>
+          <button class="ew-act" data-act="import">${ico(ICON.upload)}<span><b>Bilgisayardan yükle…</b><small>.json harita dosyası (sürükle-bırak da olur)</small></span></button>
+          <button class="ew-act ew-dive" data-act="menu">${ico(ICON.play)}<span><b>Dalış simülasyonu</b><small>Dalışa başla · dalış noktaları · ayarlar</small></span></button>
+          <h2>Son açılanlar</h2>
+          ${rec.length ? `<ul class="ew-recent">${rec.map((m) => `<li><button data-openmap="${esc(m.id)}"><b>${esc(m.name)}</b><small>${m.official ? 'Resmî · ' + esc(M.regionLabel(m.region)) : 'Çalışmalarım'}</small></button></li>`).join('')}</ul>` : '<p class="ew-empty">Henüz açılan harita yok.</p>'}
+          <p class="ew-tip">${ico(ICON.lock)}<span>Resmî haritalar kilitlidir. Değişikliklerini <b>Kopyasını kaydet</b> ile Çalışmalarım'a al ya da ana şifreyle üzerine yaz.</span></p>
+        </div>
+        <div class="ew-maps">
+          <h2>Resmî haritalar <small>bölgelere göre</small></h2>
+          ${regions.map(([r, ms]) => `<h3>${esc(M.regionLabel(r || null))}<small>${ms.length}</small></h3>${ms.length ? `<div class="ew-grid">${ms.map(card).join('')}</div>` : '<p class="ew-empty">Bu bölgede henüz resmî harita yok.</p>'}`).join('')}
+          <h2>Çalışmalarım <small>${work.length}</small></h2>
+          ${work.length ? `<div class="ew-grid">${work.map(card).join('')}</div>` : '<p class="ew-empty">Kopyaladığın ya da yeni oluşturduğun haritalar burada durur.</p>'}
+        </div>
+      </div>
+    </div>`;
+    // Küçük derinlik önizlemeleri (haritayı yükler; tek tek, arayüzü kilitlemeden)
+    for (const cv of el.querySelectorAll('canvas[data-thumb]')) {
+      try {
+        const m = await engine.getMap(cv.dataset.thumb);
+        if (map || !cv.isConnected) return;
+        const img = M.previewRGBA(m, { size: 168, mode: 'depth', grid: 0, objects: false, route: false, boat: false });
+        cv.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, -28);
+      } catch { /* bozuk dosya */ }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  function showWelcome() {
+    map = null; world = null;
+    for (const l of HELPERS) l.removeFromParent();
+    marker.removeFromParent(); entryMark.removeFromParent();
+    refMesh?.removeFromParent(); refMesh = null;
+    if (diverPrev) exitDiver();
+    if (fly) exitFly();
+    undo.length = 0; redo.length = 0; dirty = false; onDisk = false;
+    root.classList.add('ed-nomap');
+    $('#edWelcome', root).classList.remove('hidden');
+    $('#edCursor', root).textContent = 'Açık harita yok';
+    $('#edCamD', root).textContent = '';
+    renderWelcome();
+  }
+  function closeMap() { showWelcome(); }
+
   function load(m, saved = true) {
-    map = m; onDisk = saved;
+    map = m; onDisk = saved; dirty = false;
+    view = 'depth';   // harita her açılışta Derinlik görünümünde başlar
+    root.classList.remove('ed-nomap');
+    $('#edWelcome', root).classList.add('hidden');
+    if (saved) pushRecent(m.id);
+    $('#edCursor', root).textContent = '—';
     undo.length = 0; redo.length = 0;
     measure = null; measuring = false; rampDrag = null; painting = false; anchors = []; draft = null; hideAsk();
     sel.clear(); selDrag = null; boxSel = null; wpSel = -1; wpDrag = null;
@@ -1838,13 +2046,26 @@ export function createEditor(engine) {
     window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('pointermove', onLookMove);
     window.addEventListener('blur', clearHeld);
-    load(m || M.createMap({ name: 'Yeni koy', template: 'reef', size: 200, depth: 14 }), !!m);
+    if (m) load(m, true);
+    else if (map) resume();
+    else showWelcome();
     updateNavUi();
+  }
+
+  // Menü'den / denemeden dönüş: harita (kaydedilmemiş değişiklikler, geri al geçmişi) olduğu gibi; sahne yeniden kurulur
+  function resume() {
+    root.classList.remove('ed-nomap');
+    $('#edWelcome', root).classList.add('hidden');
+    rebuild();
+    if (camSave) { camera.position.copy(camSave.pos); controls.target.copy(camSave.target); camera.lookAt(controls.target); controls.update(); }
+    else frameCamera();
+    setMeta(); miniDirty(true); updateUndoUi(); renderPanel();
   }
 
   function close() {
     if (!active) return;
     active = false;
+    camSave = map && !diverPrev && !fly && controls ? { pos: camera.position.clone(), target: controls.target.clone() } : null;
     cancelDrag(); painting = false; boatDrag = null; held.clear();
     if (diverPrev) exitDiver();
     if (fly) exitFly();
@@ -1876,6 +2097,13 @@ export function createEditor(engine) {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { if (e.code === 'Escape') e.target.blur(); return true; }
     if (e.type === 'keyup') { held.delete(e.code); return true; }
     const mod = e.ctrlKey || e.metaKey;
+    if (!map) {   // başlangıç ekranı
+      const md = $('#edModal', root);
+      if (e.code === 'Escape' && !md.classList.contains('hidden')) md.classList.add('hidden');
+      else if (e.code === 'Escape') closeMenu();
+      else if (mod && e.code === 'KeyO') { e.preventDefault(); openDialog(); }
+      return true;
+    }
     if (mod && e.code === 'KeyZ') { e.preventDefault(); doUndo(e.shiftKey); return true; }
     if (mod && e.code === 'KeyY') { e.preventDefault(); doUndo(true); return true; }
     if (mod && e.code === 'KeyS') { e.preventDefault(); save(); return true; }
@@ -1899,7 +2127,7 @@ export function createEditor(engine) {
           else { escArm = performance.now(); toast('Bekleyen işaretleri kaldırmak için tekrar Esc'); }
           return true;
         }
-        if (tool === 'measure' && measure) { measure = null; renderMeasure(); } else confirmLeave(() => engine.exitToMenu());
+        if (tool === 'measure' && measure) { measure = null; renderMeasure(); }
       }
       return true;
     }
