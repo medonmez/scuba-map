@@ -13,7 +13,7 @@ export class Breathing {
     this.targetVol = DIVER.frc;
     this.mode = 'auto';         // auto | hold | exhale
     this.holdTime = 0;          // nefes alınmadan geçen süre
-    this.rate = 10.5;           // nefes/dk
+    this.rate = 7.5;            // nefes/dk (sakin dalış temposu: ~8.0 sn/nefes)
     this.tidal = 0.6;
     this.exhaleFlow = 0;        // L/s (ortam basıncında) — kabarcık üretimi
     this.inhaleFlow = 0;
@@ -47,7 +47,7 @@ export class Breathing {
     this.forcedRelease = false;
     const prevVol = this.vol;
 
-    this.rate = Math.min(30, Math.max(7, this.rate));
+    this.rate = Math.min(24, Math.max(5.5, this.rate));
     this.tidal = Math.min(2.4, rmv / this.rate);
     const period = 60 / this.rate;
 
@@ -65,8 +65,8 @@ export class Breathing {
     } else if (this.mode !== 'auto') {
       this.mode = 'auto';
       // Bırakınca: tutulan nefesi ver ya da boşaltılmış akciğeri doldur
-      if (this.vol > DIVER.frc + this.tidal * 0.6) this._startPhase('out', DIVER.frc, period * 0.5);
-      else this._startPhase('in', DIVER.frc + this.tidal, period * 0.4);
+      if (this.vol > DIVER.frc + this.tidal * 0.6) this._startPhase('out', DIVER.frc, period * 0.36);
+      else this._startPhase('in', DIVER.frc + this.tidal, period * 0.28);
     }
 
     this.phaseT += dt;
@@ -82,9 +82,9 @@ export class Breathing {
     this.vol = target;
 
     if (this.mode === 'auto' && k >= 1) {
-      if (this.phase === 'in') this._startPhase('out', DIVER.frc, period * 0.5);
-      else if (this.phase === 'out') { this.phase = 'pause'; this.phaseT = 0; this.phaseDur = period * 0.1; this.startVol = this.targetVol = this.vol; }
-      else this._startPhase('in', DIVER.frc + this.tidal, period * 0.4);
+      if (this.phase === 'in') this._startPhase('out', DIVER.frc, period * 0.36);
+      else if (this.phase === 'out') { this.phase = 'pause'; this.phaseT = 0; this.phaseDur = period * 0.36; this.startVol = this.targetVol = this.vol; }
+      else this._startPhase('in', DIVER.frc + this.tidal, period * 0.28);
     }
 
     const dv = this.vol - prevVol;

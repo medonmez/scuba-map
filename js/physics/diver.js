@@ -141,7 +141,7 @@ export class Diver {
     // --- Nefes ---
     const cold = Math.max(0, 22 - this.temp) * 0.35 * (1 - this.suit.warmth);
     this.sac = (DIVER.baseSAC + cold) * (1 + 1.7 * this.exertion) * (1 + 0.6 * this.stress);
-    this.breathing.rate += ((10.5 + 9 * this.exertion + 7 * this.stress) - this.breathing.rate) * dt * 0.3;
+    this.breathing.rate += ((7.5 + 6.5 * this.exertion + 5.5 * this.stress) - this.breathing.rate) * dt * 0.28;
     const inWater = this.inWater;
     const regIn = inWater && depth > 0.15; // yüzeyde de regülatörden soluyor sayılır
     const drawn = this.breathing.update(dt, this.sac, input, regIn ? supply : 1);

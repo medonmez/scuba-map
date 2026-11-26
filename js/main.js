@@ -104,7 +104,8 @@ function buildScene(key) {
   scene = new THREE.Scene();
   site = SITES[key];
   const el = site.sunElev * Math.PI / 180, az = site.sunAz * Math.PI / 180;
-  sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+  // Pusula azimutu: 0° = kuzey (-z), 90° = doğu (+x), 180° = güney (+z), 270° = batı (-x)
+  sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)).normalize();
   const sinT = Math.cos(el) / 1.333, cosT = Math.sqrt(1 - sinT * sinT);
   const hd = new THREE.Vector2(-sunDir.x, -sunDir.z).normalize();
   const refr = new THREE.Vector3(hd.x * sinT, -cosT, hd.y * sinT);
@@ -592,8 +593,8 @@ function onSplash() {
 function handleEvents() {
   for (const e of diver.events) {
     switch (e) {
-      case 'inhale': audio.inhale((60 / diver.breathing.rate) * 0.4, diver.breathing.hardBreathing, diver.breathing.starved); break;
-      case 'exhale': if (diver.inWater && diver.depth > 0.3) audio.exhale(diver.breathing.mode === 'exhale' ? 2.0 : (60 / diver.breathing.rate) * 0.5, 1); break;
+      case 'inhale': audio.inhale(diver.breathing.phaseDur, diver.breathing.hardBreathing, diver.breathing.starved); break;
+      case 'exhale': if (diver.inWater && diver.depth > 0.15) audio.exhale(diver.breathing.mode === 'exhale' ? 2.0 : diver.breathing.phaseDur, 1); break;
       case 'forcedBreath': hud.banner('co2', 'Nefes almalısın', 'warn'); break;
       case 'outOfAir': hud.banner('ooa', 'Hava bitti', 'bad', 4); audio.beep('crit'); break;
       case 'lungWarn': stats.lungWarn++; break;
@@ -647,16 +648,35 @@ function computePrompt() {
 let bubbleAcc = 0, dumpAcc = 0, siltAcc = 0;
 function postSim(dt, input) {
   const d = diver;
-  if (d.inWater && d.depth > 0.25) {
-    bubbleAcc += d.breathing.exhaleFlow * dt * 34;
-    const { r, u, f } = d.axes();
+  if (d.inWater && d.depth > 0.18) {
+    bubbleAcc += d.breathing.exhaleFlow * dt * 28;
+    // Kameranın gerçek sağ/yukarı/ileri eksenleri: kabarcıklar orta görüşü kapatmadan sağ ve sol yanlardan yukarı yükselir
+    const m = camera.matrixWorld.elements;
+    const rx = m[0], ry = m[1], rz = m[2];
+    const ux = m[4], uy = m[5], uz = m[6];
+    const fx = -m[8], fy = -m[9], fz = -m[10];
     const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
     while (bubbleAcc > 1) {
       bubbleAcc -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
-      const rad = 0.0015 + Math.random() ** 3 * 0.022;
-      bubbles.emit(cx - u.x * 0.14 + f.x * 0.1 + r.x * side * 0.07, cy - u.y * 0.14 + f.y * 0.1 + r.y * side * 0.07, cz - u.z * 0.14 + f.z * 0.1 + r.z * side * 0.07,
-        rad, r.x * side * 0.35 + (Math.random() - 0.5) * 0.1, 0.1, r.z * side * 0.35 + (Math.random() - 0.5) * 0.1);
+      // Abartısız, doğal egzoz dağılımı: birkaç büyük gümüş çan + orta kabarcıklar + ince mikro sis
+      const roll = Math.random();
+      const rad = roll < 0.14 ? 0.009 + Math.random() * 0.009
+        : roll < 0.50 ? 0.0038 + Math.random() * 0.0052
+        : 0.0012 + Math.random() * 0.0022;
+      const fwdD = 0.36 + Math.random() * 0.14;
+      const sideD = side * (0.23 + Math.random() * 0.13);
+      const downD = -(0.23 + Math.random() * 0.07);
+      const outV = side * (0.05 + Math.random() * 0.08);
+      bubbles.emit(
+        cx + fx * fwdD + rx * sideD + ux * downD,
+        cy + fy * fwdD + ry * sideD + uy * downD,
+        cz + fz * fwdD + rz * sideD + uz * downD,
+        rad,
+        d.vel.x * 0.65 + rx * outV + (Math.random() - 0.5) * 0.05,
+        d.vel.y * 0.5 + 0.12 + Math.random() * 0.1,
+        d.vel.z * 0.65 + rz * outV + (Math.random() - 0.5) * 0.05,
+      );
     }
     if (input.deflate && d.bcVolume > 0.05) { dumpAcc += dt * 30; while (dumpAcc > 1) { dumpAcc -= 1; emitDump(1); } }
   }
@@ -800,9 +820,9 @@ function renderScene(dt) {
   const wl = waveHeight(camera.position.x, camera.position.z, t, site.waves);
   const edClear = state === 'editor' && editor.view !== 'natural';
   const under = camera.position.y < wl && !edClear;
-  surface.mesh.visible = !edClear;
+  surface.mesh.visible = !edClear && (state !== 'editor' || editor.showSurface);
   const camD = Math.max(0, -camera.position.y);
-  surface.mesh.userData.follow(camera);
+  surface.mesh.userData.follow(camera, state === 'editor' && !editor.diverEye ? editor.focus : null);
   post.uniforms.uUnder.value = under ? 1 : 0;
 
   // Maske: su çizgisi, ıslaklık ve buğu
@@ -865,8 +885,9 @@ function renderScene(dt) {
   const pxScale = renderer.getDrawingBufferSize(_v2).y / (2 * Math.tan(camera.fov * Math.PI / 360));
   snow.uniforms.uPx.value = pxScale;
   bubbles.uniforms.uPx.value = pxScale;
+  bubbles.uniforms.uTime.value = t;
   silt.uniforms.uPx.value = pxScale;
-  bubbles.uniforms.uColor.value.setRGB(0.55 + sc.x * 0.8, 0.7 + sc.y * 0.6, 0.75 + sc.z * 0.5);
+  bubbles.uniforms.uColor.value.setRGB(0.55 + sc.x * 0.8, 0.72 + sc.y * 0.6, 0.8 + sc.z * 0.5);
 
   // Bilek: G basılıyken (teknede ve dalışta)
   if (diver && comp) {

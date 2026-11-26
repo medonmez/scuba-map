@@ -47,6 +47,7 @@
 - **Kayalık zemin:** Kaya nesnelerinin yoğun olduğu bant çoğu zaman kaya zemindir. Nesneleri koymak yetmez; o bandın dış hattını (nesnelerin çevresine ~9 m pay) `paint_layer rock` ile boya, kumlu giriş gibi bölgeleri dışarıda bırak. Emin değilsen hangi bölümün kum, hangisinin kaya olduğunu sor.
 - **Kıyı ya da liman:** `coastal` / `murky`, görüş 6–15 m.
 - **Tropik:** `tropical`, görüş 25–40 m, 26–29 °C.
+- **Güneş (Türkiye · TSİ):** `sun_date` (`YYYY-AA-GG`, ör. `2026-07-15`) ve `sun_time` (`SS:DD`, ör. `11:30`) vererek haritanın bölgesine göre güneş yüksekliğini ve pusula yönünü otomatik hesaplatabilirsin (istersen elle `sun_elev`/`sun_az` de geçerlidir).
 - **Akıntı:** `current_heading` akıntının **aktığı** pusula yönüdür.
 - **Açıklama:** `set_info description` dalışın kısa tarifidir: tekneden nereye, hangi derinlikte, nasıl dönülür. Oyunda menüde görünür.
 

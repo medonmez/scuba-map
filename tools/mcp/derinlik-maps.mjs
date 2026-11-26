@@ -264,8 +264,20 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, types: { type: 'array', items: { type: 'string', enum: OBJ_TYPES } }, region: REGION } },
   },
   {
-    name: 'set_water', description: `Su ve ortam: preset (${Object.entries(M.WATER_PRESETS).map(([k, v]) => `${k}=${v.label}`).join(', ')}), visibility (görüş m, 3–60), temp/temp_deep (°C), thermocline (m), current_speed (m/s), current_heading (akıntının aktığı pusula yönü, derece), surge (0..1), waves (0..2), sun_elev / sun_az (derece), particles (0..2).`,
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, preset: { type: 'string', enum: Object.keys(M.WATER_PRESETS) }, visibility: { type: 'number' }, temp: { type: 'number' }, temp_deep: { type: 'number' }, thermocline: { type: 'number' }, current_speed: { type: 'number' }, current_heading: { type: 'number' }, surge: { type: 'number' }, waves: { type: 'number' }, sun_elev: { type: 'number' }, sun_az: { type: 'number' }, particles: { type: 'number' } } },
+    name: 'resize_map',
+    description: `Harita sınırlarını kırpar ya da genişletir (60–${M.MAX_SIZE} m). Yeni kare harita merkezi eski koordinatlarda (offset_x, offset_z) olur; zemin, kaya/Posidonia katmanları, nesneler, tekne/kıyı girişi ve rota yeni sınıra taşınır (prosedürel doku kayması olmaz).`,
+    inputSchema: {
+      type: 'object', required: ['id', 'size'], properties: {
+        id: ID, units: UNITS,
+        size: num(`Yeni kare kenar uzunluğu metre (${M.MIN_SIZE}–${M.MAX_SIZE})`),
+        offset_x: num('Yeni merkezin doğuya (+x) kayması (m; varsayılan 0)'),
+        offset_z: num('Yeni merkezin güneye (+z) kayması (m; varsayılan 0)'),
+      },
+    },
+  },
+  {
+    name: 'set_water', description: `Su ve ortam: preset (${Object.entries(M.WATER_PRESETS).map(([k, v]) => `${k}=${v.label}`).join(', ')}), visibility (görüş m, 3–60), temp/temp_deep (°C), thermocline (m), current_speed (m/s), current_heading (akıntının aktığı pusula yönü, derece), surge (0..1), waves (0..2), sun_date ("YYYY-AA-GG") + sun_time ("SS:DD", Türkiye TSİ — güneş yüksekliği ve yönünü bölgeye göre otomatik hesaplar), ya da elle sun_elev / sun_az (derece), particles (0..2).`,
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, preset: { type: 'string', enum: Object.keys(M.WATER_PRESETS) }, visibility: { type: 'number' }, temp: { type: 'number' }, temp_deep: { type: 'number' }, thermocline: { type: 'number' }, current_speed: { type: 'number' }, current_heading: { type: 'number' }, surge: { type: 'number' }, waves: { type: 'number' }, sun_date: str('Türkiye tarihi YYYY-AA-GG (ör. 2026-07-15)'), sun_time: str('Türkiye saati SS:DD TSİ (ör. 11:30)'), sun_elev: { type: 'number' }, sun_az: { type: 'number' }, particles: { type: 'number' } } },
   },
   {
     name: 'set_route',
@@ -293,7 +305,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
   {
     name: 'render_preview',
     description: 'Haritanın üstten görüntüsü (PNG): derinlik renkleri, eş derinlik çizgileri, tepe gölgesi, kaya (kahve) ve Posidonia (yeşil) katmanları, nesneler (renkli noktalar), tekne (beyaz, kırmızı baş), 20 m ızgara. Kaynak görüntüyle karşılaştırıp düzeltmek için kullan.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, compare: { type: 'object', description: 'Kayıtlı referans görüntüyle karşılaştır: {ref, mode: "side" (yan yana, varsayılan) | "blend" (üst üste), opacity 0..1}. Görüntü haritanın koordinatlarına oturtularak çizilir; konum/ölçek hataları doğrudan görünür.', properties: { ref: { type: 'string' }, mode: { type: 'string', enum: ['side', 'blend'] }, opacity: { type: 'number' } } }, size: num('Piksel (128–1024, varsayılan 512)'), mode: { type: 'string', enum: ['depth', 'layers'] }, contour_step: num('Eş derinlik aralığı (m)'), save_path: str('İsteğe bağlı: PNG\'yi bu yola da kaydet') } },
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, compare: { type: 'object', description: 'Kayıtlı referans görüntüyle karşılaştır: {ref, mode: "side" (yan yana, varsayılan) | "blend" (üst üste), opacity 0..1}. Görüntü haritanın koordinatlarına oturtularak çizilir; konum/ölçek hataları doğrudan görünür.', properties: { ref: { type: 'string' }, mode: { type: 'string', enum: ['side', 'blend'] }, opacity: { type: 'number' } } }, size: num('Piksel (128–1024, varsayılan 512)'), mode: { type: 'string', enum: ['depth', 'layers'] }, contour_step: num('Eş derinlik aralığı (m, varsayılan 3)'), save_path: str('İsteğe bağlı: PNG\'yi bu yola da kaydet') } },
   },
   { name: 'validate_map', description: 'Oynanabilirlik kontrolü (tekne derinliği, aşırı derinlik, nesne sayısı...).', inputSchema: { type: 'object', required: ['id'], properties: { id: ID } } },
   {
@@ -482,10 +494,27 @@ const HANDLERS = {
     store(m);
     return text(`${n} nesne silindi. Kalan: ${m.objects.length}.`);
   },
+  resize_map(a) {
+    const m = load(a.id);
+    const [offsetX, offsetZ] = V(m, a.units, [opt(a.offset_x, 0), opt(a.offset_z, 0)]);
+    const r = M.resizeMap(m, { size: a.size, offsetX, offsetZ });
+    store(m);
+    const refs = REF.loadRefs(MAPS_DIR, m.id);
+    const refWarn = Object.keys(refs).length && (r.offsetX || r.offsetZ)
+      ? '\nNot: Kayıtlı referans görüntülerin dünya ofseti eski merkeze göredir; gerekirse register_image ile yeniden hizala.' : '';
+    return text(`Harita yeniden boyutlandırıldı: ${r.oldSize} → ${r.newSize} m (kayma dx ${r.offsetX} m, dz ${r.offsetZ} m, kırpılan nesne ${r.removedObjects}).${refWarn}\n` + summary(m));
+  },
   set_water(a) {
     const m = load(a.id), w = m.water;
     const map = { preset: 'preset', visibility: 'visibility', temp: 'temp', temp_deep: 'tempDeep', thermocline: 'thermocline', surge: 'surge', waves: 'waves', sun_elev: 'sunElev', sun_az: 'sunAz', particles: 'particles' };
     for (const [k, v] of Object.entries(map)) if (a[k] !== undefined) w[v] = a[k];
+    if (a.sun_date !== undefined || a.sun_time !== undefined) {
+      w.sunDate = a.sun_date || w.sunDate || '2026-07-15';
+      w.sunTime = a.sun_time || w.sunTime || '11:30';
+      const sol = M.solarPositionTurkey(w.sunDate, w.sunTime, m.region);
+      if (a.sun_elev === undefined) w.sunElev = sol.elev;
+      if (a.sun_az === undefined) w.sunAz = sol.az;
+    }
     if (a.current_speed !== undefined) w.current.speed = a.current_speed;
     if (a.current_heading !== undefined) w.current.heading = a.current_heading;
     if (!M.WATER_PRESETS[w.preset]) throw new Error('Bilinmeyen su tipi');
@@ -649,7 +678,7 @@ const HANDLERS = {
 };
 
 // ------------------------------------------------------------------ JSON-RPC (stdio, satır satır)
-const INSTRUCTIONS = `Derinlik scuba simülasyonu için dalış haritası oluşturma/düzenleme araçları. Haritalar <proje>/maps/<id>.json; oyun menüsünde "Dalış Noktaları" altında ve Harita Editörü'nde görünür.
+const INSTRUCTIONS = `Scuba Map / Scuba Sim dalış haritası oluşturma ve düzenleme araçları. Haritalar <proje>/maps/<id>.json; editörün başlangıç ekranında ve Scuba Sim menüsünde "Dalış Noktaları" altında görünür.
 Koordinatlar metre, harita merkezi orijin, +x doğu, +z güney (kuzey yukarı); derinlikler pozitif metre. Görüntüden çalışırken register_image ile görüntüyü kaydet ve units:"ref:<ad>" ile doğrudan görüntü pikseli kullan.
 Bir görüntüden ya da gerçek bir dalış noktasından harita kurmadan ÖNCE guide aracıyla rehberi oku: "genel", sonra duruma göre "uydu-cizim" (uydu + dalış merkezi çizimi), "izobat" (tek batimetri haritası), "resif" (kaya kümesi, Posidonia, kıyı), "doldurma" (örtü, nesneler, su, tekne, rota). Kaynaklar çelişirse varsayım yapma, kullanıcıya seçenekli sor.`;
 
@@ -657,7 +686,7 @@ function send(obj) { process.stdout.write(JSON.stringify(obj) + '\n'); }
 
 async function handle(msg) {
   const { id, method, params } = msg;
-  if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {}, prompts: {}, resources: {} }, serverInfo: { name: 'derinlik-maps', version: '1.1.0' }, instructions: INSTRUCTIONS } });
+  if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {}, prompts: {}, resources: {} }, serverInfo: { name: 'derinlik-maps', version: '1.2.0' }, instructions: INSTRUCTIONS } });
   if (method === 'ping') return send({ jsonrpc: '2.0', id, result: {} });
   if (method === 'resources/list') return send({ jsonrpc: '2.0', id, result: { resources: GUIDE_TOPICS.map((g) => ({ uri: `derinlik://rehber/${g.id}`, name: g.id, title: g.title, description: `Ne zaman: ${g.when}`, mimeType: 'text/markdown' })) } });
   if (method === 'resources/templates/list') return send({ jsonrpc: '2.0', id, result: { resourceTemplates: [] } });

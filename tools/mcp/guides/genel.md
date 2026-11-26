@@ -1,6 +1,6 @@
-# Derinlik haritası: genel kurallar
+# Scuba Map haritası: genel kurallar
 
-Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü olarak açılır; haritalar başlangıç ekranında listelenir; başlangıç ekranındaki **Simülasyona git → Dalış Noktaları**'nda dalınır, editördeki **Dalışı dene** de açık haritayı doğrudan dener. Dosyayı elle yazma. Her zaman bu MCP'nin araçlarını kullan; kodlama, doğrulama ve kayıt onlarda.
+Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü olarak açılır; haritalar başlangıç ekranında listelenir; başlangıç ekranındaki **Simülasyona git → Dalış Noktaları**'nda (Scuba Sim) dalınır, editördeki **Dalışı dene** de açık haritayı doğrudan dener. Dosyayı elle yazma. Her zaman bu MCP'nin araçlarını kullan; kodlama, doğrulama ve kayıt onlarda.
 
 ## Resmî haritalar ve Çalışmalarım
 
@@ -13,7 +13,7 @@ Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü
 
 - Metre cinsinden, harita merkezi orijin. **+x doğu, +z güney**, yani kuzey yukarıda.
 - Derinlikler **pozitif metre**. Kara için negatif değer ver (−3 = suyun 3 m üstünde kara).
-- Harita kare, kenarı 60–400 m. Ölçek gerçek metre; tipik bir dalış alanı 200–300 m.
+- Harita kare, kenarı 60–500 m. Ölçek gerçek metre; tipik bir dalış alanı 200–400 m. Sonradan `resize_map` ile kırpılıp genişletilebilir.
 - Her araçta `units` seçilebilir. Uzunluklar (yarıçap, genişlik, aralık) da aynı birimde verilir.
   - `m` (varsayılan): metre.
   - `norm`: haritanın 0..1 karesi (u sağa, v aşağı).
@@ -28,7 +28,7 @@ Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü
 
 ## Araçlar, iş sırasına göre
 
-1. **Kurulum:** `create_map`, `register_image`
+1. **Kurulum:** `create_map`, `resize_map`, `register_image`
 2. **Okuma ve ölçme:** `image_spots`, `get_map` (grid), `render_preview` (`compare` ile görüntüyle karşılaştırma)
 3. **Zemin:**
    - `set_terrain_from_contours`: izobat ve nokta derinliklerinden bütün zemin.

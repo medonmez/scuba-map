@@ -1,0 +1,29 @@
+{
+ "format": "derinlik-refs",
+ "version": 1,
+ "refs": {
+  "uydu": {
+   "path": "maps/kaynak/ibrice-cehennem-uydu.jpg",
+   "width": 911,
+   "height": 1024,
+   "t": {
+    "a": 0.16666666666666666,
+    "b": 0,
+    "tx": -101.66666666666666,
+    "tz": -60.833333333333314
+   }
+  },
+  "cizim": {
+   "path": "maps/kaynak/ibrice-cehennem-cizim.jpg",
+   "width": 2000,
+   "height": 1414,
+   "t": {
+    "a": 0.11981891348088532,
+    "b": -0.22929364806726532,
+    "tx": -255.69814005987138,
+    "tz": 112.5177814856619
+   },
+   "rms": 1.391432937445237
+  }
+ }
+}

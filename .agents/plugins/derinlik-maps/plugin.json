@@ -1,0 +1,11 @@
+{
+  "name": "derinlik-maps",
+  "displayName": "Derinlik Maps",
+  "version": "1.1.0",
+  "description": "Scuba Map / Scuba Sim için dalış noktası haritaları oluşturma ve düzenleme MCP sunucusu ve harita üretim skill'i.",
+  "suggestedPrompts": [
+    "Mevcut dalış haritalarını listele ve özetlerini göster",
+    "Yeni bir dalış noktası haritası oluştur",
+    "Bir haritada resif, Posidonia ve rota düzenlemesi yap"
+  ]
+}

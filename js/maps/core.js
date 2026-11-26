@@ -8,7 +8,7 @@ import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
 export const FORMAT = 'derinlik-map';
 export const VERSION = 1;
 export const LAYERS = ['rock', 'seagrass'];
-export const MIN_SIZE = 60, MAX_SIZE = 400;
+export const MIN_SIZE = 60, MAX_SIZE = 500;
 
 // Yerleştirilebilir nesneler. r: çarpışma yarıçapı (ölçek 1), cy: merkez yüksekliği, scale: varsayılan ölçek aralığı
 export const OBJECTS = {
@@ -62,6 +62,98 @@ export const WATER_DEFAULTS = {
 export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', algae: 'Yosunlu (yeşilimsi)', dark: 'Koyu (volkanik)' };
 // Dalış bölgeleri: haritalar menüde ve editörde bunlara göre gruplanır. Bölgesi olmayan harita "Diğer"de görünür.
 export const REGIONS = { kas: 'Kaş', bodrum: 'Bodrum', ibrice: 'İbrice' };
+export const REGION_COORDS = {
+  kas: { lat: 36.20, lon: 29.64, label: 'Kaş' },
+  bodrum: { lat: 37.03, lon: 27.43, label: 'Bodrum' },
+  ibrice: { lat: 40.61, lon: 26.53, label: 'İbrice' },
+};
+export const TURKEY_CENTER = { lat: 38.50, lon: 28.00, label: 'Türkiye' };
+
+/**
+ * Türkiye (UTC+3) için verilen tarih ("YYYY-MM-DD") ve saat ("HH:MM") için güneş yüksekliği ve pusula azimutunu hesaplar.
+ * Dönüş: { elev (simülasyon için 8–85°), rawElev (gerçek °), az (0–359°, 0=K, 90=D, 180=G), night, place }
+ */
+export function solarPositionTurkey(dateStr = '2026-07-15', timeStr = '11:30', region = null) {
+  const loc = REGION_COORDS[region] || TURKEY_CENTER;
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  const tm = /^(\d{1,2}):(\d{2})$/.exec(String(timeStr || ''));
+  const yr = dm ? +dm[1] : 2026, mo = dm ? clamp(+dm[2], 1, 12) : 7, dy = dm ? clamp(+dm[3], 1, 31) : 15;
+  const hh = tm ? clamp(+tm[1], 0, 23) : 11, mm = tm ? clamp(+tm[2], 0, 59) : 30;
+  const doy = Math.floor((Date.UTC(yr, mo - 1, dy) - Date.UTC(yr, 0, 0)) / 86400000);
+  const hr = hh + mm / 60;
+  const g = (2 * Math.PI / 365) * (doy - 1 + (hr - 12) / 24);
+  const eqTime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const tst = hr * 60 + eqTime + 4 * loc.lon - 180; // Türkiye sabit UTC+3 (180 dk)
+  const ha = ((tst / 4) - 180) * Math.PI / 180;
+  const lat = loc.lat * Math.PI / 180;
+  const sinEl = clamp(Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(ha), -1, 1);
+  const elRad = Math.asin(sinEl);
+  const rawElev = elRad * 180 / Math.PI;
+  const cosEl = Math.max(1e-5, Math.cos(elRad));
+  const sinAz = (-Math.cos(decl) * Math.sin(ha)) / cosEl;
+  const cosAz = (Math.sin(decl) - Math.sin(lat) * sinEl) / (Math.cos(lat) * cosEl);
+  const az = ((Math.atan2(sinAz, cosAz) * 180 / Math.PI) % 360 + 360) % 360;
+  return {
+    elev: Math.round(clamp(rawElev, 8, 85)),
+    rawElev: +rawElev.toFixed(1),
+    az: Math.round(az) % 360,
+    night: rawElev < 3,
+    place: loc.label,
+  };
+}
+
+/**
+ * Haritayı kare koruyarak kırpar ya da genişletir.
+ * size: yeni kenar uzunluğu (MIN_SIZE..MAX_SIZE), offsetX/offsetZ: yeni merkezin eski haritadaki konumu (m).
+ * Dışarı taşan kenarlar en yakın kıyı/derinlik değerinden yumuşakça uzatılır; nesneler, tekne, kıyı girişi ve rota yeni merkeze kaydırılır.
+ */
+export function resizeMap(m, { size, offsetX = 0, offsetZ = 0 } = {}) {
+  const oldSize = m.size, oldHalf = oldSize / 2;
+  const newSize = clamp(Math.round(size || oldSize), MIN_SIZE, MAX_SIZE);
+  const newRes = autoRes(newSize);
+  const newHalf = newSize / 2, newCell = newSize / (newRes - 1);
+  const ox = Number.isFinite(offsetX) ? offsetX : 0;
+  const oz = Number.isFinite(offsetZ) ? offsetZ : 0;
+  const n = newRes * newRes;
+  const heights = new Float32Array(n), rock = new Float32Array(n), seagrass = new Float32Array(n);
+  for (let j = 0; j < newRes; j++) for (let i = 0; i < newRes; i++) {
+    const x = -newHalf + i * newCell + ox, z = -newHalf + j * newCell + oz;
+    const k = j * newRes + i;
+    heights[k] = sampleArr(m, m.heights, x, z);
+    rock[k] = sampleArr(m, m.rock, x, z);
+    const out = Math.hypot(Math.max(0, Math.abs(x) - oldHalf), Math.max(0, Math.abs(z) - oldHalf));
+    seagrass[k] = out > 0 ? sampleArr(m, m.seagrass, x, z) * Math.max(0, 1 - out / 12) : sampleArr(m, m.seagrass, x, z);
+  }
+  const lim = newHalf - 1;
+  const prevObjs = m.objects.length;
+  m.objects = m.objects
+    .map((o) => ({ ...o, x: Math.round((o.x - ox) * 100) / 100, z: Math.round((o.z - oz) * 100) / 100 }))
+    .filter((o) => Math.abs(o.x) <= lim && Math.abs(o.z) <= lim);
+  const removedObjects = prevObjs - m.objects.length;
+  m.boat.x = Math.round(clamp(m.boat.x - ox, -lim, lim) * 10) / 10;
+  m.boat.z = Math.round(clamp(m.boat.z - oz, -lim, lim) * 10) / 10;
+  if (m.entry) {
+    m.entry.x = Math.round(clamp(m.entry.x - ox, -lim, lim) * 10) / 10;
+    m.entry.z = Math.round(clamp(m.entry.z - oz, -lim, lim) * 10) / 10;
+  }
+  let removedWaypoints = 0;
+  if (m.route?.pts?.length) {
+    const prevW = m.route.pts.length;
+    const pts = m.route.pts
+      .map((p) => ({ ...p, x: Math.round((p.x - ox) * 10) / 10, z: Math.round((p.z - oz) * 10) / 10 }))
+      .filter((p) => Math.abs(p.x) <= newHalf && Math.abs(p.z) <= newHalf);
+    removedWaypoints = prevW - pts.length;
+    m.route = pts.length >= 2 ? { ...m.route, pts } : null;
+  }
+  m.size = newSize; m.res = newRes;
+  m.heights = heights; m.rock = rock; m.seagrass = seagrass;
+  // Kırpma/kaydırmada zemin detay gürültüsünün (heightFn) yerinde kalması için ofseti koru
+  m.terrain = { detail: 1, rockTone: 'default', ...(m.terrain || {}) };
+  m.terrain.noiseOx = +((m.terrain.noiseOx || 0) + ox).toFixed(2);
+  m.terrain.noiseOz = +((m.terrain.noiseOz || 0) + oz).toFixed(2);
+  return { oldSize, newSize, offsetX: ox, offsetZ: oz, removedObjects, removedWaypoints };
+}
 export const regionLabel = (r) => REGIONS[r] || (r === 'egitim' ? 'Eğitim' : r === 'calisma' ? 'Çalışmalarım' : 'Diğer');
 // Resmî harita: bölge setinin sabit parçası; üzerine kaydetmek ana şifre ister. Değilse "Çalışmalarım"da durur.
 export const isOfficial = (m) => !!m?.official;
@@ -93,13 +185,15 @@ export const layerAt = (m, layer, x, z) => sampleArr(m, m[layer], x, z);
 export function heightFn(m) {
   const nz = new Noise2D(m.seed || 1);
   const amp = m.terrain?.detail ?? 1;
+  const nox = m.terrain?.noiseOx || 0, noz = m.terrain?.noiseOz || 0;
   return (x, z) => {
     const h = baseHeight(m, x, z);
     if (!amp) return h;
     const r = layerAt(m, 'rock', x, z);
-    let d = nz.fbm(x * 0.09, z * 0.09, 3) * 0.35;
-    d += r * (nz.ridge(x * 0.22, z * 0.22, 3) - 0.55) * 1.2;
-    d += (1 - r) * Math.sin(x * 1.1 + z * 0.35 + nz.noise(x * 0.05, z * 0.05) * 3) * 0.06;
+    const sx = x + nox, sz = z + noz;
+    let d = nz.fbm(sx * 0.09, sz * 0.09, 3) * 0.35;
+    d += r * (nz.ridge(sx * 0.22, sz * 0.22, 3) - 0.55) * 1.2;
+    d += (1 - r) * Math.sin(sx * 1.1 + sz * 0.35 + nz.noise(sx * 0.05, sz * 0.05) * 3) * 0.06;
     return h + d * amp;
   };
 }
@@ -1016,32 +1110,58 @@ export function depthColor(d) {
 }
 export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid = 20, objects = true, route = true, boat = true } = {}) {
   const W = size, H = size, data = new Uint8ClampedArray(W * H * 4);
-  const st = stats(m);
-  const step = contourStep || (st.maxDepth - st.minDepth > 30 ? 5 : st.maxDepth - st.minDepth > 12 ? 2 : 1);
+  const step = contourStep || 3;
   const px = m.size / W;
-  const hAt = (u, v) => baseHeight(m, (u + 0.5) * px - m.size / 2, (v + 0.5) * px - m.size / 2);
+  // Yumuşak eş derinlik çizgileri için 2 geçişli yumuşatılmış derinlik alanı (3B görünümle eşleşir)
+  const D = new Float32Array(W * H), DT = new Float32Array(W * H);
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+    D[v * W + u] = -baseHeight(m, (u + 0.5) * px - m.size / 2, (v + 0.5) * px - m.size / 2);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+      const l = Math.max(0, u - 1), r = Math.min(W - 1, u + 1), t = Math.max(0, v - 1), b = Math.min(H - 1, v + 1);
+      DT[v * W + u] = (D[v * W + u] * 4 + D[v * W + l] + D[v * W + r] + D[t * W + u] + D[b * W + u]) * 0.125;
+    }
+    D.set(DT);
+  }
+  const dAt = (u, v) => D[clamp(v, 0, H - 1) * W + clamp(u, 0, W - 1)];
   for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
     const x = (u + 0.5) * px - m.size / 2, z = (v + 0.5) * px - m.size / 2;
-    const h = baseHeight(m, x, z), d = -h;
+    const d = dAt(u, v);
     let c = depthColor(d);
-    // tepe gölgelemesi (kuzeybatı ışığı)
-    const gx = (hAt(u + 1, v) - hAt(u - 1, v)) / (2 * px), gz = (hAt(u, v + 1) - hAt(u, v - 1)) / (2 * px);
-    const shade = clamp(0.85 + (-gx * 0.7 - gz * 0.7) * 0.9, 0.55, 1.25);
+    // tepe gölgelemesi (kuzeybatı ışığı, yumuşatılmış eğimden)
+    const gx = -(dAt(u + 1, v) - dAt(u - 1, v)) / (2 * px), gz = -(dAt(u, v + 1) - dAt(u, v - 1)) / (2 * px);
+    const shade = clamp(0.88 + (-gx * 0.7 - gz * 0.7) * 0.8, 0.62, 1.18);
     c = c.map((q) => q * shade);
     const rk = layerAt(m, 'rock', x, z), sg = layerAt(m, 'seagrass', x, z);
     if (mode === 'layers' || mode === 'depth') {
-      if (rk > 0.05) c = c.map((q, i) => lerp(q, [125, 100, 80][i] * shade, clamp(rk, 0, 1) * (mode === 'layers' ? 0.8 : 0.45)));
-      if (sg > 0.05) c = c.map((q, i) => lerp(q, [40, 120, 50][i] * shade, clamp(sg, 0, 1) * (mode === 'layers' ? 0.85 : 0.55)));
+      if (rk > 0.05) c = c.map((q, i) => lerp(q, [122, 102, 84][i] * shade, clamp(rk, 0, 1) * (mode === 'layers' ? 0.78 : 0.36)));
+      if (sg > 0.05) c = c.map((q, i) => lerp(q, [44, 122, 62][i] * shade, clamp(sg, 0, 1) * (mode === 'layers' ? 0.82 : 0.45)));
     }
-    // eş derinlik çizgileri
-    const b0 = Math.floor(d / step), b1 = Math.floor(-hAt(u + 1, v) / step), b2 = Math.floor(-hAt(u, v + 1) / step);
-    if (b0 !== b1 || b0 !== b2) { const major = (Math.max(b0, b1, b2) * step) % (step * 5) === 0; c = c.map((q) => q * (major ? 0.35 : 0.62)); }
-    // metre ızgarası
+    // kenar yumuşatmalı (anti-aliased) akıcı eş derinlik çizgileri
+    const f = d / step;
+    const dfu = (dAt(u + 1, v) - dAt(u - 1, v)) / (2 * step);
+    const dfv = (dAt(u, v + 1) - dAt(u, v - 1)) / (2 * step);
+    const grad = Math.hypot(dfu, dfv);
+    if (grad > 0.0008) {
+      const nearest = Math.round(f);
+      const distPx = Math.abs(f - nearest) / grad;
+      const major = nearest % 5 === 0;
+      const th = major ? 0.78 : 0.48;
+      const alpha = (1 - smoothstep(th - 0.35, th + 0.55, distPx)) * smoothstep(0.0008, 0.004, grad);
+      if (alpha > 0.004) {
+        const deepMix = smoothstep(28, 44, d) * 0.7;
+        const lc = [lerp(8, 155, deepMix), lerp(18, 210, deepMix), lerp(30, 240, deepMix)];
+        const str = alpha * (major ? 0.62 : 0.34);
+        c = c.map((q, i) => lerp(q, lc[i], str));
+      }
+    }
+    // metre ızgarası (ince, sakin)
     if (grid) {
       const gxm = x / grid, gzm = z / grid;
       if (Math.abs(gxm - Math.round(gxm)) * grid < px * 0.5 || Math.abs(gzm - Math.round(gzm)) * grid < px * 0.5) {
         const axis = Math.abs(x) < px * 0.6 || Math.abs(z) < px * 0.6;
-        c = c.map((q) => lerp(q, 255, axis ? 0.45 : 0.16));
+        c = c.map((q) => lerp(q, 255, axis ? 0.24 : 0.09));
       }
     }
     const o = (v * W + u) * 4;

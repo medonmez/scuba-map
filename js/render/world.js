@@ -4,7 +4,7 @@ import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
 import { merge, mat, branch, lumpySphere } from '../util/geom.js';
 import { patchMaterial } from './water.js';
 import { waveHeight } from '../config.js';
-import { heightFn, layerAt, hasFarBoat, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
+import { heightFn, baseHeight, layerAt, hasFarBoat, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
 import { surface } from './surfaces.js';
 import { propGeometries } from './props.js';
 
@@ -206,14 +206,32 @@ export function buildWorld(siteKey, scene, map = null) {
   const rnd = mulberry32(map ? map.seed + 5 : siteKey.length * 1013 + 5);
   let field;
   if (map) {
-    // Özel harita: ızgara + doğal ayrıntı; harita dışına 60 m'lik, yavaşça derinleşen kenar
+    // Özel harita: ızgara + doğal ayrıntı; harita dışındaki 60 m'lik etekte kaya gürültüsü söner ve kenar yüksekliği yumuşakça yayılır
     const hf = heightFn(map), mh = map.size / 2;
     field = (x, z) => {
       const ox = Math.max(0, Math.abs(x) - mh), oz = Math.max(0, Math.abs(z) - mh);
       const out = Math.hypot(ox, oz);
-      let h = hf(x, z);
-      if (out > 0 && h < 0) h -= smoothstep(0, 60, out) * 12;   // kenarda su varsa derinleşir, kara kara kalır
-      return { h, rock: layerAt(map, 'rock', x, z), grass: out > 0 ? 0 : layerAt(map, 'seagrass', x, z) };
+      const cx = clamp(x, -mh, mh), cz = clamp(z, -mh, mh);
+      let bh = baseHeight(map, cx, cz);
+      if (out > 0) {
+        const sp = smoothstep(0, 48, out) * 18;
+        if (sp > 0.2) {
+          bh = (bh * 2
+            + baseHeight(map, clamp(cx - sp, -mh, mh), clamp(cz - sp, -mh, mh))
+            + baseHeight(map, clamp(cx + sp, -mh, mh), clamp(cz - sp, -mh, mh))
+            + baseHeight(map, clamp(cx - sp, -mh, mh), clamp(cz + sp, -mh, mh))
+            + baseHeight(map, clamp(cx + sp, -mh, mh), clamp(cz + sp, -mh, mh))
+            + baseHeight(map, clamp(cx - sp * 0.5, -mh, mh), cz)
+            + baseHeight(map, clamp(cx + sp * 0.5, -mh, mh), cz)
+            + baseHeight(map, cx, clamp(cz - sp * 0.5, -mh, mh))
+            + baseHeight(map, cx, clamp(cz + sp * 0.5, -mh, mh))) / 10;
+        }
+        const detailFade = 1 - smoothstep(0, 14, out);
+        const h = lerp(bh, hf(x, z), detailFade);
+        const rock = layerAt(map, 'rock', cx, cz) * (1 - smoothstep(0, 35, out) * 0.65);
+        return { h, bh, rock, grass: 0 };
+      }
+      return { h: hf(x, z), bh, rock: layerAt(map, 'rock', x, z), grass: layerAt(map, 'seagrass', x, z) };
     };
   } else field = siteKey === 'reef' ? reefField(nz) : siteKey === 'wreck' ? wreckField(nz) : wallField(nz);
   const SIZE = map ? map.size + 120 : SIZE0;
@@ -223,14 +241,34 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // --- Arazi ızgarası ---
   const N = SEG + 1, half = SIZE / 2, cell = SIZE / SEG;
-  const H = new Float32Array(N * N), R = new Float32Array(N * N), GR = new Float32Array(N * N);
+  const H = new Float32Array(N * N), BH = new Float32Array(N * N), CD = new Float32Array(N * N), CDTmp = new Float32Array(N * N);
+  const R = new Float32Array(N * N), GR = new Float32Array(N * N);
   const fillField = (i0, j0, i1, j1) => {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const f = field(-half + i * cell, -half + j * cell);
-      H[j * N + i] = f.h; R[j * N + i] = f.rock; GR[j * N + i] = f.grass || 0;
+      const k = j * N + i;
+      H[k] = f.h; BH[k] = -(f.bh ?? f.h); R[k] = f.rock; GR[k] = f.grass || 0;
+    }
+  };
+  // Kontur derinliği: kaya gürültüsünden arındırılmış temel derinliğe 2 geçişli yumuşatma (kısmi güncellemede dikişsiz)
+  const smoothContours = (i0, j0, i1, j1) => {
+    const a0 = Math.max(0, i0 - 2), a1 = Math.min(N - 1, i1 + 2);
+    const b0 = Math.max(0, j0 - 2), b1 = Math.min(N - 1, j1 + 2);
+    const p0 = Math.max(0, a0 - 1), p1 = Math.min(N - 1, a1 + 1);
+    const q0 = Math.max(0, b0 - 1), q1 = Math.min(N - 1, b1 + 1);
+    for (let j = q0; j <= q1; j++) for (let i = p0; i <= p1; i++) {
+      const l = Math.max(0, i - 1), r = Math.min(N - 1, i + 1);
+      const u = Math.max(0, j - 1), d = Math.min(N - 1, j + 1);
+      CDTmp[j * N + i] = (BH[j * N + i] * 4 + BH[j * N + l] + BH[j * N + r] + BH[u * N + i] + BH[d * N + i]) * 0.125;
+    }
+    for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
+      const l = Math.max(0, i - 1), r = Math.min(N - 1, i + 1);
+      const u = Math.max(0, j - 1), d = Math.min(N - 1, j + 1);
+      CD[j * N + i] = (CDTmp[j * N + i] * 4 + CDTmp[j * N + l] + CDTmp[j * N + r] + CDTmp[u * N + i] + CDTmp[d * N + i]) * 0.125;
     }
   };
   fillField(0, 0, N - 1, N - 1);
+  smoothContours(0, 0, N - 1, N - 1);
   const sample = (arr, x, z) => {
     const fx = clamp((x + half) / cell, 0, SEG - 0.001), fz = clamp((z + half) / cell, 0, SEG - 0.001);
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
@@ -247,6 +285,7 @@ export function buildWorld(siteKey, scene, map = null) {
   tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));     // kum sürümü
   tg.setAttribute('gCol2', new THREE.BufferAttribute(tc2, 3));    // kaya sürümü
   tg.setAttribute('gRock', new THREE.BufferAttribute(trk, 1));    // kaya ağırlığı (gölgelendiricide doku yüksekliğiyle karışır)
+  tg.setAttribute('aContourD', new THREE.BufferAttribute(CD, 1)); // editör derinlik görünümü için yumuşatılmış kontur derinliği
   const sand = siteKey === 'wreck' ? [0.62, 0.6, 0.5] : [0.86, 0.8, 0.66];
   const tone = map?.terrain?.rockTone;
   const rockC = tone === 'light' ? [0.62, 0.6, 0.55] : tone === 'algae' ? [0.4, 0.43, 0.31] : tone === 'dark' ? [0.3, 0.28, 0.27] : siteKey === 'wall' ? [0.34, 0.31, 0.3] : [0.46, 0.4, 0.33];
@@ -719,7 +758,7 @@ export function buildWorld(siteKey, scene, map = null) {
     const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const hl = waveHeight(boatPos.x + side.x * 2, boatPos.z + side.z * 2, t, waveScale);
     const hr = waveHeight(boatPos.x - side.x * 2, boatPos.z - side.z * 2, t, waveScale);
-    boat.position.y = (hb + hs + hl + hr) * 0.25 * 0.8 - 0.08;
+    boat.position.set(boatPos.x, (hb + hs + hl + hr) * 0.25 * 0.8 - 0.08, boatPos.z);
     boat.rotation.set(0, 0, 0);
     boat.rotateY(boatYaw);
     boat.userData.pitch = Math.atan2(hb - hs, 12) * 0.7;
@@ -754,10 +793,14 @@ export function buildWorld(siteKey, scene, map = null) {
     /** Harita ızgarası kutusu [i0,j0,i1,j1] değişti: arazi köşelerini, renkleri ve normalleri yenile */
     refreshTerrain(bb) {
       const mc = map.size / (map.res - 1), mh = map.size / 2;
-      const x0 = -mh + bb[0] * mc - 3, x1 = -mh + bb[2] * mc + 3, z0 = -mh + bb[1] * mc - 3, z1 = -mh + bb[3] * mc + 3;
+      const x0 = bb[0] <= 0 ? -half : -mh + bb[0] * mc - 3;
+      const x1 = bb[2] >= map.res - 1 ? half : -mh + bb[2] * mc + 3;
+      const z0 = bb[1] <= 0 ? -half : -mh + bb[1] * mc - 3;
+      const z1 = bb[3] >= map.res - 1 ? half : -mh + bb[3] * mc + 3;
       const i0 = clamp(Math.floor((x0 + half) / cell), 0, N - 1), i1 = clamp(Math.ceil((x1 + half) / cell), 0, N - 1);
       const j0 = clamp(Math.floor((z0 + half) / cell), 0, N - 1), j1 = clamp(Math.ceil((z1 + half) / cell), 0, N - 1);
       fillField(i0, j0, i1, j1);
+      smoothContours(i0, j0, i1, j1);
       paintTerrain(i0, j0, i1, j1);
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const hx = H[j * N + Math.min(N - 1, i + 1)] - H[j * N + Math.max(0, i - 1)];
@@ -765,7 +808,7 @@ export function buildWorld(siteKey, scene, map = null) {
         const nx = -hx / (2 * cell), nzv = -hz / (2 * cell), l = Math.hypot(nx, 1, nzv);
         tn.setXYZ(j * N + i, nx / l, 1 / l, nzv / l);
       }
-      tp.needsUpdate = true; tn.needsUpdate = true; tg.attributes.color.needsUpdate = true; tg.attributes.gCol2.needsUpdate = true; tg.attributes.gRock.needsUpdate = true;
+      tp.needsUpdate = true; tn.needsUpdate = true; tg.attributes.color.needsUpdate = true; tg.attributes.gCol2.needsUpdate = true; tg.attributes.gRock.needsUpdate = true; tg.attributes.aContourD.needsUpdate = true;
       tg.computeBoundingSphere();
     },
     /** Nesneleri ve çayırı haritadan yeniden kur (çarpışmalar dahil) */
@@ -785,7 +828,20 @@ export function buildWorld(siteKey, scene, map = null) {
     },
     /** Editörde tıklanabilir nesne örnekleri (userData.oi: örnek → map.objects indeksi) */
     objectMeshes() { return instMeshes.filter((m) => m.userData.oi?.some((v) => v >= 0)); },
-    setBoat(x, z, yaw) { boatPos.set(x, 0, z); boatYaw = yaw; placeAnchor(); },
+    setBoat(x, z, yaw) {
+      boatPos.set(x, 0, z); boatYaw = yaw;
+      boat.position.x = x; boat.position.z = z;
+      boat.rotation.y = yaw;
+      boat.updateMatrixWorld(true);
+      placeAnchor();
+      if (anchorMesh) anchorMesh.visible = boat.visible;
+      lineMesh.visible = boat.visible;
+    },
+    setBoatVisible(v) {
+      boat.visible = v;
+      if (anchorMesh) anchorMesh.visible = v;
+      lineMesh.visible = v;
+    },
   } : null;
 
   return {

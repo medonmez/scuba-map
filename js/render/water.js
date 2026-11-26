@@ -322,6 +322,7 @@ export function createSurface(sunDir, waveScale) {
       varying vec3 vWorld; varying vec3 vN;
       void main(){
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        float wFade = 1.0 - smoothstep(260.0, 900.0, length(wp.xz - cameraPosition.xz));
         float h = 0.0, dx = 0.0, dz = 0.0;
         for (int i = 0; i < 4; i++) {
           vec4 w = uWa[i];
@@ -330,8 +331,8 @@ export function createSurface(sunDir, waveScale) {
           float c = w.x * w.y * cos(ph);
           dx += c * w.z; dz += c * w.w;
         }
-        wp.y += h;
-        vN = normalize(vec3(-dx, 1.0, -dz));
+        wp.y += h * wFade;
+        vN = normalize(vec3(-dx * wFade, 1.0, -dz * wFade));
         vWorld = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
@@ -377,13 +378,29 @@ export function createSurface(sunDir, waveScale) {
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  const geo = new THREE.PlaneGeometry(500, 500, 400, 400);
+  // Kademeli su yüzeyi: merkezde (±140 m) sık dalga ızgarası, dışta ufka (±2400 m) kadar kesintisiz deniz
+  const SEG = 260;
+  const geo = new THREE.PlaneGeometry(2, 2, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const mapCoord = (t) => {
+    const s = Math.sign(t), a = Math.abs(t);
+    if (a <= 0.65) return s * (a / 0.65) * 140;
+    const u = (a - 0.65) / 0.35;
+    return s * (140 + 220 * u + 2040 * u * u * u);
+  };
+  for (let i = 0; i < pos.count; i++) {
+    pos.setX(i, mapCoord(pos.getX(i)));
+    pos.setZ(i, mapCoord(pos.getZ(i)));
+  }
+  pos.needsUpdate = true;
+  geo.computeBoundingSphere();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
-  mesh.userData.follow = (cam) => {
-    mesh.position.x = Math.round(cam.position.x / 1.25) * 1.25;
-    mesh.position.z = Math.round(cam.position.z / 1.25) * 1.25;
+  mesh.userData.follow = (cam, focus = null) => {
+    const p = focus || cam.position;
+    mesh.position.x = Math.round(p.x / 1.5) * 1.5;
+    mesh.position.z = Math.round(p.z / 1.5) * 1.5;
   };
   return { mesh, uniforms };
 }
@@ -655,9 +672,28 @@ void main() {
     col = mix(col, vec3(lum) * 0.85 + vec3(0.14, 0.17, 0.19), clamp(fogM, 0.0, 0.6));
   }
 
-  // Vinyet: köşeler belirgin karanlık (maskede daha güçlü), narkozda tünel
-  float vig = pow(smoothstep(0.38, 1.0, rn * (1.0 + uNarc * 0.5)), 1.6);
-  col *= 1.0 - vig * (0.42 + uMask * 0.36 + uNarc * 0.2);
+  // Dalış maskesi çerçevesi: köşelerde ve altta (hafif burun cebi eğrisiyle) abartısız, odak dışı silikon kenar + ince cam parıltısı
+  if (uMask > 0.0) {
+    vec2 mp = vUv * 2.0 - 1.0;
+    // Alt ortada çok hafif, yumuşak burun cebi kıvrımı (görüşü daraltmadan maske hissi)
+    float nose = 0.082 * exp(-mp.x * mp.x * 13.5) * smoothstep(-0.15, -1.0, mp.y);
+    vec2 bp = vec2(abs(mp.x), mp.y - nose);
+    vec2 halfBox = vec2(0.985, 0.975);
+    float rad = 0.28;
+    vec2 dq = vec2(bp.x, abs(bp.y)) - (halfBox - rad);
+    float dMask = length(max(dq, 0.0)) + min(max(dq.x, dq.y), 0.0) - rad;
+    // Odak dışı yumuşak silikon kenar gölgesi (köşelerde ve alt çizgide)
+    float skirtSoft = smoothstep(-0.145, 0.095, dMask);
+    float skirtDeep = smoothstep(-0.015, 0.135, dMask);
+    // İnce temperli cam kenar parıltısı (yalnız geçiş bandında çok hafif)
+    float rimGlow = exp(-pow((dMask + 0.048) / 0.030, 2.0)) * (0.35 + 0.65 * clamp(dot(col, vec3(0.3, 0.6, 0.1)) * 2.4, 0.0, 1.0));
+    col += vec3(0.014, 0.028, 0.036) * rimGlow * uMask;
+    col *= 1.0 - (skirtSoft * 0.56 + skirtDeep * 0.36) * uMask;
+  }
+
+  // Vinyet: genel kenar kararması (narkozda tünel görüşü)
+  float vig = pow(smoothstep(0.42, 1.0, rn * (1.0 + uNarc * 0.5)), 1.65);
+  col *= 1.0 - vig * (0.28 + uMask * 0.14 + uNarc * 0.28);
 
   // Hafif film greni
   col += (hash(gl_FragCoord.xy * 0.71 + fract(uTime * 7.3) * 113.0) - 0.5) * 0.03 * (0.4 + col);

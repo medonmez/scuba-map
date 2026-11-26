@@ -1,6 +1,6 @@
 // Deniz yaşamı (sürü balıklar, kaplumbağa) ve parçacıklar (deniz karı, kabarcık, tortu).
 import * as THREE from 'three';
-import { mulberry32, smoothstep } from '../util/noise.js';
+import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { merge, mat } from '../util/geom.js';
 import { patchMaterial } from './water.js';
 import { ambientPressure } from '../config.js';
@@ -315,43 +315,109 @@ export function createSnow(scene) {
 }
 
 // ---------------------------------------------------------------------------
-// Kabarcıklar: yükselirken Boyle yasasına göre genişler
+// Kabarcıklar: Boyle genişlemesi, sarmal yükselme dinamiği, yassılaşma/dalgalanma ve su altı iç yansıma görünümü
 export class Bubbles {
   constructor(scene) {
-    this.N = 700;
+    this.N = 1200;
     this.pos = new Float32Array(this.N * 3);
     this.size = new Float32Array(this.N);
+    this.seed = new Float32Array(this.N);
+    this.flat = new Float32Array(this.N);
+    this.fade = new Float32Array(this.N);
     this.vel = new Float32Array(this.N * 3);
-    this.r0 = new Float32Array(this.N); this.P0 = new Float32Array(this.N); this.age = new Float32Array(this.N);
+    this.r0 = new Float32Array(this.N);
+    this.P0 = new Float32Array(this.N);
+    this.age = new Float32Array(this.N);
+    this.wobFreq = new Float32Array(this.N);
+    this.wobPhase = new Float32Array(this.N);
     this.alive = new Uint8Array(this.N);
     this.cursor = 0;
     const g = new THREE.BufferGeometry();
     this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.sizeAttr = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
+    this.seedAttr = new THREE.BufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage);
+    this.flatAttr = new THREE.BufferAttribute(this.flat, 1).setUsage(THREE.DynamicDrawUsage);
+    this.fadeAttr = new THREE.BufferAttribute(this.fade, 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.posAttr);
     g.setAttribute('size', this.sizeAttr);
-    this.uniforms = { uPx: { value: 600 }, uColor: { value: new THREE.Color(0.7, 0.85, 0.9) } };
+    g.setAttribute('aSeed', this.seedAttr);
+    g.setAttribute('aFlat', this.flatAttr);
+    g.setAttribute('aFade', this.fadeAttr);
+    this.uniforms = {
+      uPx: { value: 600 },
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(0.7, 0.88, 0.95) },
+    };
     const m = new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       vertexShader: /* glsl */`
-        attribute float size; uniform float uPx; varying float vA;
+        attribute float size; attribute float aSeed; attribute float aFlat; attribute float aFade;
+        uniform float uPx;
+        varying float vA; varying float vSeed; varying float vFlat; varying float vPx;
         void main(){
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           float d = max(-mv.z, 0.05);
-          gl_PointSize = clamp(size * 2.0 * uPx / d, 0.0, 160.0);
-          vA = size > 0.0 ? smoothstep(30.0, 4.0, d) * smoothstep(0.08, 0.3, d) : 0.0;
+          float px = clamp(size * 2.5 * uPx / d, 0.0, 96.0);
+          gl_PointSize = size > 0.0 ? max(px, 1.6) : 0.0;
+          vPx = px;
+          vSeed = aSeed;
+          vFlat = aFlat;
+          vA = size > 0.0 ? aFade * 0.84 * smoothstep(32.0, 4.5, d) * smoothstep(0.10, 0.28, d) : 0.0;
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 uColor; varying float vA;
+        uniform vec3 uColor; uniform float uTime;
+        varying float vA; varying float vSeed; varying float vFlat; varying float vPx;
         void main(){
-          vec2 c = gl_PointCoord - 0.5;
-          float r = length(c) * 2.0;
+          if (vA <= 0.004) discard;
+          vec2 p = (gl_PointCoord - 0.5) * 2.25;
+          // Küçük kabarcıklar parlak inci noktalar; orta/büyük kabarcıklar yassılaşıp dalgalanan gümüş hava cepleri
+          float big = smoothstep(3.5, 11.0, vPx);
+          float squash = 1.0 + vFlat * 0.42 * big;
+          vec2 q = vec2(p.x / (1.0 + vFlat * 0.14 * big), p.y * squash);
+          // Büyük kabarcığın alt kısmı hafif yassı (mantar başlığı / mercek profili)
+          if (q.y > 0.0) q.y *= 1.0 + 0.18 * vFlat * big;
+          float ang = atan(q.y, q.x);
+          float wob = (sin(ang * 2.0 + uTime * 5.2 + vSeed * 6.28) * 0.055
+                    + sin(ang * 3.0 - uTime * 3.9 + vSeed * 11.3) * 0.032) * vFlat * big;
+          float r = length(q) + wob;
           if (r > 1.0) discard;
-          float rim = smoothstep(0.65, 0.95, r) * (1.0 - smoothstep(0.95, 1.0, r));
-          float hl = smoothstep(0.35, 0.0, length(c - vec2(-0.15, -0.18)));
-          float a = (rim * 0.85 + hl * 0.9 + 0.06) * vA;
-          gl_FragColor = vec4(uColor * (0.8 + hl), a);
+
+          // Yumuşak kenar anti-aliasing
+          float aa = max(0.06, 2.2 / max(vPx, 2.0));
+          float mask = 1.0 - smoothstep(1.0 - aa, 1.0, r);
+
+          // Mikro kabarcık modu: parlak, hafif gümüşi küre
+          float microRim = smoothstep(0.15, 0.9, r);
+          float microSpec = smoothstep(0.55, 0.0, length(q - vec2(-0.22, -0.25)));
+          vec3 microCol = uColor * (0.85 + 0.45 * microRim) + vec3(0.45, 0.52, 0.56) * microSpec;
+          float microA = (0.38 + 0.48 * microRim + 0.45 * microSpec) * mask;
+
+          // Optik büyük kabarcık: tam iç yansıma (TIR) gümüş halka + kırılan koyu iç göbek + üst güneş hilali + alt kostik parıltı
+          float fres = pow(clamp(r, 0.0, 1.0), 2.8);
+          float outerRim = smoothstep(0.58, 0.93, r) * mask;
+          float innerDark = smoothstep(0.18, 0.68, r) * (1.0 - smoothstep(0.72, 0.94, r));
+
+          // Üst güneş hilali (Snell penceresi yansıması)
+          vec2 topC = (q - vec2(-0.14, -0.44)) * vec2(0.85, 2.2);
+          float topHl = smoothstep(0.48, 0.05, length(topC)) * smoothstep(0.96, 0.55, r);
+          // İkinci ufak keskin nokta parıltı
+          float pinHl = smoothstep(0.24, 0.02, length(q - vec2(-0.28, -0.34)));
+          // Alt kenar iç yansıma hilali
+          vec2 botC = (q - vec2(0.08, 0.54)) * vec2(0.75, 2.6);
+          float botHl = smoothstep(0.52, 0.08, length(botC)) * smoothstep(0.98, 0.68, r);
+
+          // Gövde rengi: kenarlarda parlak gümüş-turkuaz, içte suyun koyu kırılması
+          vec3 darkTint = uColor * 0.24;
+          vec3 rimCol = mix(uColor * 1.15, vec3(0.92, 0.98, 1.0), 0.55 + 0.25 * clamp(-q.y, 0.0, 1.0));
+          vec3 bigCol = mix(darkTint, rimCol, clamp(fres * 1.1 + outerRim * 0.75, 0.0, 1.0));
+          bigCol += vec3(0.95, 0.99, 1.0) * (topHl * 0.75 + pinHl * 0.65);
+          bigCol += mix(uColor, vec3(0.8, 0.96, 1.0), 0.45) * botHl * 0.42;
+          float bigA = clamp(0.10 + innerDark * 0.22 + outerRim * 0.78 + topHl * 0.65 + pinHl * 0.5 + botHl * 0.35, 0.0, 0.94) * mask;
+
+          vec3 col = mix(microCol, bigCol, big);
+          float a = mix(microA, bigA, big) * vA;
+          gl_FragColor = vec4(col, a);
         }`,
     });
     this.points = new THREE.Points(g, m);
@@ -365,29 +431,64 @@ export class Bubbles {
     this.alive[i] = 1;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.r0[i] = r; this.P0[i] = ambientPressure(-y); this.age[i] = Math.random() * 10;
+    this.r0[i] = r;
+    this.P0[i] = ambientPressure(-y);
+    this.age[i] = 0;
+    this.seed[i] = Math.random();
+    this.wobFreq[i] = 4.2 + Math.random() * 4.4;
+    this.wobPhase[i] = Math.random() * Math.PI * 2;
+    this.flat[i] = 0;
+    this.fade[i] = 1;
   }
 
   update(dt, waterLevelFn, current) {
+    const dragH = Math.exp(-dt * 2.8);
+    const dragV = 1 - Math.exp(-dt * 3.4);
     for (let i = 0; i < this.N; i++) {
       if (!this.alive[i]) { this.size[i] = 0; continue; }
       const i3 = i * 3;
       const y = this.pos[i3 + 1];
-      const r = this.r0[i] * Math.cbrt(this.P0[i] / ambientPressure(-y));
-      // Yükselme hızı: küçük kabarcık ~0.2 m/s, büyük ~0.35 m/s
-      const vt = Math.min(0.38, 0.17 + r * 18);
+      const r = Math.min(0.042, this.r0[i] * Math.cbrt(this.P0[i] / ambientPressure(-y)));
+      // Gerçekçi boyut-hız eğrisi: mikro kabarcık ~0.10 m/s, orta ~0.22 m/s, büyük yassı kabarcık ~0.38 m/s
+      const vt = r < 0.0025 ? 0.085 + r * 36
+        : r < 0.0085 ? 0.175 + (r - 0.0025) * 20
+        : Math.min(0.44, 0.295 + (r - 0.0085) * 9.5);
       this.age[i] += dt;
       const a = this.age[i];
-      this.vel[i3] *= 1 - dt * 2; this.vel[i3 + 2] *= 1 - dt * 2; this.vel[i3 + 1] += (vt - this.vel[i3 + 1]) * Math.min(1, dt * 3);
-      const wob = r * 12;
-      this.pos[i3] += (this.vel[i3] + current.x + Math.sin(a * 9 + i) * wob) * dt;
+      this.vel[i3] *= dragH;
+      this.vel[i3 + 2] *= dragH;
+      this.vel[i3 + 1] += (vt - this.vel[i3 + 1]) * dragV;
+      // Sarmal / zikzak yükselme kararsızlığı (r > 1.5 mm kabarcıklarda)
+      const wf = this.wobFreq[i], ph = this.wobPhase[i];
+      const wobK = smoothstep(0.0014, 0.006, r);
+      const wobAmp = wobK * (0.045 + r * 7.2);
+      const wx = Math.sin(a * wf + ph) * wobAmp + Math.sin(a * wf * 0.43 + ph * 2.1) * wobAmp * 0.35;
+      const wz = Math.cos(a * wf * 0.82 + ph * 1.3) * wobAmp + Math.cos(a * wf * 0.37 - ph) * wobAmp * 0.35;
+      // Büyük kabarcık yassılaşması + periyodik titreşim
+      const baseFlat = smoothstep(0.0032, 0.015, r);
+      this.flat[i] = clamp(baseFlat * (0.82 + 0.24 * Math.sin(a * wf * 1.35 + ph)), 0, 1);
+
+      this.pos[i3] += (this.vel[i3] + current.x + wx) * dt;
       this.pos[i3 + 1] += this.vel[i3 + 1] * dt;
-      this.pos[i3 + 2] += (this.vel[i3 + 2] + current.z + Math.cos(a * 8 + i) * wob) * dt;
+      this.pos[i3 + 2] += (this.vel[i3 + 2] + current.z + wz) * dt;
       this.size[i] = r;
-      if (this.pos[i3 + 1] > waterLevelFn(this.pos[i3], this.pos[i3 + 2]) - 0.02 || a > 400) { this.alive[i] = 0; this.size[i] = 0; }
+
+      // Büyük kabarcıklar yükselirken zaman zaman arkasından mikro uydu kabarcık bırakır
+      if (r > 0.011 && a > 0.25 && a < 8 && Math.random() < dt * 0.45) {
+        this.emit(this.pos[i3] + (Math.random() - 0.5) * r * 1.5, this.pos[i3 + 1] - r * 1.2, this.pos[i3 + 2] + (Math.random() - 0.5) * r * 1.5,
+          0.0012 + Math.random() * 0.0022, (Math.random() - 0.5) * 0.08, 0.04, (Math.random() - 0.5) * 0.08);
+      }
+
+      const wl = waterLevelFn(this.pos[i3], this.pos[i3 + 2]);
+      const underSurf = wl - this.pos[i3 + 1];
+      this.fade[i] = smoothstep(0.0, 0.14, a) * smoothstep(0.02, 0.18, underSurf);
+      if (underSurf < 0.02 || a > 120) { this.alive[i] = 0; this.size[i] = 0; this.fade[i] = 0; }
     }
     this.posAttr.needsUpdate = true;
     this.sizeAttr.needsUpdate = true;
+    this.seedAttr.needsUpdate = true;
+    this.flatAttr.needsUpdate = true;
+    this.fadeAttr.needsUpdate = true;
   }
 }
 
