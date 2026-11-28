@@ -821,3 +821,6 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .ew-search { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 12px; border-radius: 19px; background: var(--e-bg2); color: var(--e-tx2); font: 500 14px var(--ui); }
 .ew-search svg { width: 17px; height: 17px; }
 .ew-search:active { background: var(--e-bg3); }
+.pwa-wait { margin: 0 0 18px; padding: 13px 14px; border-radius: 10px; background: #19323b; color: #cdeff5; box-shadow: inset 0 0 0 1px rgba(95,224,240,.35); }
+.pwa-wait small { display: none; margin-top: 8px; color: #9fc4cc; font-size: 13px; }
+.pwa-wait.slow small { display: block; }

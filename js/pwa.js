@@ -78,6 +78,7 @@ function showGate(platform) {
       <img class="pwa-logo" src="icons/icon-192.png" alt="" width="72" height="72">
       <h1>Scuba Map</h1>
       ${body}
+      <p class="pwa-wait hidden">Yükleniyor… İlerleme telefonun bildirimlerinde görünür; genelde 10–30 saniye sürer.<small>Uzun sürerse: Play Store'da bekleyen indirme ve güncellemeleri bitir, Chrome'u güncelle ve tekrar dene. Olmazsa tarayıcı menüsünden (⋮) <b>Ana ekrana ekle › Yükle</b>.</small></p>
       <p class="pwa-done hidden">Yüklendi. Ana ekrandaki <b>Scuba Map</b> simgesinden aç.</p>
       <p class="pwa-foot">Uygulama internetsiz de çalışır; resmî haritalar cihaza kaydedilir. Bilgisayarda tarayıcıdan kullanmaya devam edebilirsin.</p>
     </div>`;
@@ -93,10 +94,16 @@ function showGate(platform) {
     if (!installEvent) return;
     installEvent.prompt();
     const { outcome } = await installEvent.userChoice.catch(() => ({}));
-    if (outcome === 'accepted') { installEvent = null; btn.classList.add('hidden'); }
+    if (outcome === 'accepted') {
+      installEvent = null; btn.classList.add('hidden');
+      const wait = el.querySelector('.pwa-wait');
+      wait.classList.remove('hidden');
+      setTimeout(() => wait.classList.add('slow'), 45000);   // 45 sn sonra çözüm önerileri
+    }
   });
   window.addEventListener('appinstalled', () => {
     btn.classList.add('hidden'); manual.classList.add('hidden');
+    el.querySelector('.pwa-wait').classList.add('hidden');
     el.querySelector('.pwa-done').classList.remove('hidden');
   });
 }
