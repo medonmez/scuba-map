@@ -22,6 +22,16 @@ test('statik paket resmî haritaları ve uygulamayı içerir', () => {
     }
     assert.deepEqual(readdirSync(join(output, 'maps')).sort(), ['index.json', ...catalog.map((m) => `${m.id}.json`)].sort());
     for (const file of ['tools', 'tests', '.codex', '.mcp.json', '.git']) assert.equal(existsSync(join(output, file)), false);
+    const html = readFileSync(join(output, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /(?:src|href)="https?:|"https?:\/\/(?!www\.w3\.org)/, 'çevrimdışı için dış kaynak olmamalı');
+    assert.ok(existsSync(join(output, 'manifest.webmanifest')));
+    const sw = readFileSync(join(output, 'sw.js'), 'utf8');
+    const version = sw.match(/^const VERSION = "([0-9a-f]{12})";$/m);
+    assert.ok(version, 'service worker sürümü içerik özetinden yazılmalı');
+    const assets = JSON.parse(sw.match(/^const ASSETS = (.*);$/m)[1]);
+    for (const a of ['./', 'js/boot.js', 'vendor/three/three.module.js', 'vendor/fonts/fonts.css', 'maps/index.json', 'icons/icon-192.png']) assert.ok(assets.includes(a), a);
+    for (const a of assets) assert.ok(existsSync(join(output, a === './' ? 'index.html' : a)), a);
+    assert.ok(!assets.includes('sw.js') && !assets.includes('index.html'));
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

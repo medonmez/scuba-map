@@ -6,7 +6,7 @@ Gerçek dalış noktalarının 1:1 haritalarını kuran bir **harita editörü**
 
 ## Kurulum ve çalıştırma
 
-Gerekenler: **Python 3** (sunucu, ek paket yok), WebGL2 destekleyen güncel bir tarayıcı ve ilk açılışta internet (Three.js r160 jsDelivr'den yüklenir). MCP için ayrıca **Node.js 18+**.
+Gerekenler: **Python 3** (sunucu, ek paket yok), WebGL2 destekleyen güncel bir tarayıcı (Three.js r160 ve yazı tipleri `vendor/` altında, internet gerekmez). MCP için ayrıca **Node.js 18+**.
 
 ```bash
 git clone https://github.com/medonmez/scuba-map.git
@@ -29,6 +29,8 @@ ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğruda
 ### Statik yayın
 
 `main` dalına gelen güncellemelerde GitHub Actions testleri çalıştırır ve statik paketi [maps.busas.app](https://maps.busas.app/) için `busas-maps` Cloudflare Pages projesine yükler. Resmî listeyi güncellemek için `maps/` altındaki `official` işaretli haritayı commit edip `main` dalına gönder. Kişisel haritalar ziyaretçinin tarayıcısında saklanır.
+
+Canlı site bir PWA'dır: service worker uygulamayı ve resmî haritaları önbelleğe alır, internetsiz de açılır; yeni sürüm yayınlanınca "Yeni sürüm hazır · Yenile" bildirimi çıkar. Telefon ve tablette site yalnız ana ekrana eklenmiş uygulama olarak çalışır; tarayıcıda açılırsa kurulum talimatı gösterilir (yerel sunucuda bu perde yok, `?kurulum` ile denenebilir). Mobil yol haritası: `docs/mobil-plan.md`.
 
 `npm run build:static` web uygulamasını ve resmî haritaları yerelde geçici bir klasöre hazırlar. Otomatik yayın GitHub Actions'taki `CLOUDFLARE_ACCOUNT_ID` ve `CLOUDFLARE_API_TOKEN` gizli değerlerini kullanır.
 

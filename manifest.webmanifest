@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Scuba Map",
+  "short_name": "Scuba Map",
+  "description": "Gerçek dalış noktalarının 1:1 haritaları: üstten ve su altından gez.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#161719",
+  "theme_color": "#161719",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

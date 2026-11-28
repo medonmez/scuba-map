@@ -37,6 +37,8 @@ def read_map(path):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.js': 'text/javascript', '.mjs': 'text/javascript'}
+
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
