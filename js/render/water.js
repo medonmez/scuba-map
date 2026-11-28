@@ -102,10 +102,12 @@ export function patchMaterial(mat, opts = {}) {
           float uwSw = 1.0 - smoothstep(${opts.fade[0].toFixed(1)}, ${opts.fade[1].toFixed(1)}, distance(uwWp, cameraPosition));
         ` : ''}
         ${opts.sway ? `
+          ${opts.fade ? 'if (uwSw > 0.0) {' : ''}
           float uwH = max(position.y, 0.0);
           float uwSwK = ${opts.fade ? 'uwSw' : '1.0'} * uwH * uwH;
           transformed.x += sin(uwTime * 0.9 + uwPh) * ${opts.sway.toFixed(3)} * uwSwK;
           transformed.z += cos(uwTime * 0.7 + uwPh * 1.3) * ${(opts.sway * 0.6).toFixed(3)} * uwSwK;
+          ${opts.fade ? '}' : ''}
         ` : ''}
         ${opts.fish ? `
           float uwTail = clamp(0.35 - position.z, 0.0, 1.4);
@@ -590,10 +592,13 @@ void main() {
 
   // Balık gözü: geniş açılı görüntüyü eşit-mesafe projeksiyonuna doğru büker.
   // Köşeler yerinde kalır, merkez büyür, kenarlar sıkışır (Bodycam tarzı).
-  float thM = atan(uTanHalf * rc / 0.5);
-  float rs = tan(rn * thM) / tan(thM);
-  float fk = mix(1.0, rs / max(rn, 1e-4), uFish);
-  vec2 uv = 0.5 + (vUv - 0.5) * fk;
+  vec2 uv = vUv;
+  if (uFish > 0.0) {
+    float thM = atan(uTanHalf * rc / 0.5);
+    float rs = tan(rn * thM) / tan(thM);
+    float fk = mix(1.0, rs / max(rn, 1e-4), uFish);
+    uv = 0.5 + (vUv - 0.5) * fk;
+  }
 
   if (uVertigo > 0.0 || uNarc > 0.0) {
     vec2 c = uv - 0.5;
@@ -629,10 +634,11 @@ void main() {
   // Kromatik sapma: lens kenarı, narkoz, damla
   float ca = 0.016 * rn * rn * uFish + 0.006 * uNarc + dropM * 0.006;
   vec2 cd = uv - 0.5;
-  vec3 col;
-  col.g = texture2D(tColor, uv).g;
-  col.r = texture2D(tColor, uv + cd * ca).r;
-  col.b = texture2D(tColor, uv - cd * ca).b;
+  vec3 col = texture2D(tColor, uv).rgb;
+  if (ca > 0.0) {
+    col.r = texture2D(tColor, uv + cd * ca).r;
+    col.b = texture2D(tColor, uv - cd * ca).b;
+  }
   // Baş dönmesinde çift görme: kayan hayalet görüntü
   if (uVertigo > 0.0) {
     vec2 gh = vec2(sin(uTime * 0.53), cos(uTime * 0.71)) * 0.018 * uVertigo;
@@ -642,11 +648,11 @@ void main() {
   float depth = texture2D(tDepth, uv).r;
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 vp = uProjInv * ndc; vp /= vp.w;
-  vec3 wp = (uViewInv * vp).xyz;
-  vec3 dir = normalize(wp - uCamPos);
   float r = depth >= 0.99999 ? 1e4 : length(vp.xyz);
 
   if (under) {
+    vec3 wp = (uViewInv * vp).xyz;
+    vec3 dir = normalize(wp - uCamPos);
     vec3 ext = uK + uB;
     float camD = max(0.0, -uCamPos.y);
     float rr = min(r, 600.0);
@@ -658,6 +664,10 @@ void main() {
       float tMax = min(rr, 32.0);
       float stepT = tMax / uShaftSteps;
       float j = ign(gl_FragCoord.xy + fract(uTime) * 97.0);
+      // exp(-uK * d - ext * t): doğrusal ışın boyunca her eşit adımda aynı çarpanla değişir.
+      vec3 slope = uK * dir.y - ext;
+      vec3 attenuation = exp(uK * uCamPos.y + slope * (j * stepT));
+      vec3 attenuationStep = exp(slope * stepT);
       vec3 acc = vec3(0.0);
       for (int i = 0; i < 14; i++) {
         if (float(i) >= uShaftSteps) break;
@@ -666,8 +676,9 @@ void main() {
         float d = -p.y;
         if (d > 0.0) {
           vec2 e = p.xz + uSunRefr.xz * (d / min(uSunRefr.y, -0.2));
-          acc += exp(-uK * d - ext * t) * shaftNoise(e) * stepT;
+          acc += attenuation * shaftNoise(e) * stepT;
         }
+        attenuation *= attenuationStep;
       }
       float mu = max(dot(dir, -uSunRefr), 0.0);
       col += acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;

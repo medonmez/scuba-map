@@ -238,7 +238,7 @@ function refMaterial() {
 
 function makeLine(color, opacity = 0.95, max = 256, loop = false) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(max * 3), 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setDrawRange(0, 0);
   const l = new (loop ? THREE.LineLoop : THREE.Line)(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity }));
   l.renderOrder = 999; l.frustumCulled = false; l.visible = false;
@@ -246,8 +246,26 @@ function makeLine(color, opacity = 0.95, max = 256, loop = false) {
 }
 function setLine(l, pts) {
   const p = l.geometry.attributes.position, n = Math.min(pts.length, p.count);
-  for (let k = 0; k < n; k++) p.setXYZ(k, pts[k][0], pts[k][1], pts[k][2]);
-  p.needsUpdate = true; l.geometry.setDrawRange(0, n); l.visible = n > 1;
+  let first = n, last = -1;
+  for (let k = 0; k < n; k++) {
+    const [x, y, z] = pts[k], i = k * 3;
+    if (p.array[i] === Math.fround(x) && p.array[i + 1] === Math.fround(y) && p.array[i + 2] === Math.fround(z)) continue;
+    p.setXYZ(k, x, y, z);
+    first = Math.min(first, k);
+    last = k;
+  }
+  if (last >= first) {
+    const start = first * 3, end = (last + 1) * 3;
+    const pending = p.updateRanges[0];
+    if (pending) {
+      const lo = Math.min(pending.start, start);
+      pending.count = Math.max(pending.start + pending.count, end) - lo;
+      pending.start = lo;
+    } else p.addUpdateRange(start, end - start);
+    p.needsUpdate = true;
+  }
+  l.geometry.setDrawRange(0, n);
+  l.visible = n > 1;
 }
 
 const PREF_KEY = 'derinlik.editor';
@@ -266,6 +284,7 @@ export function createEditor(engine) {
   // Katman görünürlüğü (yalnız editörde; oyunu etkilemez), sunucu durumu, son kayıt saati, taslak zamanlayıcısı
   const layers = { objects: true, grass: true, life: true, surface: true, route: true, contours: true };
   try { Object.assign(layers, JSON.parse(localStorage.getItem(LAYER_KEY) || '{}')); } catch { /* yok say */ }
+  let appliedInstanceVersion = -1;
   let srvOk = null, lastSaved = null, draftT = 0, mapList = [];
   const brush = {
     radius: 8, strength: 0.5, falloff: 0.6, flatMode: 'pick', target: 10,
@@ -494,6 +513,11 @@ export function createEditor(engine) {
     $('#edName', root).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
     $('#edFile', root).addEventListener('change', onImport);
     const mini = $('#edMiniOv', root);
+    miniOverlay = mini;
+    new ResizeObserver(([{ contentRect }]) => {
+      miniWidth = Math.round(contentRect.width);
+      miniHeight = Math.round(contentRect.height);
+    }).observe(mini);
     // Mobilde mini harita yalnız gösterir (dokununca gitmez; üstünden parmakla bakılır)
     mini.addEventListener('pointerdown', (e) => { if (isMobile || e.button !== 0 || e.target.closest('.ed-miniclose')) return; e.preventDefault(); e.stopPropagation(); miniDrag = true; try { mini.setPointerCapture(e.pointerId); } catch { /* yapay olay */ } miniGo(e); });
     mini.addEventListener('pointermove', (e) => { if (miniDrag) miniGo(e); });
@@ -1078,6 +1102,7 @@ export function createEditor(engine) {
     if (!depthMat) depthMat = depthMaterial();
     attachRef();
     applyView();
+    applyLayers();
   }
 
   function applyView() {
@@ -1311,24 +1336,32 @@ export function createEditor(engine) {
     const cv = $('#edMiniBase', root), img = M.previewRGBA(map, { size: cv.width, mode: 'depth', contourStep: brush.contourStep, grid: 50, objects: true });
     cv.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
   }
+  let miniOverlay, miniWidth = 0, miniHeight = 0;
+  const miniDrawn = { rotation: new THREE.Quaternion() };
   function drawMiniOverlay() {
-    const cv = $('#edMiniOv', root);
-    if (!brush.mini || !cv) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, Hh = cv.clientHeight;
-    if (!W) return;
-    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+    const cv = miniOverlay, W = miniWidth, Hh = miniHeight;
+    if (!brush.mini || !W || !Hh) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const c = camera.position, target = fly ? null : controls.target, diving = !!diverPrev;
+    const angle = (camera.fov * camera.aspect * Math.PI) / 360;
+    if (miniDrawn.W === W && miniDrawn.Hh === Hh && miniDrawn.dpr === dpr && miniDrawn.size === map.size
+      && miniDrawn.x === c.x && miniDrawn.z === c.z && miniDrawn.angle === angle && miniDrawn.rotation.equals(camera.quaternion)
+      && miniDrawn.tx === target?.x && miniDrawn.tz === target?.z && miniDrawn.diving === diving) return;
+    Object.assign(miniDrawn, { W, Hh, dpr, size: map.size, x: c.x, z: c.z, angle, tx: target?.x, tz: target?.z, diving });
+    miniDrawn.rotation.copy(camera.quaternion);
+    const width = Math.round(W * dpr), height = Math.round(Hh * dpr);
+    if (cv.width !== width || cv.height !== height) { cv.width = width; cv.height = height; }
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh);
     const S = map.size, X = (x) => (x / S + 0.5) * W, Z = (z) => (z / S + 0.5) * Hh;
-    const c = camera.position;
     camera.getWorldDirection(fwd);
-    const yaw = Math.atan2(fwd.x, -fwd.z), half = (camera.fov * camera.aspect * Math.PI) / 360, L = 26;
+    const yaw = Math.atan2(fwd.x, -fwd.z), L = 26;
     // görüş kamaası
     g.beginPath(); g.moveTo(X(c.x), Z(c.z));
-    g.arc(X(c.x), Z(c.z), L, yaw - half - Math.PI / 2, yaw + half - Math.PI / 2); g.closePath();
+    g.arc(X(c.x), Z(c.z), L, yaw - angle - Math.PI / 2, yaw + angle - Math.PI / 2); g.closePath();
     g.fillStyle = 'rgba(255,255,255,.18)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1; g.stroke();
-    if (!fly) { const t = controls.target; g.strokeStyle = '#ffd34d'; g.beginPath(); g.arc(X(t.x), Z(t.z), 4, 0, Math.PI * 2); g.stroke(); }
-    g.fillStyle = diverPrev ? '#7fe3ff' : '#fff'; g.beginPath(); g.arc(X(c.x), Z(c.z), 3.5, 0, Math.PI * 2); g.fill();
+    if (target) { g.strokeStyle = '#ffd34d'; g.beginPath(); g.arc(X(target.x), Z(target.z), 4, 0, Math.PI * 2); g.stroke(); }
+    g.fillStyle = diving ? '#7fe3ff' : '#fff'; g.beginPath(); g.arc(X(c.x), Z(c.z), 3.5, 0, Math.PI * 2); g.fill();
     g.strokeStyle = 'rgba(0,0,0,.6)'; g.stroke();
   }
   function miniGo(e) {
@@ -1466,9 +1499,15 @@ export function createEditor(engine) {
       const pts = hit && mouseIn ? [...draft.pts, [hit.x, hit.z]] : draft.pts;
       if (pts.length > 1) for (const [x, z] of M.smoothPolyline(pts, false, Math.max(0.3, brush.lineSpacing))) segRing(x, z, 0.35, yF, 8);
     }
-    segs.geometry.attributes.position.needsUpdate = true;
-    segs.geometry.setDrawRange(0, segs.userData.n);
-    segs.visible = segs.userData.n > 0;
+    const n = segs.userData.n;
+    if (n) {
+      const p = segs.geometry.attributes.position;
+      p.clearUpdateRanges();
+      p.addUpdateRange(0, n * 3);
+      p.needsUpdate = true;
+    }
+    segs.geometry.setDrawRange(0, n);
+    segs.visible = n > 0;
   }
   function drawAnchors() {
     const labels = [];
@@ -2744,6 +2783,7 @@ export function createEditor(engine) {
   }
   function applyLayers(all = false) {
     engine.scene?.traverse((o) => { const l = o.userData.layer; if (l && l in layers) o.visible = all || layers[l]; });
+    appliedInstanceVersion = world?.edit.instanceVersion ?? -1;
   }
 
   // ------------------------------------------------------------------ geçmiş
@@ -3341,7 +3381,7 @@ export function createEditor(engine) {
     updateGuides();
     updateNorth();
     updateScale();
-    applyLayers();
+    if (appliedInstanceVersion !== world.edit.instanceVersion) applyLayers();
     if (dirty && (draftT += dt) > 5) { draftT = 0; writeDraft(); setInfo(); }
   }
 

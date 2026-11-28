@@ -139,7 +139,15 @@ function applyPrefs() {
 function buildScene(key) {
   if (scene) {
     scene.remove(camera);
-    scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((m) => m.dispose()); });
+    const geometries = new Set(), materials = new Set();
+    scene.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      if (o.geometry) geometries.add(o.geometry);
+      if (o.material) for (const m of [].concat(o.material)) materials.add(m);
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+    sun?.dispose();
   }
   siteKey = key;
   scene = new THREE.Scene();
@@ -166,6 +174,7 @@ function buildScene(key) {
   const sc = sun.shadow.camera; sc.left = -32; sc.right = 32; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
+  renderer.shadowMap.needsUpdate = true;
   scene.add(new THREE.HemisphereLight(0xb8d4f0, 0x50483a, 1.25));
   if (torch) { camera.remove(torch, torch.target); torch.dispose(); }
   torch = new THREE.SpotLight(0xfff0d8, 0, 26, 0.3, 0.55, 1.3);
@@ -911,6 +920,11 @@ function renderScene(dt) {
   const targetFov = state === 'menu' ? 62 : state === 'editor' ? (editor.diverEye ? 72 : 55) : under ? 72 : 88;
   fov += (targetFov - fov) * Math.min(1, dt * 6 + (dt === 0 ? 1 : 0));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+
+  // Yakın editör görünümünde ve su altında kadraj dışındaki yoğun parçaları ele; geniş görünümü toplu çiz.
+  const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)
+    * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect) < world.map.size * 0.3;
+  world.setTiledInstances(under || narrow);
 
   const k = site.kAbs;
   const lum = 0.2 * Math.exp(-k[0] * camD) + 0.7 * Math.exp(-k[1] * camD) + 0.1 * Math.exp(-k[2] * camD);

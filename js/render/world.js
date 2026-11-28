@@ -118,6 +118,11 @@ for (const k of ['wallrock', 'arch', 'tunnel']) PALETTES[k] = PALETTES.rock;
 const COLLIDE = { branching: [0.55, 0.4], table: [0.9, 0.4], brain: [0.55, 0.15], fan: [0.5, 0.6], sponge: [0.4, 0.45], soft: [0.35, 0.25], rock: [0.85, 0.1], boulder: [0.85, 0.1], slab: [1.0, 0.05], amphora: [0.3, 0.2], pinna: [0.15, 0.3], anchor: [0.55, 0.12], column: [0.5, 0.22], ribs: [1.0, 0.3] };
 const STONE = new Set(['rock', 'boulder', 'slab']);
 const ROCKY = new Set(['rock', 'boulder', 'slab', 'wallrock', 'arch', 'tunnel']);
+const ROCK_TILE_SIZE = 56;
+const GRASS_TILE_SIZE = 48;
+const ROCK_TILE_MIN_TRIANGLES = 150000;
+const GRASS_TILE_MIN_TRIANGLES = 250000;
+const GRASS_SWAY = 0.32;
 // Büyük yapılar: dik durur, birden çok çarpışma küresi (yerel [x, y, z, r], ölçek 1) ve en alçak taban noktasına oturur
 const STRUCT_SPHERES = (() => {
   const arc = (R, r, zs) => { const o = []; for (const z of zs) for (let k = 0; k <= 8; k++) { const a = (k / 8) * Math.PI; o.push([Math.cos(a) * R, Math.sin(a) * R - 0.35, z, r]); } return o; };
@@ -296,7 +301,7 @@ export function buildWorld(siteKey, scene, map = null) {
   const wormMat = patchMaterial(std({ roughness: 0.6, side: THREE.DoubleSide }), { sway: 0.5 });
   const algaeMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), { sway: 0.5 });
   const kelpMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), { sway: 0.05 });
-  const grassMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { sway: 0.32, fade: [38, 62] });
+  const grassMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { sway: GRASS_SWAY, fade: [38, 62] });
   const amphoraMat = patchMaterial(std({ roughness: 0.9 }), { surface: S('rock', 2.5, { normal: 0.5, amount: 0.4, cover: 0.4 }) });
   const dakotaMat = patchMaterial(std({ roughness: 0.88, side: THREE.DoubleSide }), { surface: S('rock', 1.4, { normal: 0.45, amount: 0.4, cover: 0.38 }) });
   const MATS = {
@@ -423,42 +428,86 @@ export function buildWorld(siteKey, scene, map = null) {
 
   let lineBottom = null;
 
-  // Instanced mercanları oluştur
+  // Ağır kaya ve Posidonia gruplarını bölerek kamera ve gölge kamerasının kendi alanlarını elemesine izin ver.
   const tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), te = new THREE.Euler(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
   const tcol = new THREE.Color();
+  const wideInstances = new THREE.Group(), tiledInstances = new THREE.Group();
+  tiledInstances.visible = false;
+  group.add(wideInstances, tiledInstances);
   let instMeshes = [];
+  let instanceVersion = 0;
   const buildInstances = () => {
-  for (const im of instMeshes) { group.remove(im); im.dispose(); }
-  instMeshes = [];
-  for (const [type, list] of Object.entries(placements)) {
-    if (!list.length) continue;
-    const m = MATS[type] || coralMat;
-    const variants = Array.isArray(geos[type]) ? geos[type] : [geos[type]];
-    variants.forEach((geo, vi) => {
+    for (const im of instMeshes) { im.removeFromParent(); im.dispose(); }
+    instMeshes = [];
+    instanceVersion++;
+    for (const [type, list] of Object.entries(placements)) {
+      if (!list.length) continue;
+      const grass = type === 'grass';
+      const layer = grass ? 'grass' : 'objects';
+      const material = MATS[type] || coralMat;
+      const variants = Array.isArray(geos[type]) ? geos[type] : [geos[type]];
+      const tileSize = grass ? GRASS_TILE_SIZE : ROCK_TILE_SIZE;
+      const minTriangles = grass ? GRASS_TILE_MIN_TRIANGLES : ROCK_TILE_MIN_TRIANGLES;
       for (const p of list) if (p.q === undefined) p.q = (rnd() * 4294967296) >>> 0;
-      const sub = variants.length > 1 ? list.filter((p) => p.q % variants.length === vi) : list;
-      if (!sub.length) return;
-      const im = new THREE.InstancedMesh(geo, m, sub.length);
-      sub.forEach((p, i) => {
-        const pr = mulberry32(p.q ^ 0x5bd1e995);
-        te.set(p.rx, p.ry, p.rz, p.rotationOrder ?? 'YXZ');
-        tq.setFromEuler(te);
-        const yk = STONE.has(type) ? 0.8 + pr() * 0.45 : 1;
-        tmpM.compose(tv.set(p.x, p.y, p.z), tq, ts.set(p.s, p.sy ?? p.s * yk, p.s));
-        im.setMatrixAt(i, tmpM);
-        const pal = ROCKY.has(type) && ROCK_PAL ? ROCK_PAL : PALETTES[type] || [[1, 1, 1]];
-        const c = pal[Math.floor(pr() * pal.length)];
-        const v = 0.85 + pr() * 0.3;
-        im.setColorAt(i, tcol.setRGB(c[0] * v, c[1] * v, c[2] * v));
+      variants.forEach((geo, vi) => {
+        const sub = variants.length > 1 ? list.filter((p) => p.q % variants.length === vi) : list;
+        if (!sub.length) return;
+        const triangles = (geo.index?.count ?? geo.attributes.position.count) / 3;
+        let batches = null;
+        if ((grass || ROCKY.has(type)) && triangles * sub.length >= minTriangles) {
+          const tiles = new Map();
+          for (const p of sub) {
+            const key = `${Math.floor(p.x / tileSize)},${Math.floor(p.z / tileSize)}`;
+            if (!tiles.has(key)) tiles.set(key, []);
+            tiles.get(key).push(p);
+          }
+          if (tiles.size > 1) batches = [...tiles.values()];
+        }
+        if (grass && !geo.boundingBox) geo.computeBoundingBox();
+        const pal = (ROCKY.has(type) && ROCK_PAL) || PALETTES[type] || [[1, 1, 1]];
+        const ordered = batches ? batches.flat() : sub;
+        const merged = new THREE.InstancedMesh(geo, material, ordered.length);
+        let maxScale = 0;
+        ordered.forEach((p, i) => {
+          const pr = mulberry32(p.q ^ 0x5bd1e995);
+          te.set(p.rx, p.ry, p.rz, p.rotationOrder ?? 'YXZ');
+          tq.setFromEuler(te);
+          const yk = STONE.has(type) ? 0.8 + pr() * 0.45 : 1;
+          tmpM.compose(tv.set(p.x, p.y, p.z), tq, ts.set(p.s, p.sy ?? p.s * yk, p.s));
+          merged.setMatrixAt(i, tmpM);
+          maxScale = Math.max(maxScale, p.s);
+          const c = pal[Math.floor(pr() * pal.length)];
+          const v = 0.85 + pr() * 0.3;
+          merged.setColorAt(i, tcol.setRGB(c[0] * v, c[1] * v, c[2] * v));
+        });
+        const addInstances = (im, parent, indices) => {
+          if (grass) {
+            // GPU'da salınan yaprak uçları da görünürlük sınırına dahil olsun.
+            im.computeBoundingSphere();
+            im.boundingSphere.radius += GRASS_SWAY * Math.hypot(1, 0.6) * geo.boundingBox.max.y ** 2 * maxScale;
+          }
+          im.userData.oi = indices;   // örnek → harita nesnesi indeksi (editörde seçim için)
+          im.userData.layer = layer;
+          im.castShadow = !NO_SHADOW.has(type);
+          im.receiveShadow = true;
+          parent.add(im);
+          instMeshes.push(im);
+        };
+        const indices = ordered.map((p) => p.oi ?? -1);
+        addInstances(merged, batches ? wideInstances : group, indices);
+        if (!batches) return;
+        // Genel görünüm tek çağrıda çizer; dar görüşte parçalar aynı matris/renk dizilerini paylaşır.
+        let start = 0;
+        for (const batch of batches) {
+          const end = start + batch.length;
+          const tile = new THREE.InstancedMesh(geo, material, batch.length);
+          tile.instanceMatrix = new THREE.InstancedBufferAttribute(merged.instanceMatrix.array.subarray(start * 16, end * 16), 16);
+          tile.instanceColor = new THREE.InstancedBufferAttribute(merged.instanceColor.array.subarray(start * 3, end * 3), 3);
+          addInstances(tile, tiledInstances, indices.slice(start, end));
+          start = end;
+        }
       });
-      im.userData.oi = sub.map((p) => p.oi ?? -1);   // örnek → harita nesnesi indeksi (editörde seçim için)
-      im.userData.layer = type === 'grass' ? 'grass' : 'objects';   // editörde katman görünürlüğü
-      im.castShadow = !NO_SHADOW.has(type);
-      im.receiveShadow = true;
-      group.add(im);
-      instMeshes.push(im);
-    });
-  }
+    }
   };
   buildInstances();
 
@@ -541,14 +590,10 @@ export function buildWorld(siteKey, scene, map = null) {
   anchorMesh.rotation.x = Math.PI;
   group.add(anchorMesh);
   placeAnchor();
-  const lineMesh = new THREE.Mesh(branch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.014, 0.014, 5), rope);
+  const lineUp = new THREE.Vector3(0, 1, 0), lineDir = new THREE.Vector3(), lineTop = new THREE.Vector3();
+  const lineMesh = new THREE.Mesh(branch(new THREE.Vector3(), lineUp, 0.014, 0.014, 5), rope);
   group.add(lineMesh);
   if (shoreEntry) { lineMesh.visible = false; if (anchorMesh) anchorMesh.visible = false; }
-  const updateLine = (top) => {
-    const g = branch(lineBottom, top, 0.014, 0.014, 5);
-    lineMesh.geometry.dispose();
-    lineMesh.geometry = g;
-  };
 
   // --- Uzak adalar ---
   const islandMat = new THREE.MeshStandardMaterial({ color: 0x6b7a5a, roughness: 1, flatShading: true });
@@ -635,7 +680,13 @@ export function buildWorld(siteKey, scene, map = null) {
       farBoat.rotateZ(Math.atan2(a - b, 10) * 0.7);
       farBoat.rotateX(-Math.atan2(l - r, 3.6) * 0.6);
     }
-    updateLine(new THREE.Vector3(7.2, 0.5, 0).applyMatrix4(boat.matrixWorld));
+    if (lineMesh.visible) {
+      lineTop.set(7.2, 0.5, 0).applyMatrix4(boat.matrixWorld);
+      lineDir.subVectors(lineTop, lineBottom);
+      lineMesh.position.copy(lineBottom);
+      lineMesh.scale.y = lineDir.length();
+      lineMesh.quaternion.setFromUnitVectors(lineUp, lineDir.normalize());
+    }
   };
 
   const sandyAt = (x, z) => rockAt(x, z) < 0.5;
@@ -644,6 +695,7 @@ export function buildWorld(siteKey, scene, map = null) {
   const tn = tg.attributes.normal;
   const edit = {
     terrain, terrainMat,
+    get instanceVersion() { return instanceVersion; },
     /** Harita ızgarası kutusu [i0,j0,i1,j1] değişti: arazi köşelerini, renkleri ve normalleri yenile */
     refreshTerrain(bb) {
       const mc = map.size / (map.res - 1), mh = map.size / 2;
@@ -682,7 +734,7 @@ export function buildWorld(siteKey, scene, map = null) {
       buildShells();
     },
     /** Editörde tıklanabilir nesne örnekleri (userData.oi: örnek → map.objects indeksi) */
-    objectMeshes() { return instMeshes.filter((m) => m.userData.oi?.some((v) => v >= 0)); },
+    objectMeshes() { return instMeshes.filter((m) => m.parent.visible && m.userData.oi?.some((v) => v >= 0)); },
     setBoat(x, z, yaw) {
       boatPos.set(x, 0, z); boatYaw = yaw;
       boat.position.x = x; boat.position.z = z;
@@ -701,6 +753,7 @@ export function buildWorld(siteKey, scene, map = null) {
 
   return {
     group, heightAt, rockAt, collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
+    setTiledInstances(enabled) { tiledInstances.visible = enabled; wideInstances.visible = !enabled; },
     get lineBottom() { return lineBottom; }, edit, size: SIZE, map,
     // Tekne kıçındaki dalış platformu (dünya uzayı) ve bakış yönü
     deckPose() {
