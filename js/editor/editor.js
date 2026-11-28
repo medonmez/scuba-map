@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
 import { isMobile, isPhone } from '../device.js';
+import { classifyPair, pairDelta, pairFrame } from './gestures.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -269,7 +270,7 @@ export function createEditor(engine) {
     rampMode: 'terrain', rampFrom: 5, rampTo: 20, rampStrength: 1,
     objType: 'branching', density: 3, scaleMul: 1, eraseAll: true, on: 'any',
     lineSpacing: 2.5, lineJitter: 0.3, lineAlign: true,
-    mini: true, contourStep: 3,
+    mini: true, contourStep: 3, multiSel: false,
     bendRadius: 25, pinDepth: 10, carveMode: 'channel', carveWidth: 8, carveHeight: 3, carveProfile: 'u',
   };
   try {
@@ -430,6 +431,7 @@ export function createEditor(engine) {
             <button role="menuitem" data-act="mini"><b>Mini harita</b></button>
             <div class="ed-msep">Diğer</div>
             <button role="menuitem" data-act="palette"><b>Ara</b><small>Araç, eylem ya da harita</small></button>
+            <button role="menuitem" data-act="guide"><b>Gezinme rehberi</b><small>Parmak hareketleri</small></button>
           </div>
         </div>
         <button class="ed-btn ed-close ed-mapbar" data-act="closeMap" title="Haritayı kapat ve başlangıç ekranına dön">${ico(ICON.close)}Haritayı kapat</button>
@@ -441,6 +443,12 @@ export function createEditor(engine) {
       <aside class="ed-panel" id="edPanel"></aside>
       <button class="ed-drawer-tab ed-tab-tools ed-monly" data-act="drawerTools" id="edToolTab" title="Araçlar" aria-label="Araçlar"></button>
       <button class="ed-drawer-tab ed-tab-panel ed-monly" data-act="drawerPanel" title="Araç ayarları" aria-label="Araç ayarları">${ico(ICON.sliders)}</button>
+      <div class="ed-joy ed-monly hidden" id="edJoy">
+        <div class="ed-joy-pad" id="edJoyPad"><i></i></div>
+        <div class="ed-joy-side"><button class="ed-joy-x" data-act="flyExit">Çık</button><button data-hold="KeyE" aria-label="Yüksel">${ico('M6 15l6-6 6 6')}</button><button data-hold="KeyQ" aria-label="Alçal">${ico('M6 9l6 6 6-6')}</button></div>
+      </div>
+      <div class="ed-tiltbar ed-monly" id="edTilt" title="Eğim: yukarı/aşağı sürükle" aria-label="Kamera eğimi"><i></i><span>Eğim</span></div>
+      <div class="ed-applybar ed-monly hidden" id="edApply"><button class="ed-btn" data-act="mUndoPt">Sonuncuyu sil</button><button class="ed-btn" data-act="mCancel">İptal</button><button class="ed-go" data-act="mApply">Uygula</button></div>
       <div class="ed-rotate ed-monly" aria-live="polite"><div><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="10" width="20" height="36" rx="4"/><path d="M50 30a18 18 0 0 1-18 18m0 0 5-4m-5 4 4 5"/></svg>
         <b>Cihazı yatay çevir</b><span>Harita yatay ekranda açılır.</span><button class="ed-btn" data-act="closeMap">Haritayı kapat</button></div></div>
       <footer class="ed-status"><span id="edCamD" class="ed-camd" title="Kameranın bulunduğu noktanın derinliği"></span><span id="edCursor">—</span><span class="ed-hints"><b id="edHint"></b></span><span id="edInfo" class="ed-info"></span><button class="ed-keys" data-act="keys" title="Klavye kısayolları (?)"><kbd>?</kbd>Kısayollar</button></footer>
@@ -468,6 +476,7 @@ export function createEditor(engine) {
     document.body.appendChild(root);
     root.addEventListener('click', onClick);
     if (isMobile) setupMobile();
+    setupTouch();
     $('#edName', root).addEventListener('input', (e) => { map.name = e.target.value; dirty = true; setMeta(); });
     $('#edName', root).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
     $('#edFile', root).addEventListener('change', onImport);
@@ -608,8 +617,10 @@ export function createEditor(engine) {
       }
     } else if (tool === 'select') {
       const L = [...sel];
+      if (isMobile) h += toggle('multiSel', 'Çoklu seçim: dokunuş seçime ekler/çıkarır', brush.multiSel);
       if (!L.length) {
-        h += note('Nesneye tıkla ya da boş yerden sürükleyerek kutuyla seç. Shift basılıyken tıklamak seçime ekler/çıkarır. <b>Ctrl+A</b> tüm nesneleri seçer.')
+        h += (isMobile ? note('Nesneye dokun ya da boş yerden sürükleyerek kutuyla seç.')
+          : note('Nesneye tıkla ya da boş yerden sürükleyerek kutuyla seç. Shift basılıyken tıklamak seçime ekler/çıkarır. <b>Ctrl+A</b> tüm nesneleri seçer.'))
           + (clip ? `<button class="ed-wide" data-act="selPaste">Yapıştır (${clip.length}) <kbd>Ctrl+V</kbd></button>` : '');
       } else {
         const cnt = {};
@@ -1157,7 +1168,9 @@ export function createEditor(engine) {
     $('#edMiniBtn', root).classList.toggle('on', brush.mini);
     $('#edMini', root).classList.toggle('hidden', !brush.mini);
     const hud = $('#edFlyHud', root);
-    hud.classList.toggle('hidden', !fly);
+    hud.classList.toggle('hidden', !fly || isMobile);
+    root.classList.toggle('ed-flying', fly);
+    $('#edJoy', root).classList.toggle('hidden', !fly);
     hud.innerHTML = diverPrev ? '<b>Su altı bakışı</b> WASD yüz · Q/E alçal/yüksel · sağ tık bak · Shift hızlı · <kbd>H</kbd> çık'
       : '<b>Uçuş</b> WASD ilerle · Q/E alçal/yüksel · sağ tık bak · tekerlek ileri/geri · Shift hızlı · <kbd>G</kbd> çık';
   }
@@ -1169,7 +1182,7 @@ export function createEditor(engine) {
     camera.rotation.set(flyPitch, flyYaw, 0);
     camera.getWorldDirection(fwd);
     right.set(Math.cos(flyYaw), 0, -Math.sin(flyYaw));
-    const f = (held.has('KeyW') ? 1 : 0) - (held.has('KeyS') ? 1 : 0), r = (held.has('KeyD') ? 1 : 0) - (held.has('KeyA') ? 1 : 0), u = (held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
+    const f = clamp((held.has('KeyW') ? 1 : 0) - (held.has('KeyS') ? 1 : 0) - joy.y, -1, 1), r = clamp((held.has('KeyD') ? 1 : 0) - (held.has('KeyA') ? 1 : 0) + joy.x, -1, 1), u = (held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
     c.addScaledVector(fwd, f * sp * dt).addScaledVector(right, r * sp * dt);
     c.y += u * sp * dt;
     flyClamp();
@@ -2066,6 +2079,7 @@ export function createEditor(engine) {
   const PIN_KEY = 'derinlik.panelPin';
   function setupMobile() {
     root.classList.add('ed-mobile');
+    setupTouchUi();
     // Dosya, Katmanlar, Kontur ve Geçmiş açılır pencereleri ⋯ menüsünün altına taşınır: aynı pencereler oradan açılır
     const more = $('#edMoreWrap', root);
     for (const id of ['edMenu', 'edLayers', 'edContourPop', 'edHist']) more.appendChild($('#' + id, root));
@@ -2098,6 +2112,179 @@ export function createEditor(engine) {
     return '<div class="ed-pbtns">'
       + (isPhone() ? '' : `<button class="ed-ico${root.classList.contains('ed-panel-pin') ? ' on' : ''}" data-act="panelPin" title="Paneli sabitle: harita yanında açık kalsın" aria-label="Paneli sabitle">${ico(ICON.pinPanel)}</button>`)
       + `<button class="ed-ico" data-act="drawerPanel" title="Paneli kapat" aria-label="Paneli kapat">${ico(ICON.close)}</button></div>`;
+  }
+
+  // ------------------------------------------------------------------ dokunma
+  // El aracında 1 parmak haritayı kaydırır; her zaman 2 parmak kaydırır + sıkıştırınca yakınlaşır + çevirince döner;
+  // El'de iki parmağı birlikte dikey kaydırmak eğimdir (araçtayken eğim için sağdaki Eğim çubuğu).
+  // Araçta 1 parmak aracı kullanır: dokunuş kısa bir beklemeden sonra araca iletilir, bu sürede ikinci parmak
+  // gelirse kamera jestine döner (yanlışlıkla boya/yerleştirme olmaz). Düzle, iğne ve rotada uzun basma = Alt+tık.
+  // Uçuş / su altı bakışında 1 parmak etrafa bakar, 2 parmak ileri-geri; yüzme joystick'le.
+  const ALT_TOOLS = ['flatten', 'pin', 'route'];
+  const tp = new Map();               // pointerId → { id, x, y, x0, y0 }
+  let tg = null;                      // etkin jest: pend | tool | pan | look | two | idle
+  const joy = { x: 0, y: 0 };
+  const grabPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const tv = new THREE.Vector3(), tOff = new THREE.Vector3(), tNdc = new THREE.Vector2(), tSph = new THREE.Spherical(), UP = new THREE.Vector3(0, 1, 0);
+  // Kamera bir hareket içinde birkaç kez değişir: ışın atmadan önce yönü ve matrisi güncel olmalı
+  function syncCam() { if (!fly) camera.lookAt(controls.target); camera.updateMatrixWorld(); }
+  function groundAt(x, y, planeY) {
+    syncCam();
+    const r = canvas.getBoundingClientRect();
+    tNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(tNdc, camera);
+    grabPlane.constant = -planeY;
+    const p = raycaster.ray.intersectPlane(grabPlane, new THREE.Vector3());
+    // Ufka çok yakın noktalar küçük bir parmak hareketini yüzlerce metreye çevirir: yok say
+    const far = Math.max(300, camera.position.distanceTo(controls.target) * 6);
+    return p && p.distanceTo(camera.position) < far ? p : null;
+  }
+  // Ekrandaki (x, y) noktasının altına `g` zemin noktası gelecek şekilde kamera ve hedef kayar
+  function grabTo(g, x, y) {
+    const p = groundAt(x, y, g.y);
+    if (!p) return;
+    tv.subVectors(g, p); tv.y = 0;
+    const lim = map.size / 2 + 150, t = controls.target;
+    tv.x = clamp(t.x + tv.x, -lim, lim) - t.x; tv.z = clamp(t.z + tv.z, -lim, lim) - t.z;   // harita dışına kaçma
+    camera.position.add(tv); t.add(tv);
+    syncCam();
+  }
+  function tiltBy(dphi) {
+    tOff.subVectors(camera.position, controls.target);
+    tSph.setFromVector3(tOff);
+    tSph.phi = clamp(tSph.phi + dphi, 0.02, controls.maxPolarAngle);
+    tOff.setFromSpherical(tSph);
+    camera.position.copy(controls.target).add(tOff);
+    syncCam();
+  }
+  function mapGesture(prev, cur, d) {
+    const g = groundAt(prev.cx, prev.cy, controls.target.y);
+    if (!g) return;
+    tOff.subVectors(camera.position, controls.target);
+    const dist = tOff.length(), s = clamp(dist / d.scale, controls.minDistance, controls.maxDistance) / dist;
+    controls.target.sub(g).multiplyScalar(s).add(g);
+    tOff.multiplyScalar(s);
+    if (d.rot) { controls.target.sub(g).applyAxisAngle(UP, d.rot).add(g); tOff.applyAxisAngle(UP, d.rot); }
+    camera.position.copy(controls.target).add(tOff);
+    grabTo(g, cur.cx, cur.cy);
+  }
+  function fakeEvt(t, extra = {}) {
+    return { clientX: t.x, clientY: t.y, button: 0, pointerId: t.id, pointerType: 'touch', altKey: false, ctrlKey: false, metaKey: false,
+      shiftKey: tool === 'select' && brush.multiSel, target: canvas, preventDefault() {}, stopPropagation() {}, ...extra };
+  }
+  function startTool(t, alt = false) {
+    clearTimeout(tg?.timer);
+    tg = { kind: 'tool', id: t.id };
+    onPointerDown(fakeEvt(t, { altKey: alt }));
+    if (alt) navigator.vibrate?.(12);
+  }
+  function onTouchDown(e) {
+    if (e.pointerType !== 'touch' || !active || !map) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* yapay olay */ }
+    const t = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+    tp.set(e.pointerId, t);
+    closeMenu();
+    if (askCb) finishAsk(true);
+    if (tp.size === 1) {
+      if (fly) { tg = { kind: 'look' }; return; }
+      if (tool === 'pan') { tg = { kind: 'pan', g: groundAt(t.x, t.y, controls.target.y) }; return; }
+      onPointerMove(fakeEvt(t));
+      const alt = ALT_TOOLS.includes(tool);
+      tg = { kind: 'pend', timer: setTimeout(() => { if (tg?.kind === 'pend') startTool({ ...t, x: t.x0, y: t.y0 }, alt); }, alt ? 450 : 110) };
+      return;
+    }
+    if (tp.size === 2) {
+      if (tg?.kind === 'pend') clearTimeout(tg.timer);
+      if (tg?.kind === 'tool') onPointerUp({ button: 0 });   // araç bırakılır, kamera jestine geçilir
+      const [a, b] = [...tp.values()];
+      tg = { kind: 'two', a0: { ...a }, b0: { ...b }, prev: pairFrame(a, b), mode: null };
+    }
+  }
+  function onTouchMove(e) {
+    if (e.pointerType !== 'touch') return;
+    const t = tp.get(e.pointerId);
+    if (!t || !tg) return;
+    const dx = e.clientX - t.x, dy = e.clientY - t.y;
+    t.x = e.clientX; t.y = e.clientY;
+    if (tg.kind === 'tool') return;            // editörün kendi pointermove'u işler
+    e.stopImmediatePropagation();
+    if (tg.kind === 'pend') {
+      if (Math.hypot(t.x - t.x0, t.y - t.y0) > 8) { startTool({ ...t, x: t.x0, y: t.y0 }); onPointerMove(fakeEvt(t)); }
+      return;
+    }
+    if (tg.kind === 'look') { flyYaw += dx * 0.005; flyPitch = clamp(flyPitch + dy * 0.005, -1.52, 1.52); return; }
+    if (tg.kind === 'pan') { if (tg.g) grabTo(tg.g, t.x, t.y); else tg.g = groundAt(t.x, t.y, controls.target.y); return; }
+    if (tg.kind !== 'two' || tp.size < 2) return;
+    const [a, b] = [...tp.values()];
+    if (!fly && !tg.mode && !(tg.mode = classifyPair(tg.a0, tg.b0, a, b))) return;   // tür belli olana kadar hareket birikir
+    const cur = pairFrame(a, b), prev = tg.prev, d = pairDelta(prev, cur);
+    tg.prev = cur;
+    if (fly) {
+      const c = camera.position, alt = Math.max(1, c.y - world.heightAt(c.x, c.z));
+      camera.getWorldDirection(fwd);
+      c.addScaledVector(fwd, (d.scale - 1) * (diverPrev ? 8 : clamp(alt, 2, 200) * 2));
+      flyClamp();
+      return;
+    }
+    if (tg.mode === 'tilt' && tool === 'pan') tiltBy(-d.dy * 0.006);
+    else mapGesture(prev, cur, d);
+  }
+  function onTouchUp(e) {
+    if (e.pointerType !== 'touch') return;
+    const t = tp.get(e.pointerId);
+    if (!t) return;
+    tp.delete(e.pointerId);
+    if (tg?.kind === 'pend') {
+      clearTimeout(tg.timer);
+      if (e.type === 'pointerup') startTool({ ...t, x: t.x0, y: t.y0 });   // kısa dokunuş = tık; bırakmayı editörün pointerup'ı yapar
+    } else if (tg?.kind === 'tool' && e.type === 'pointercancel') onPointerUp({ button: 0 });
+    if (!tp.size) { tg = null; return; }
+    if (tg?.kind === 'two') {
+      const r = [...tp.values()][0];
+      tg = fly ? { kind: 'look' } : tool === 'pan' ? { kind: 'pan', g: groundAt(r.x, r.y, controls.target.y) } : { kind: 'idle' };
+    }
+  }
+  function setupTouch() {
+    canvas.addEventListener('pointerdown', onTouchDown, true);
+    canvas.addEventListener('pointermove', onTouchMove, true);
+    canvas.addEventListener('pointerup', onTouchUp, true);
+    canvas.addEventListener('pointercancel', onTouchUp, true);
+  }
+  // Joystick (uçuş / su altı), yüksel-alçal düğmeleri ve eğim çubuğu
+  function setupTouchUi() {
+    const cap = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* yapay olay */ } };
+    const pad = $('#edJoyPad', root), knob = pad.firstElementChild;
+    let jid = null;
+    const setJoy = (e) => {
+      const r = pad.getBoundingClientRect(), R = r.width / 2;
+      let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+      const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+      joy.x = x; joy.y = y;
+      knob.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
+    };
+    const endJoy = () => { jid = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+    pad.addEventListener('pointerdown', (e) => { e.preventDefault(); jid = e.pointerId; cap(pad, e); setJoy(e); });
+    pad.addEventListener('pointermove', (e) => { if (e.pointerId === jid) setJoy(e); });
+    for (const ev of ['pointerup', 'pointercancel']) pad.addEventListener(ev, (e) => { if (e.pointerId === jid) endJoy(); });
+    root.querySelectorAll('[data-hold]').forEach((b) => {
+      const k = b.dataset.hold, off = () => held.delete(k);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); held.add(k); cap(b, e); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off);
+    });
+    const tilt = $('#edTilt', root);
+    let ty = null;
+    tilt.addEventListener('pointerdown', (e) => { e.preventDefault(); ty = e.clientY; cap(tilt, e); tilt.classList.add('on'); });
+    tilt.addEventListener('pointermove', (e) => { if (ty === null || fly || !controls) return; tiltBy((ty - e.clientY) * 0.008); ty = e.clientY; });
+    for (const ev of ['pointerup', 'pointercancel']) tilt.addEventListener(ev, () => { ty = null; tilt.classList.remove('on'); });
+  }
+  // Enter / ⌫ / Esc karşılıkları: bekleyen çizgi ya da derinlik işaretleri varken altta Uygula · İptal
+  function pendingEdit() { return !!map && ((draft && LINE_TOOLS.includes(tool)) || (anchors.length > 0 && ANCHOR_TOOLS.includes(tool))); }
+  function mobileEdit(act) {
+    if (act === 'mApply') { if (draft && LINE_TOOLS.includes(tool)) finishDraft(); else if (anchors.length && ANCHOR_TOOLS.includes(tool)) applyAnchors(); }
+    else if (act === 'mUndoPt') { if (draft) { draft.pts.pop(); if (!draft.pts.length) draft = null; } else anchors.pop(); }
+    else if (act === 'mCancel') { if (!cancelDrag()) { anchors = []; toast('Bekleyen işaretler kaldırıldı'); } }
+    renderPanel();
   }
 
   // ------------------------------------------------------------------ eylemler
@@ -2189,6 +2376,9 @@ export function createEditor(engine) {
       case 'drawerTools': return toggleDrawer('tools');
       case 'drawerPanel': return toggleDrawer('panel');
       case 'panelPin': return togglePanelPin();
+      case 'guide': return showOnboarding(true);
+      case 'flyExit': return diverPrev ? exitDiver() : exitFly();
+      case 'mApply': case 'mUndoPt': case 'mCancel': return mobileEdit(act);
       case 'palette': return openPalette();
       case 'draftRestore': return restoreDraft();
       case 'draftDrop': clearDraft(); return renderWelcome();
@@ -2769,7 +2959,31 @@ export function createEditor(engine) {
     const mouse = (b) => `<svg class="ed-ob-mouse" viewBox="0 0 16 22" aria-hidden="true"><rect x="1" y="1" width="14" height="20" rx="7"/><path d="M8 1v8M1 9h14"/>`
       + (b === 'l' ? '<path class="on" d="M8 1.2A6.8 6.8 0 0 0 1.2 8v1h6.8z"/>' : b === 'r' ? '<path class="on" d="M8 1.2A6.8 6.8 0 0 1 14.8 8v1H8z"/>' : '')
       + `<rect class="${b === 'w' ? 'on' : ''}" x="6.6" y="3.5" width="2.8" height="4.2" rx="1.4"/></svg>`;
-    const groups = [
+    // Parmak simgeleri (mobil): dokunma noktaları ve hareket okları
+    const fin = (k) => `<svg class="ed-ob-mouse ed-ob-fin" viewBox="0 0 34 22" aria-hidden="true">${{
+      one: '<circle class="on" cx="13" cy="11" r="4"/><path d="M20 11h9m-3-3 3 3-3 3"/>',
+      pinch: '<circle class="on" cx="11" cy="11" r="3.5"/><circle class="on" cx="23" cy="11" r="3.5"/><path d="M6 11H1.5m2-2-2 2 2 2M28 11h4.5m-2-2 2 2-2 2"/>',
+      twist: '<circle class="on" cx="10" cy="15" r="3.5"/><circle class="on" cx="24" cy="7" r="3.5"/><path d="M27 13a11 11 0 0 1-8 7m0 0 3 .5m-3-.5 1.5-2.5"/>',
+      tilt: '<circle class="on" cx="11" cy="13" r="3.5"/><circle class="on" cx="23" cy="13" r="3.5"/><path d="M11 7V1.5m-2 2 2-2 2 2M23 7V1.5m-2 2 2-2 2 2"/>',
+      hold: '<circle class="on" cx="17" cy="11" r="4"/><circle cx="17" cy="11" r="8.5" stroke-dasharray="2.5 2.5"/>',
+    }[k]}</svg>`;
+    const groups = isMobile ? [
+      ['Parmakla gezinme', [
+        [fin('one'), 'El aracında', 'Haritayı kaydır'],
+        [fin('pinch'), 'İki parmağı aç / kapat', 'Yakınlaş / uzaklaş'],
+        [fin('twist'), 'İki parmağı çevir', 'Döndür'],
+        [fin('tilt'), 'İki parmak birlikte yukarı / aşağı · araçtayken sağdaki Eğim çubuğu', 'Eğ'],
+      ]],
+      ['Araçlar', [
+        [`<span class="ed-ob-chip">${ico(ALL_TOOLS[0].icon)}</span>`, 'Sol üstteki düğme araçları, sağ üstteki ayarları açar', 'Araç seç'],
+        [fin('one'), 'Kamera bu sırada iki parmakla', 'Araçta tek parmak aracı kullanır'],
+        [fin('hold'), 'Düzle: hedef derinlik · iğne ve rota noktası: sil', 'Uzun bas'],
+      ]],
+      ['Görünüm', [
+        [`<span class="ed-ob-chip">${ico(ICON.diver)}</span>`, 'Joystick ile yüz, parmakla etrafa bak', 'Su altı bakışı'],
+        [`<span class="ed-ob-chip">${ico(ICON.more)}</span>`, 'Dosya, katmanlar, geçmiş, uçuş, mini harita', 'Diğer'],
+      ]],
+    ] : [
       ['Fare', [
         [mouse('r'), 'Sağ tık + sürükle', 'Kamerayı döndür'],
         [mouse('w'), 'Tekerlek', 'Yakınlaş / uzaklaş'],
@@ -2787,17 +3001,18 @@ export function createEditor(engine) {
       ]],
     ];
     const row = ([vis, how, what]) => `<div class="ed-ob-item"><span class="ed-ob-k">${vis}</span><span class="ed-ob-t"><b>${what}</b>${how ? `<small>${how}</small>` : ''}</span></div>`;
-    modal(`<div class="ed-ob-head">${LOGO}<div class="ed-ob-title"><h3>Haritada gezinme</h3><p>${esc(map?.name || '')} · temel kamera ve görünüm kontrolleri</p></div>
+    modal(`<div class="ed-ob-head">${LOGO}<div class="ed-ob-title"><h3>Haritada gezinme</h3><p>${esc(map?.name || '')} · temel ${isMobile ? 'dokunma' : 'kamera ve görünüm'} kontrolleri</p></div>
         <label class="ed-ob-switch" title="Kapalıyken bu rehber haritaya girerken açılmaz. Yardım › Gezinme rehberi ile yine açabilirsin.">
           <span>Açılışta göster</span><input type="checkbox" data-a="show" ${onboardHidden() ? '' : 'checked'}><i aria-hidden="true"></i></label>
         <button class="ed-ob-x" data-a="ok" aria-label="Kapat" title="Kapat (Esc)">${ico(ICON.close)}</button></div>
       <div class="ed-ob-cols">${groups.map(([g, items]) => `<section><h4>${g}</h4>${items.map(row).join('')}</section>`).join('')}</div>
-      <div class="ed-ob-foot"><button class="ed-ob-link" data-a="all"><kbd>?</kbd> Tüm kısayollar</button><button class="ed-go" data-a="ok">Başla</button></div>`, (md, close) => {
+      <div class="ed-ob-foot">${isMobile ? '<span></span>' : '<button class="ed-ob-link" data-a="all"><kbd>?</kbd> Tüm kısayollar</button>'}<button class="ed-go" data-a="ok">Başla</button></div>`, (md, close) => {
       md.querySelectorAll('[data-a="ok"]').forEach((b) => (b.onclick = close));
-      md.querySelector('[data-a="all"]').onclick = () => { close(); shortcutsDialog(); };
+      const all = md.querySelector('[data-a="all"]');
+      if (all) all.onclick = () => { close(); shortcutsDialog(); };
       md.querySelector('[data-a="show"]').onchange = (e) => {
         try { if (e.target.checked) localStorage.removeItem(ONBOARD_KEY); else localStorage.setItem(ONBOARD_KEY, '1'); } catch { /* özel pencere */ }
-        toast(e.target.checked ? 'Gezinme rehberi her harita açılışında görünecek' : 'Gezinme rehberi kapatıldı · Yardım menüsünden açabilirsin');
+        toast(e.target.checked ? 'Gezinme rehberi her harita açılışında görünecek' : `Gezinme rehberi kapatıldı · ${isMobile ? '⋯ menüsünden' : 'Yardım menüsünden'} açabilirsin`);
       };
     }, 'ed-ob');
     $('#edModal', root).querySelector('.ed-ob-foot .ed-go')?.focus();   // Enter ile hemen kapansın
@@ -2835,6 +3050,7 @@ export function createEditor(engine) {
     $('#edCursor', root).textContent = '—';
     undo.length = 0; redo.length = 0;
     measure = null; measuring = false; rampDrag = null; painting = false; anchors = []; draft = null; hideAsk();
+    if (isMobile) { tool = 'pan'; syncOrbitButtons(); root.classList.remove('ed-tools-open'); if (!root.classList.contains('ed-panel-pin')) root.classList.remove('ed-panel-open'); }
     sel.clear(); selDrag = null; boxSel = null; wpSel = -1; wpDrag = null;
     resetCrop();
     rebuild();
@@ -2846,7 +3062,7 @@ export function createEditor(engine) {
     updateUndoUi();
     renderPanel();
     restoreRef();
-    if (!isMobile) setTimeout(() => { if (active && map) showOnboarding(false); }, 180);   // mobil rehber: 3. aşama
+    setTimeout(() => { if (active && map) showOnboarding(false); }, 180);
   }
 
   // ------------------------------------------------------------------ yaşam döngüsü
@@ -3020,6 +3236,7 @@ export function createEditor(engine) {
   }
 
   // Her kare: kamera, imleç, fırça
+  let lastPending = false;
   function update(dt) {
     if (!active || !world) return;
     if (fly) flyStep(dt);
@@ -3031,6 +3248,7 @@ export function createEditor(engine) {
       controls.target.add(mv); camera.position.add(mv);
     }
     if (!fly) { controls.update(); keepAboveGround(); }
+    if (isMobile) { const pe = pendingEdit(); if (pe !== lastPending) { lastPending = pe; $('#edApply', root).classList.toggle('hidden', !pe); } }
     hit = mouseIn ? pick() : null;
     const camD = -camera.position.y, cg = -world.heightAt(camera.position.x, camera.position.z);
     const cd = $('#edCamD', root), cdt = camD > 0 ? `kamera ${camD.toFixed(1)} m · dibe ${(cg - camD).toFixed(1)} m` : `kamera yüzeyin ${(-camD).toFixed(0)} m üstünde`;
