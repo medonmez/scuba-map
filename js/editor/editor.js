@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
-import { isMobile, isPhone } from '../device.js';
+import { isMobile, isPhone, enterFullscreen } from '../device.js';
 import { classifyPair, pairDelta, pairFrame } from './gestures.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -45,6 +45,8 @@ const ICON = {
   back: 'M15 18l-6-6 6-6',
   sliders: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
   pinPanel: 'M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7',
+  chevUp: 'M6 15l6-6 6 6',
+  chevDown: 'M6 9l6 6 6-6',
   eye: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   eyeOff: 'M3 3l18 18M10.6 6a10 10 0 0 1 1.4-.1c6.4 0 10 6.1 10 6.1a17 17 0 0 1-3 3.6M6.3 6.6A17 17 0 0 0 2 12s3.6 6.5 10 6.5a9.6 9.6 0 0 0 4.3-1M9.9 10a2.5 2.5 0 0 0 3.6 3.6',
 };
@@ -441,6 +443,7 @@ export function createEditor(engine) {
             <button role="menuitem" data-quality="low"><b>Düşük</b><small>Eski cihazlar ve pil tasarrufu: gölge yok</small></button>
           </div>
         </div>
+        <button class="ed-ico ed-barhide ed-mapbar ed-monly" data-act="barHide" title="Çubuğu gizle: harita tam ekran" aria-label="Üst çubuğu gizle">${ico(ICON.chevUp)}</button>
         <button class="ed-btn ed-close ed-mapbar" data-act="closeMap" title="Haritayı kapat ve başlangıç ekranına dön">${ico(ICON.close)}Haritayı kapat</button>
         <button class="ed-simbtn ed-homeonly" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller">Simülasyona git${ico(ICON.arrow)}</button>
       </header>
@@ -454,6 +457,7 @@ export function createEditor(engine) {
         <div class="ed-joy-pad" id="edJoyPad"><i></i></div>
         <div class="ed-joy-side"><button class="ed-joy-x" data-act="flyExit">Çık</button><button data-hold="KeyE" aria-label="Yüksel">${ico('M6 15l6-6 6 6')}</button><button data-hold="KeyQ" aria-label="Alçal">${ico('M6 9l6 6 6-6')}</button></div>
       </div>
+      <button class="ed-barshow ed-monly" data-act="barShow" title="Üst çubuğu göster" aria-label="Üst çubuğu göster">${ico(ICON.chevDown)}</button>
       <div class="ed-tiltbar ed-monly" id="edTilt" title="Eğim: yukarı/aşağı sürükle" aria-label="Kamera eğimi"><i></i><span>Eğim</span></div>
       <div class="ed-applybar ed-monly hidden" id="edApply"><button class="ed-btn" data-act="mUndoPt">Sonuncuyu sil</button><button class="ed-btn" data-act="mCancel">İptal</button><button class="ed-go" data-act="mApply">Uygula</button></div>
       <div class="ed-rotate ed-monly" aria-live="polite"><div><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="10" width="20" height="36" rx="4"/><path d="M50 30a18 18 0 0 1-18 18m0 0 5-4m-5 4 4 5"/></svg>
@@ -2093,11 +2097,19 @@ export function createEditor(engine) {
     let pinned = false;
     try { pinned = !isPhone() && localStorage.getItem(PIN_KEY) === '1'; } catch { /* yok */ }
     root.classList.toggle('ed-panel-pin', pinned);
+    try { root.classList.toggle('ed-bar-hidden', localStorage.getItem(BAR_KEY) === '1'); } catch { /* yok */ }
     // Haritaya ilk dokunuş açık çekmeceyi kapatır; araç o dokunuşla çalışmaz
     canvas.addEventListener('pointerdown', (e) => {
       if (!root.classList.contains('ed-tools-open') && !(root.classList.contains('ed-panel-open') && !root.classList.contains('ed-panel-pin'))) return;
       closeDrawers(); e.stopImmediatePropagation(); e.preventDefault();
     }, true);
+  }
+  // Üst çubuk gizlenebilir (harita tam ekran); üstte ortadaki küçük tutamaç geri getirir. Tercih cihazda saklanır.
+  const BAR_KEY = 'derinlik.barHidden';
+  function setBarHidden(on) {
+    closeMenu();
+    root.classList.toggle('ed-bar-hidden', on);
+    try { localStorage.setItem(BAR_KEY, on ? '1' : '0'); } catch { /* yok */ }
   }
   function closeDrawers() { root?.classList.remove('ed-tools-open', 'ed-panel-open'); }
   function toggleDrawer(which) {
@@ -2390,6 +2402,7 @@ export function createEditor(engine) {
       case 'drawerPanel': return toggleDrawer('panel');
       case 'panelPin': return togglePanelPin();
       case 'guide': return showOnboarding(true);
+      case 'barHide': case 'barShow': return setBarHidden(act === 'barHide');
       case 'flyExit': return diverPrev ? exitDiver() : exitFly();
       case 'mApply': case 'mUndoPt': case 'mCancel': return mobileEdit(act);
       case 'palette': return openPalette();
@@ -3063,7 +3076,7 @@ export function createEditor(engine) {
     $('#edCursor', root).textContent = '—';
     undo.length = 0; redo.length = 0;
     measure = null; measuring = false; rampDrag = null; painting = false; anchors = []; draft = null; hideAsk();
-    if (isMobile) { tool = 'pan'; syncOrbitButtons(); root.classList.remove('ed-tools-open'); if (!root.classList.contains('ed-panel-pin')) root.classList.remove('ed-panel-open'); }
+    if (isMobile) { enterFullscreen(); tool = 'pan'; syncOrbitButtons(); root.classList.remove('ed-tools-open'); if (!root.classList.contains('ed-panel-pin')) root.classList.remove('ed-panel-open'); }
     sel.clear(); selDrag = null; boxSel = null; wpSel = -1; wpDrag = null;
     resetCrop();
     rebuild();

@@ -16,3 +16,15 @@ export const isMobile = isIOS || isAndroid || forced;
 export const isPhone = () => isMobile && Math.min(screen.width, screen.height) < 600;
 
 if (isMobile) document.documentElement.classList.add('is-mobile');
+
+/**
+ * Android'de tam ekran: durum çubuğu (saat, bildirimler) ve gezinme çubuğu gizlenir, ekran çentiğinin yanı da
+ * kullanılır. Ana ekrandan "fullscreen" olarak açılan uygulamada zaten öyledir; eski kurulumlarda (standalone)
+ * Fullscreen API ile istenir (kullanıcı dokunuşu içinde çağrılmalı). iPhone'da bu API yok: orada içerik
+ * durum çubuğunun altına uzanır (black-translucent) ve yatayda iOS çubuğu kendisi gizler.
+ */
+export function enterFullscreen() {
+  if (!isAndroid || document.fullscreenElement || !document.fullscreenEnabled) return;
+  if (matchMedia('(display-mode: fullscreen)').matches) return;
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+}
