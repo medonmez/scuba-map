@@ -680,6 +680,90 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   .ew-cols { grid-template-columns: 1fr; overflow-y: auto; } .ew-side { border-right: 0; border-bottom: 1px solid var(--e-line); overflow-y: visible; } .ew-maps { overflow-y: visible; }
 }
 
+/* ------------------------------------------------------------------ MOBİL (telefon + tablet; html.is-mobile, js/device.js)
+   Araç şeridi ve ayar paneli harita üstüne kayan çekmeceler; seyrek kullanılanlar ⋯ menüsünde; çentik için safe-area. */
+html:not(.is-mobile) .ed-monly { display: none !important; }
+.is-mobile, .is-mobile body { overscroll-behavior: none; }
+.is-mobile body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
+.is-mobile canvas { touch-action: none; }
+.is-mobile #editor, .is-mobile .pwa-update { touch-action: manipulation; }
+.is-mobile #editor {
+  --sa-t: env(safe-area-inset-top, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px);
+  --ed-top: calc(50px + var(--sa-t)); --ed-bot: var(--sa-b); --ed-left: var(--sa-l); --ed-right: var(--sa-r);
+  --ed-lw: calc(60px + var(--sa-l)); --ed-pw: min(340px, 72vw); }
+.is-mobile #editor.ed-panel-pin { --ed-right: calc(var(--ed-pw) + var(--sa-r)); }
+
+/* üst çubuk */
+.is-mobile .ed-top { padding: var(--sa-t) max(8px, var(--sa-r)) 0 max(8px, var(--sa-l)); gap: 4px; }
+.is-mobile .ed-brand, .is-mobile .ed-close, .is-mobile .ed-go, .is-mobile .ed-simbtn, .is-mobile #editor:not(.ed-nomap) .ed-cmd,
+.is-mobile .ed-top > .ed-dd:not(#edMoreWrap), .is-mobile .ed-top .ed-icos .ed-dd,
+.is-mobile .ed-top .ed-icos [data-act="frame"], .is-mobile .ed-top .ed-icos [data-act="fly"], .is-mobile .ed-top .ed-icos [data-act="mini"],
+.is-mobile .ed-status, .is-mobile .ed-meta, .is-mobile .ed-hints, .is-mobile .ew-keys { display: none !important; }
+.is-mobile .ed-top .ed-ico { width: 40px; height: 40px; border-radius: 8px; }
+.is-mobile .ed-top .ed-ico svg { width: 20px; height: 20px; }
+.is-mobile .ed-back svg { stroke-width: 2.2; }
+.is-mobile .ed-seg { margin-left: 4px; }
+.is-mobile .ed-seg button { height: 34px; padding: 0 11px; font-size: 13px; }
+.is-mobile .ed-save { height: 36px; padding: 0 12px; font-size: 13px; }
+.is-mobile .ed-name { width: clamp(90px, 16vw, 200px); font-size: 14px; height: 26px; }
+.is-mobile .ed-cmd { height: 36px; }
+.is-mobile .ed-morebtn { color: var(--e-tx); }
+.is-mobile .ed-morebtn svg { stroke-width: 3.6; }
+.is-mobile .ed-cmd kbd { display: none; }
+.is-mobile #edMoreWrap .ed-menu { right: 0; left: auto; top: 46px; width: min(300px, calc(100vw - 24px)); max-height: calc(100vh - var(--ed-top) - 16px); overflow-y: auto; }
+.is-mobile .ed-menu button { padding: 10px 12px; }
+.is-mobile .ed-menu b { font-size: 14px; }
+.is-mobile .ed-menu small { font-size: 12px; }
+.is-mobile .ed-hlist { max-height: none; }
+
+/* çekmeceler */
+.is-mobile .ed-tools { top: var(--ed-top); bottom: 0; width: var(--ed-lw); padding: 6px 6px max(12px, var(--sa-b)) calc(6px + var(--sa-l)); z-index: 7;
+  transform: translateX(-100%); transition: transform .22s ease, box-shadow .22s; box-shadow: none; }
+.is-mobile #editor.ed-tools-open .ed-tools { transform: none; box-shadow: 12px 0 30px rgba(0,0,0,.45); }
+.is-mobile .ed-tools button { grid-template-columns: 1fr; justify-items: center; height: 44px; padding: 0; }
+.is-mobile .ed-tools svg { width: 21px; height: 21px; }
+.is-mobile #editor .ed-tools em, .is-mobile #editor .ed-tools kbd, .is-mobile #editor .ed-tools .ed-group > span { display: none; }
+.is-mobile .ed-tools .ed-group { padding-top: 6px; border-top: 1px solid var(--e-line); }
+.is-mobile .ed-tools .ed-group:first-child { border-top: 0; }
+.is-mobile .ed-panel { top: var(--ed-top); bottom: 0; width: calc(var(--ed-pw) + var(--sa-r)); padding: 10px calc(16px + var(--sa-r)) max(24px, var(--sa-b)) 16px; z-index: 7;
+  transform: translateX(100%); transition: transform .22s ease, box-shadow .22s; }
+.is-mobile #editor.ed-panel-open .ed-panel, .is-mobile #editor.ed-panel-pin .ed-panel { transform: none; }
+.is-mobile #editor.ed-panel-open:not(.ed-panel-pin) .ed-panel { box-shadow: -12px 0 30px rgba(0,0,0,.45); }
+.ed-pbtns { display: flex; justify-content: flex-end; gap: 2px; margin: -4px -8px 2px; }
+.ed-pbtns .ed-ico { width: 36px; height: 36px; }
+.ed-drawer-tab { position: absolute; z-index: 5; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: rgba(29,30,33,.92); color: var(--e-tx); box-shadow: 0 6px 18px rgba(0,0,0,.4), inset 0 0 0 1px var(--e-line2); }
+.ed-drawer-tab svg { width: 22px; height: 22px; }
+.ed-tab-tools { left: calc(var(--ed-left) + 10px); top: calc(var(--ed-top) + 62px); color: var(--e-acctx); }
+.ed-tab-panel { right: calc(var(--ed-right) + 10px); top: calc(var(--ed-top) + 10px); }
+#editor.ed-tools-open .ed-tab-tools, #editor.ed-panel-open .ed-tab-panel, #editor.ed-panel-pin .ed-tab-panel, #editor.ed-nomap .ed-drawer-tab { display: none !important; }
+
+/* harita üstü öğeler: kenarlar + safe-area */
+.is-mobile .ed-north { left: calc(var(--ed-left) + 12px); top: calc(var(--ed-top) + 10px); }
+.is-mobile .ed-mini { width: 132px; height: 132px; left: calc(var(--ed-left) + 10px); bottom: calc(var(--ed-bot) + 10px); }
+.is-mobile .ed-scale { right: calc(var(--ed-right) + 10px); bottom: calc(var(--ed-bot) + 10px); }
+.is-mobile .ed-toast { font-size: 13.5px; max-width: calc(100vw - 32px); white-space: normal; text-align: center; }
+
+/* kaydırıcılar, düğmeler ve iletişim kutuları dokunmaya göre */
+.is-mobile .ed-panel .ed-sl { height: 34px; }
+.is-mobile .ed-panel button, .is-mobile .ed-panel select, .is-mobile .ed-panel input:not([type=checkbox]) { min-height: 34px; }
+.is-mobile .ed-dialog { max-height: calc(100vh - 24px); }
+
+/* başlangıç ekranı: tam ekran, dik ya da yatay */
+.is-mobile .ed-welcome { padding: 0; }
+.is-mobile .ew-panel { width: 100%; height: 100%; border-radius: 0; border: 0; box-shadow: none; }
+.is-mobile .ew-head { padding: 14px max(18px, var(--sa-l)); }
+@media (max-width: 760px) { .is-mobile .ew-cols { grid-template-columns: 1fr; overflow-y: auto; } .is-mobile .ew-side { border-right: 0; border-bottom: 1px solid var(--e-line); overflow-y: visible; } .is-mobile .ew-maps { overflow-y: visible; padding: 16px max(16px, var(--sa-r)) max(24px, var(--sa-b)) max(16px, var(--sa-l)); } }
+
+/* harita açıkken dik ekran: cihazı çevir */
+.ed-rotate { display: none; position: fixed; inset: 0; z-index: 40; place-items: center; padding: 24px; background: #121314; text-align: center; }
+.ed-rotate > div { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 280px; }
+.ed-rotate svg { width: 84px; height: 84px; margin-bottom: 8px; fill: none; stroke: var(--e-acctx); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; animation: ed-rot 2.4s ease-in-out infinite; }
+.ed-rotate b { font: 600 18px var(--ui); color: var(--e-tx); }
+.ed-rotate span { color: var(--e-tx2); font-size: 14px; margin-bottom: 14px; }
+.ed-rotate .ed-btn { height: 40px; padding: 0 18px; font-size: 14px; }
+@keyframes ed-rot { 0%, 25% { transform: rotate(0); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+@media (orientation: portrait) { .is-mobile #editor:not(.ed-nomap) .ed-rotate { display: grid; } }
+
 /* ------------------------------------------------------------------ PWA: kurulum perdesi ve güncelleme */
 .pwa-gate { position: fixed; inset: 0; z-index: 1000; overflow-y: auto; display: flex; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); background: radial-gradient(120% 80% at 50% 0%, #1d2a30 0%, #161719 60%); color: #e6e8eb; font: 400 15px/1.5 "Inter", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 .pwa-card { margin: auto; width: 100%; max-width: 420px; text-align: center; }

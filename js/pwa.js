@@ -3,13 +3,10 @@
 // açılırsa yerine kurulum talimatı gösterilir. Yerel sunucuda (http) perde yok.
 // Denemek için: ?kurulum (cihaza göre), ?kurulum=ios, ?kurulum=android.
 
-const ua = navigator.userAgent;
-const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const isAndroid = /Android/.test(ua);
-const isIPad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const inAppBrowser = /FBAN|FBAV|Instagram|Line\/|Twitter|WhatsApp|TikTok|GSA\//.test(ua);
+import { isIOS, isAndroid, isIPad } from './device.js';
 
-export const isMobileDevice = isIOS || isAndroid;
+const inAppBrowser = /FBAN|FBAV|Instagram|Line\/|Twitter|WhatsApp|TikTok|GSA\//.test(navigator.userAgent);
+const isMobileDevice = isIOS || isAndroid;
 export const isStandalone = matchMedia('(display-mode: standalone)').matches
   || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
 const staticHosting = document.documentElement.dataset.hosting === 'static';

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
+import { isMobile, isPhone } from '../device.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -40,6 +41,9 @@ const ICON = {
   close: 'M6 6l12 12M18 6 6 18',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   more: 'M6 12h.01M12 12h.01M18 12h.01',
+  back: 'M15 18l-6-6 6-6',
+  sliders: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
+  pinPanel: 'M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7',
   eye: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   eyeOff: 'M3 3l18 18M10.6 6a10 10 0 0 1 1.4-.1c6.4 0 10 6.1 10 6.1a17 17 0 0 1-3 3.6M6.3 6.6A17 17 0 0 0 2 12s3.6 6.5 10 6.5a9.6 9.6 0 0 0 4.3-1M9.9 10a2.5 2.5 0 0 0 3.6 3.6',
 };
@@ -369,6 +373,7 @@ export function createEditor(engine) {
     root.id = 'editor';
     root.innerHTML = `
       <header class="ed-top">
+        <button class="ed-ico ed-back ed-mapbar ed-monly" data-act="closeMap" title="Haritayı kapat" aria-label="Haritayı kapat">${ico(ICON.back)}</button>
         <div class="ed-brand ed-mapbar">${LOGO}<b>${APP_NAME}</b></div>
         <div class="ed-title ed-mapbar">
           <input id="edName" class="ed-name" maxlength="48" spellcheck="false" aria-label="Harita adı" title="Harita adı — değiştirmek için tıkla">
@@ -412,6 +417,21 @@ export function createEditor(engine) {
           </div>
         </div>
         <button class="ed-save ed-mapbar" data-act="save" id="edSave"></button>
+        <div class="ed-dd ed-mapbar ed-monly" id="edMoreWrap">
+          <button class="ed-ico ed-morebtn" data-pop="edMore" aria-haspopup="menu" aria-expanded="false" title="Diğer" aria-label="Diğer">${ico(ICON.more)}</button>
+          <div class="ed-pop ed-menu ed-morepop hidden" id="edMore" role="menu">
+            <button role="menuitem" data-pop="edMenu"><b>Dosya</b><small>Yeni, haritalar, kopyasını kaydet, indir, yükle</small></button>
+            <button role="menuitem" data-pop="edLayers"><b>Katmanlar</b><small>Nesneleri, Posidonia'yı, balıkları geçici gizle</small></button>
+            <button role="menuitem" data-pop="edContourPop"><b>Eş derinlik çizgileri</b><small>Kontur aralığı ve derinlik rakamları</small></button>
+            <button role="menuitem" data-pop="edHist"><b>Geçmiş</b><small>Adımlar listesi, birine dokununca oraya dön</small></button>
+            <div class="ed-msep">Kamera</div>
+            <button role="menuitem" data-act="frame"><b>Haritayı ortala</b></button>
+            <button role="menuitem" data-act="fly"><b>Uçuş modu</b></button>
+            <button role="menuitem" data-act="mini"><b>Mini harita</b></button>
+            <div class="ed-msep">Diğer</div>
+            <button role="menuitem" data-act="palette"><b>Ara</b><small>Araç, eylem ya da harita</small></button>
+          </div>
+        </div>
         <button class="ed-btn ed-close ed-mapbar" data-act="closeMap" title="Haritayı kapat ve başlangıç ekranına dön">${ico(ICON.close)}Haritayı kapat</button>
         <button class="ed-simbtn ed-homeonly" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller">Simülasyona git${ico(ICON.arrow)}</button>
       </header>
@@ -419,6 +439,10 @@ export function createEditor(engine) {
         <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em><kbd>${t.key}</kbd></button>`).join('')}</div>`).join('')}
       </nav>
       <aside class="ed-panel" id="edPanel"></aside>
+      <button class="ed-drawer-tab ed-tab-tools ed-monly" data-act="drawerTools" id="edToolTab" title="Araçlar" aria-label="Araçlar"></button>
+      <button class="ed-drawer-tab ed-tab-panel ed-monly" data-act="drawerPanel" title="Araç ayarları" aria-label="Araç ayarları">${ico(ICON.sliders)}</button>
+      <div class="ed-rotate ed-monly" aria-live="polite"><div><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="10" width="20" height="36" rx="4"/><path d="M50 30a18 18 0 0 1-18 18m0 0 5-4m-5 4 4 5"/></svg>
+        <b>Cihazı yatay çevir</b><span>Harita yatay ekranda açılır.</span><button class="ed-btn" data-act="closeMap">Haritayı kapat</button></div></div>
       <footer class="ed-status"><span id="edCamD" class="ed-camd" title="Kameranın bulunduğu noktanın derinliği"></span><span id="edCursor">—</span><span class="ed-hints"><b id="edHint"></b></span><span id="edInfo" class="ed-info"></span><button class="ed-keys" data-act="keys" title="Klavye kısayolları (?)"><kbd>?</kbd>Kısayollar</button></footer>
       <div class="ed-scale" id="edScale"><i></i><span></span></div>
       <div class="ed-pal hidden" id="edPal"><div class="ed-palbox" role="dialog" aria-label="Komut paleti">${ico(ICON.search)}<input id="edPalIn" placeholder="Araç, eylem ya da harita ara…" spellcheck="false" autocomplete="off"><ul id="edPalList" role="listbox"></ul></div></div>
@@ -443,6 +467,7 @@ export function createEditor(engine) {
       <input type="file" id="edImg" accept="image/*" hidden>`;
     document.body.appendChild(root);
     root.addEventListener('click', onClick);
+    if (isMobile) setupMobile();
     $('#edName', root).addEventListener('input', (e) => { map.name = e.target.value; dirty = true; setMeta(); });
     $('#edName', root).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
     $('#edFile', root).addEventListener('change', onImport);
@@ -718,7 +743,8 @@ export function createEditor(engine) {
     root.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
     $('#edHint', root).textContent = hintFor(tool);
     const st = p.scrollTop;
-    p.innerHTML = panelHtml();
+    p.innerHTML = (isMobile ? mobilePanelHead() : '') + panelHtml();
+    if (isMobile) { const t = ALL_TOOLS.find((x) => x.id === tool); $('#edToolTab', root).innerHTML = t ? ico(t.icon) : ''; }
     p.scrollTop = st;
     p.querySelectorAll('.ed-sl').forEach(bindSlider);
     p.querySelectorAll('input[data-k],textarea[data-k]').forEach((el) => el.addEventListener('change', () => applyValue(el.dataset.k, el.value)));
@@ -2034,6 +2060,46 @@ export function createEditor(engine) {
     }
   }
 
+  // ------------------------------------------------------------------ mobil kabuk
+  // Telefon/tablette araç şeridi ve ayar paneli harita üstüne kayan çekmecelerdir (varsayılan kapalı);
+  // haritaya dokununca kapanır. Tablette panel sabitlenebilir. Seyrek kullanılanlar ⋯ menüsünde.
+  const PIN_KEY = 'derinlik.panelPin';
+  function setupMobile() {
+    root.classList.add('ed-mobile');
+    // Dosya, Katmanlar, Kontur ve Geçmiş açılır pencereleri ⋯ menüsünün altına taşınır: aynı pencereler oradan açılır
+    const more = $('#edMoreWrap', root);
+    for (const id of ['edMenu', 'edLayers', 'edContourPop', 'edHist']) more.appendChild($('#' + id, root));
+    let pinned = false;
+    try { pinned = !isPhone() && localStorage.getItem(PIN_KEY) === '1'; } catch { /* yok */ }
+    root.classList.toggle('ed-panel-pin', pinned);
+    // Haritaya ilk dokunuş açık çekmeceyi kapatır; araç o dokunuşla çalışmaz
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!root.classList.contains('ed-tools-open') && !(root.classList.contains('ed-panel-open') && !root.classList.contains('ed-panel-pin'))) return;
+      closeDrawers(); e.stopImmediatePropagation(); e.preventDefault();
+    }, true);
+  }
+  function closeDrawers() { root?.classList.remove('ed-tools-open', 'ed-panel-open'); }
+  function toggleDrawer(which) {
+    if (which === 'panel' && root.classList.contains('ed-panel-pin')) return togglePanelPin();   // sabit panel: kapat = sabitlemeyi bırak
+    const cls = which === 'tools' ? 'ed-tools-open' : 'ed-panel-open';
+    const open = !root.classList.contains(cls);
+    closeMenu();
+    if (isPhone() || which === 'tools') root.classList.remove('ed-tools-open', ...(root.classList.contains('ed-panel-pin') ? [] : ['ed-panel-open']));
+    root.classList.toggle(cls, open);
+  }
+  function togglePanelPin() {
+    const on = !root.classList.contains('ed-panel-pin');
+    root.classList.toggle('ed-panel-pin', on);
+    root.classList.toggle('ed-panel-open', on);
+    try { localStorage.setItem(PIN_KEY, on ? '1' : '0'); } catch { /* yok */ }
+    renderPanel();
+  }
+  function mobilePanelHead() {
+    return '<div class="ed-pbtns">'
+      + (isPhone() ? '' : `<button class="ed-ico${root.classList.contains('ed-panel-pin') ? ' on' : ''}" data-act="panelPin" title="Paneli sabitle: harita yanında açık kalsın" aria-label="Paneli sabitle">${ico(ICON.pinPanel)}</button>`)
+      + `<button class="ed-ico" data-act="drawerPanel" title="Paneli kapat" aria-label="Paneli kapat">${ico(ICON.close)}</button></div>`;
+  }
+
   // ------------------------------------------------------------------ eylemler
   // Açılır pencereler (Dosya, Katmanlar, Geçmiş) ve bağlam menüsü
   const anyPopOpen = () => !!root?.querySelector('.ed-pop:not(.hidden)') || !$('#edCtx', root)?.classList.contains('hidden');
@@ -2056,6 +2122,7 @@ export function createEditor(engine) {
     if (id === tool) return;
     cancelDrag(); painting = false; cropDrag = null;
     tool = id; savePrefs(); syncOrbitButtons(); renderPanel();
+    if (isMobile) root.classList.remove('ed-tools-open');
   }
   function adjustCropEdge(edge, delta) {
     // delta < 0: kenarı içeri çek (kırp); delta > 0: kenarı dışa genişlet
@@ -2116,8 +2183,12 @@ export function createEditor(engine) {
   function doAct(act, b = null) {
     const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
     if (!map && MAP_ACTS.has(act)) return;
+    if (isMobile && (act === 'test' || act === 'menu')) return;   // mobilde simülasyon yok
     switch (act) {
       case 'menu': return engine.exitToMenu();
+      case 'drawerTools': return toggleDrawer('tools');
+      case 'drawerPanel': return toggleDrawer('panel');
+      case 'panelPin': return togglePanelPin();
       case 'palette': return openPalette();
       case 'draftRestore': return restoreDraft();
       case 'draftDrop': clearDraft(); return renderWelcome();
@@ -2516,7 +2587,7 @@ export function createEditor(engine) {
       if (!map.official && !engine.staticHosting) add('Dosya', 'Resmî haritalara ekle…', publishDialog);
       add('Dosya', 'Bilgisayara indir (.json)', exportMap);
       add('Dosya', 'Haritayı kapat', () => confirmLeave(closeMap));
-      add('Dalış', 'Dalışı dene', () => doAct('test'));
+      if (!isMobile) add('Dalış', 'Dalışı dene', () => doAct('test'));
       for (const t of ALL_TOOLS) add('Araç', t.label, () => setTool(t.id), t.key);
       for (const [v, l] of [['depth', 'Derinlik'], ['clear', 'Net'], ['natural', 'Doğal']]) add('Görünüm', l, () => { view = v; applyView(); });
       for (const s of CONTOUR_PRESETS) add('Kontur', `Kontur aralığı: ${s} m`, () => { view = 'depth'; setContourStep(s); applyView(); });
@@ -2529,7 +2600,7 @@ export function createEditor(engine) {
     add('Dosya', 'Yeni harita…', () => confirmLeave(newDialog));
     add('Dosya', 'Haritalar…', () => confirmLeave(openDialog));
     add('Dosya', 'Bilgisayardan yükle (.json)…', () => $('#edFile', root).click());
-    if (!map) add('Dalış', 'Simülasyona git', () => engine.exitToMenu());
+    if (!map && !isMobile) add('Dalış', 'Simülasyona git', () => engine.exitToMenu());
     add('Yardım', 'Klavye kısayolları', shortcutsDialog, '?');
     if (map) add('Yardım', 'Gezinme rehberi', () => showOnboarding(true));
     for (const m of mapList) if (m.id !== map?.id) add('Harita', m.name, () => openById(m.id), m.official ? M.regionLabel(m.region) : 'Çalışmalarım');
@@ -2775,7 +2846,7 @@ export function createEditor(engine) {
     updateUndoUi();
     renderPanel();
     restoreRef();
-    setTimeout(() => { if (active && map) showOnboarding(false); }, 180);
+    if (!isMobile) setTimeout(() => { if (active && map) showOnboarding(false); }, 180);   // mobil rehber: 3. aşama
   }
 
   // ------------------------------------------------------------------ yaşam döngüsü
