@@ -5,9 +5,9 @@ import { REGIONS, regionLabel } from '../maps/core.js';
 const $ = (id) => document.getElementById(id);
 // Özel haritalar çalışma anında SITES'a eklenir; liste her seferinde okunur
 const allSiteKeys = () => Object.keys(SITES);
-// Bölgeler: Eğitim (yerleşik noktalar), tanımlı dalış bölgeleri, sonra bölgesiz haritalar
+// Bölgeler: tanımlı dalış bölgeleri, sonra çalışmalar ve bölgesiz haritalar
 const regionOf = (k) => SITES[k]?.region || 'diger';
-const regionTabs = () => ['egitim', ...Object.keys(REGIONS), 'calisma', 'diger'].filter((r) => REGIONS[r] || allSiteKeys().some((k) => regionOf(k) === r));
+const regionTabs = () => [...Object.keys(REGIONS), 'calisma', 'diger'].filter((r) => REGIONS[r] || allSiteKeys().some((k) => regionOf(k) === r));
 const siteKeys = (r = regionOf(cfgSite())) => allSiteKeys().filter((k) => regionOf(k) === r);
 let cfgSite = () => null;
 

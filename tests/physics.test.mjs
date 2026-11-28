@@ -1,7 +1,10 @@
 // Fizik / dekompresyon modelinin gerçekçilik testleri:  node tests/physics.test.mjs
 import { Deco } from '../js/physics/deco.js';
 import { Diver } from '../js/physics/diver.js';
-import { SITES, DIVER, ambientPressure, recommendedWeight } from '../js/config.js';
+import { DIVER, ambientPressure, recommendedWeight } from '../js/config.js';
+import { createMap, mapToSite } from '../js/maps/core.js';
+
+const SITE = mapToSite(createMap({ id: 'test', template: 'flat', populate: false }));
 
 let fails = 0;
 const check = (name, ok, info) => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}  ${info ?? ''}`); if (!ok) fails++; };
@@ -30,7 +33,7 @@ const env = (floor = -200) => ({
   t: 0, waterLevel: () => 0, current: { x: 0, y: 0, z: 0 },
   collide: (p, r) => (p.y - r < floor ? [{ n: { x: 0, y: 1, z: 0 }, pen: floor - (p.y - r), kind: 'sand' }] : []),
 });
-const mk = (suit = '3mm', tank = 'al80') => new Diver({ site: SITES.reef, suit, tank, gas: 'air', weight: recommendedWeight(suit, tank), conservatism: 'med' });
+const mk = (suit = '3mm', tank = 'al80') => new Diver({ site: SITE, suit, tank, gas: 'air', weight: recommendedWeight(suit, tank), conservatism: 'med' });
 const idle = { fwd: 0, strafe: 0, strong: false, inflate: false, deflate: false, inhale: false, exhale: false };
 
 for (const [s, t] of [['3mm', 'al80'], ['5mm', 'steel12'], ['7mm', 'steel15']]) {

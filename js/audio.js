@@ -188,7 +188,7 @@ export class AudioEngine {
     this.worldLP.frequency.setTargetAtTime(under ? 900 - earPain * 600 : 18000, t, 0.08);
     this.headLP.frequency.setTargetAtTime(earPain > 0.05 ? 16000 - earPain * 14000 : 16000, t, 0.1);
     this.uwAmb.g.gain.setTargetAtTime(under ? 0.32 : 0, t, k);
-    this.reefAmb.g.gain.setTargetAtTime(under && site === 'reef' ? 0.12 : under ? 0.035 : 0, t, k);
+    this.reefAmb.g.gain.setTargetAtTime(under ? 0.06 : 0, t, k);
     this.waveAmb.g.gain.setTargetAtTime(under ? Math.max(0, 0.2 - depth * 0.04) : surfaceSwim ? 0.55 : 0.35, t, k);
     this.windAmb.g.gain.setTargetAtTime(under ? 0 : 0.05, t, k);
     this.engGain.gain.setTargetAtTime(menu ? 0 : Math.max(0, 0.14 - nearBoat * 0.004) * (under ? 1.6 : 1), t, k);

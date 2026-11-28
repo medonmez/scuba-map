@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } }
 
 .logo { position: absolute; left: clamp(24px, 7vw, 120px); top: 14vh; }
-.logo h1 { margin: 0; font: 300 clamp(38px, 8.5vw, 124px)/.92 var(--cond); letter-spacing: .1em; color: #f2fbfd; text-shadow: 0 4px 40px rgba(0,30,50,.6); }
+.logo h1 { margin: 0; font: 600 clamp(40px, 7.2vw, 108px)/.95 var(--cond); letter-spacing: .14em; text-transform: uppercase; color: #f2fbfd; text-shadow: 0 4px 40px rgba(0,30,50,.6); }
 .logo p { margin: 10px 0 0 6px; font: 600 14px var(--cond); letter-spacing: .55em; color: var(--accent); }
 .logo.small h1 { font-size: clamp(36px, 5vw, 64px); letter-spacing: .22em; }
 
@@ -613,15 +613,41 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .ew-tip { display: flex; gap: 10px; margin: 26px 0 0; padding: 10px 12px; border-radius: 5px; background: rgba(255,255,255,.02); border: 1px solid var(--e-line); border-left: 2px solid rgba(212,168,90,.6); color: var(--e-tx2); font-size: 11.5px; line-height: 1.55; }
 .ew-tip svg { flex: none; width: 14px; height: 14px; color: #d4a85a; margin-top: 2px; }
 .ew-tip b { color: var(--e-tx); font-weight: 500; }
-.ed-ob-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.ed-ob-head .ed-logo { width: 28px; height: 28px; flex: none; }
-.ed-ob-head h3 { margin: 0; }
-.ed-ob-head p { margin: 2px 0 0; font-size: 12px; color: var(--e-tx3); }
-.ed-ob-grid { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 4px 0 6px; }
-.ed-ob-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 5px; background: var(--e-bg0); border: 1px solid var(--e-line); font-size: 12px; }
-.ed-ob-item span { color: var(--e-tx2); text-align: right; }
-.ed-ob-foot { align-items: center; justify-content: space-between; margin-top: 16px; }
-.ed-ob-foot small { font-size: 11px; color: var(--e-tx3); }
+.ed-dialog.ed-ob { width: min(640px, calc(100vw - 32px)); padding: 0; overflow: hidden; }
+.ed-ob-head { display: flex; align-items: center; gap: 12px; padding: 16px 14px 14px 20px; border-bottom: 1px solid var(--e-line); }
+.ed-ob-head .ed-logo { width: 30px; height: 30px; flex: none; }
+.ed-ob-title { flex: 1; min-width: 0; }
+.ed-ob-head h3 { margin: 0; font: 600 15px var(--ui); }
+.ed-ob-head p { margin: 2px 0 0; font-size: 12px; color: var(--e-tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-ob-switch { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 10px; border-radius: 6px; font: 500 12px var(--ui); color: var(--e-tx2); cursor: pointer; }
+.ed-ob-switch:hover { background: var(--e-bg2); color: var(--e-tx); }
+.ed-ob-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.ed-ob-switch i { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--e-bg3); box-shadow: inset 0 0 0 1px var(--e-line2); transition: background .15s; }
+.ed-ob-switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--e-tx2); transition: transform .15s, background .15s; }
+.ed-ob-switch input:checked + i { background: var(--e-acc); box-shadow: none; }
+.ed-ob-switch input:checked + i::after { transform: translateX(12px); background: #fff; }
+.ed-ob-switch input:focus-visible + i { outline: 2px solid var(--e-acc); outline-offset: 2px; }
+.ed-ob-x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--e-tx3); }
+.ed-ob-x:hover { background: var(--e-bg2); color: var(--e-tx); }
+.ed-ob-x svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.ed-ob-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 22px; padding: 16px 20px 6px; }
+.ed-ob-cols section:first-child { grid-row: span 2; }
+.ed-ob-cols h4 { margin: 0 0 8px; font: 600 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--e-tx3); }
+.ed-ob-item { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--e-line); }
+.ed-ob-item:first-of-type { border-top: 0; }
+.ed-ob-k { flex: none; display: inline-flex; align-items: center; gap: 3px; min-width: 64px; color: var(--e-tx3); font-size: 11px; }
+.ed-ob-k i { font-style: normal; color: var(--e-tx3); margin: 0 1px; }
+#editor .ed-ob-k kbd { min-width: 22px; height: 22px; font-size: 11px; color: var(--e-tx); background: var(--e-bg3); box-shadow: inset 0 -2px 0 rgba(0,0,0,.35), inset 0 0 0 1px var(--e-line2); }
+.ed-ob-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ed-ob-t b { font: 500 12.5px var(--ui); color: var(--e-tx); }
+.ed-ob-t small { font-size: 11.5px; color: var(--e-tx3); }
+.ed-ob-mouse { width: 18px; height: 24px; margin: 0 2px; fill: none; stroke: var(--e-tx2); stroke-width: 1.2; }
+.ed-ob-mouse .on { fill: var(--e-acc); stroke: var(--e-acc); }
+.ed-ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 12px 20px; border-top: 1px solid var(--e-line); background: var(--e-bg0); }
+.ed-ob-link { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; margin-left: -8px; border-radius: 5px; font: 500 12px var(--ui); color: var(--e-tx2); }
+.ed-ob-link:hover { background: var(--e-bg2); color: var(--e-tx); }
+.ed-ob-foot .ed-go { min-width: 96px; }
+@media (max-width: 560px) { .ed-ob-cols { grid-template-columns: 1fr; } .ed-ob-cols section:first-child { grid-row: auto; } .ed-ob-switch span { display: none; } }
 .ew-keys { margin: 14px 2px 0; font-size: 11.5px; color: var(--e-tx3); }
 .ew-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
 .ew-card { position: relative; display: flex; flex-direction: column; padding: 0 0 12px; border-radius: 9px; overflow: hidden; cursor: pointer; background: var(--e-bg1); box-shadow: inset 0 0 0 1px var(--e-line); transition: box-shadow .12s, background .12s; }

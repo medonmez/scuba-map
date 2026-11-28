@@ -157,7 +157,7 @@ export function resizeMap(m, { size, offsetX = 0, offsetZ = 0 } = {}) {
   m.terrain.noiseOz = +((m.terrain.noiseOz || 0) + oz).toFixed(2);
   return { oldSize, newSize, offsetX: ox, offsetZ: oz, removedObjects, removedWaypoints };
 }
-export const regionLabel = (r) => REGIONS[r] || (r === 'egitim' ? 'Eğitim' : r === 'calisma' ? 'Çalışmalarım' : 'Diğer');
+export const regionLabel = (r) => REGIONS[r] || (r === 'calisma' ? 'Çalışmalarım' : 'Diğer');
 // Resmî harita: bölge setinin sabit parçası; üzerine kaydetmek ana şifre ister. Değilse "Çalışmalarım"da durur.
 export const isOfficial = (m) => !!m?.official;
 const cleanRegion = (r) => (typeof r === 'string' && ID_RE.test(r) ? r : null);

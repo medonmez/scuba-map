@@ -34,38 +34,8 @@ export const CONSERVATISM = {
 
 // Optik katsayılar (1/m): kAbs spektral soğurma (R,G,B), scatter gri saçılma.
 // Görüş mesafesi ≈ 3 / (scatter + kAbs.g)
-export const SITES = {
-  reef: {
-    name: 'Kırmızı Burun Resifi',
-    kind: 'Resif',
-    blurb: 'Kumluk zeminden yükselen eğimli mercan resifi. Bol balık, sığ plato 6 m, resif eteği 24 m. Sakin, ılık ve berrak su — nötr yüzerliliği ve kulak eşitlemeyi öğrenmek için ideal.',
-    depthRange: '5 – 24 m', visibility: 28, temp: 26, tempDeep: 25, thermocline: 99,
-    current: [0, 0, 0], surge: 0.35, waves: 0.7,
-    kAbs: [0.33, 0.055, 0.025], scatter: 0.03, sunElev: 62, sunAz: 140,
-    deepTint: [0.05, 0.32, 0.55],
-    suggestedSuit: '3mm', fishDensity: 1.0, region: 'egitim',
-  },
-  wreck: {
-    name: 'Mavi Yıldız Batığı',
-    kind: 'Batık',
-    blurb: '62 m uzunluğunda bir kargo gemisi 31 m\'de kum üzerinde dik duruyor. Güverte 23 m, köprü üstü 18 m. Şamandıra halatından iniş. 15 m\'de termoklin; yeşilimsi, daha bulanık su. NDL burada hızla erir.',
-    depthRange: '18 – 31 m', visibility: 14, temp: 21, tempDeep: 16, thermocline: 15,
-    current: [0.05, 0, 0.02], surge: 0.15, waves: 1.1,
-    kAbs: [0.38, 0.055, 0.08], scatter: 0.055, sunElev: 48, sunAz: 210,
-    deepTint: [0.06, 0.30, 0.32],
-    suggestedSuit: '5mm', fishDensity: 0.8, region: 'egitim',
-  },
-  wall: {
-    name: 'Derin Mavi Duvar',
-    kind: 'Duvar',
-    blurb: 'Resif tepesi 7 m\'de; ardından dipsiz maviye dikey bir duvar iner. Görüş harika ama referans noktası yok — derinlik sessizce artar. Duvar boyunca hafif bir akıntı var. Yüzerlilik disiplini şart.',
-    depthRange: '7 – ∞ m', visibility: 38, temp: 24, tempDeep: 21, thermocline: 25,
-    current: [0.12, 0, 0.0], surge: 0.2, waves: 0.85,
-    kAbs: [0.34, 0.055, 0.02], scatter: 0.022, sunElev: 56, sunAz: 15,
-    deepTint: [0.03, 0.18, 0.45],
-    suggestedSuit: '5mm', fishDensity: 0.7, region: 'egitim',
-  },
-};
+// Dalış noktaları maps/ klasöründeki haritalardan çalışma anında eklenir (anahtar 'map:<id>').
+export const SITES = {};
 
 export const DIVER = {
   bodyBuoyancy: -2.4,     // akciğer havası hariç vücut + regülatör/BC donanımı (kg)

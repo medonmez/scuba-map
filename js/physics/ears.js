@@ -19,6 +19,7 @@ export class Ears {
     this.painTime = 0;
     this.failedAttempts = 0;
     this.cooldown = 0;
+    this.sinceRupture = 0;
   }
 
   // Valsalva denemesi
@@ -45,7 +46,7 @@ export class Ears {
       this.pMid = Pamb + 0.04;
       if (Math.random() < dt * 3) this.events.push('vent');
     }
-    if (this.ruptured) this.pMid = Pamb; // yırtık zar basıncı eşitler (ama hasar var)
+    if (this.ruptured) { this.pMid = Pamb; this.sinceRupture += dt; } // yırtık zar basıncı eşitler (ama hasar var)
     const diff = this.diff(Pamb);
     if (diff > EAR.pain) this.painTime += dt;
     if (diff > EAR.rupture && !this.ruptured) { this.ruptured = true; this.events.push('rupture'); }
@@ -53,6 +54,14 @@ export class Ears {
 
   // Etkin basınç farkı (yüzey barı cinsinden): fark / orta kulak mutlak basıncı
   diff(Pamb) { return (Pamb - this.pMid) / Math.max(1, this.pMid); }
+
+  // 0..1 baş dönmesi: orta kulağa giren soğuk su iç kulağı uyarır (kalorik vertigo).
+  // Yırtılma anında güçlü dönme hissi, ~1 dk içinde söner; hasar boyunca hafif sersemlik kalır.
+  vertigo() {
+    if (!this.ruptured) return 0;
+    const t = this.sinceRupture;
+    return Math.min(1, t / 0.6) * (0.4 + 0.6 * Math.exp(-t / 45));
+  }
 
   // 0..1 ağrı seviyesi
   pain(Pamb) {

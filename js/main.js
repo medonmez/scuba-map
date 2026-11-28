@@ -22,15 +22,14 @@ const $ = (id) => document.getElementById(id);
 // Kalıcı ayarlar
 const STORE = 'derinlik.v2';
 const defaults = {
-  cfg: { site: 'reef', suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5 },
+  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5 },
   prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', minimap: false },
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
 const cfg = { ...defaults.cfg, ...(saved.cfg || {}) };
 const prefs = { ...defaults.prefs, ...(saved.prefs || {}) };
-const wantedSite = cfg.site;   // özel harita ise haritalar yüklenince geri konur
-if (!SITES[cfg.site]) cfg.site = 'reef';
+const wantedSite = cfg.site;   // haritalar yüklenince geri konur (yoksa ilk resmî harita)
 // Dalış bilgisayarı ayarları (eski muhafazakârlık önayarından taşınır)
 if (!cfg.pc) {
   const c = CONSERVATISM[cfg.cons] || CONSERVATISM.med;
@@ -145,7 +144,7 @@ function buildScene(key) {
   snow = createSnow(scene);
   bubbles = new Bubbles(scene);
   silt = new Silt(scene);
-  silt.uniforms.uColor.value.setRGB(...(key === 'wreck' ? [0.2, 0.22, 0.17] : [0.42, 0.4, 0.33]));
+  silt.uniforms.uColor.value.setRGB(0.42, 0.4, 0.33);
   attract.y = null;
   return world;
 }
@@ -235,12 +234,18 @@ async function deleteMap(id, { password } = {}) {
   if (all[id]?.official && !(r?.ok) && !(await localPasswordOk(password))) throw lockedError();
   delete all[id]; try { localStorage.setItem(LS_MAPS, JSON.stringify(all)); } catch { /* özel pencere */ }
   MAPS.delete('map:' + id); delete SITES['map:' + id];
-  if (cfg.site === 'map:' + id) cfg.site = 'reef';
+  if (cfg.site === 'map:' + id) cfg.site = firstSite();
 }
 async function getMap(id) { return MAPS.get('map:' + id) || loadMap(id); }
+// Varsayılan dalış noktası: önce resmî haritalar, sonra diğerleri
+function firstSite() {
+  const keys = Object.keys(SITES);
+  return keys.find((k) => MAPS.get(k)?.official) || keys[0] || null;
+}
 async function loadAllMaps() {
   for (const m of await listMaps()) { try { await loadMap(m.id); } catch { /* bozuk dosya */ } }
-  if (SITES[wantedSite]) cfg.site = wantedSite;
+  if (!Object.keys(SITES).length) registerMap(MAP.createMap({ id: 'bos-kumluk', name: 'Boş Kumluk', template: 'flat' }));
+  cfg.site = SITES[wantedSite] ? wantedSite : SITES[cfg.site] ? cfg.site : firstSite();
 }
 
 // Editör görünümüne göre su optiği: Doğal = oyundaki gibi; Net/Derinlik = sissiz, gerçek renkler
@@ -326,6 +331,7 @@ async function openEditor(m) {
 async function goMenu() {
   if (fromEditor) return openEditor();
   await fadeOut();
+  await mapsReady;
   editor.close();
   audio.mute(false);
   paused = false;
@@ -778,14 +784,7 @@ const attract = { y: null, look: new THREE.Vector3() };
 function attractCamera(t, dt) {
   const H = world.heightAt;
   let x, y, z, lx, ly, lz;
-  if (siteKey === 'wreck') {
-    const a = t * 0.03;
-    x = Math.cos(a) * 25; z = Math.sin(a) * 25; y = -19.5 + Math.sin(t * 0.07) * 1.2;
-    lx = -Math.sin(a) * 9; lz = Math.cos(a) * 9; ly = -25;
-  } else if (siteKey === 'wall') {
-    x = Math.sin(t * 0.018) * 26; z = 13; y = -13 + Math.sin(t * 0.05) * 2;
-    lx = x - 7 * Math.cos(t * 0.018); ly = y - 3; lz = 0;
-  } else {
+  {
     const a = t * 0.025;
     x = Math.cos(a) * 15; z = 14 + Math.sin(a) * 15;
     const ahead = Math.max(H(x, z), H(x - Math.sin(a) * 4, z + Math.cos(a) * 4));
@@ -825,10 +824,15 @@ function renderScene(dt) {
     if (!d.inWater) eye = 0.5;
     const bob = Math.sin(d.kickPhase * 2) * 0.012 * d.kickPower;
     camera.position.set(d.pos.x, d.pos.y + eye + bob, d.pos.z);
-    const vertigo = d.ears.ruptured ? 1 : 0;
-    const roll = Math.sin(d.kickPhase) * 0.01 * d.kickPower + surfK * Math.sin(t * 1.1) * 0.04 + vertigo * Math.sin(t * 0.7) * 0.12;
+    // Kalorik vertigo: yalpalama + yavaş kayıp hızlı geri sıçrayan bakış (nistagmus); dalgıcın yönü değişmez, yalnız görüntü
+    const vg = d.ears.vertigo();
+    const nyst = vg ? ((t * 1.3) % 1) ** 2.2 - 0.3 : 0;
+    const roll = Math.sin(d.kickPhase) * 0.01 * d.kickPower + surfK * Math.sin(t * 1.1) * 0.04
+      + vg * (Math.sin(t * 0.7) * 0.26 + Math.sin(t * 1.83 + 1) * 0.07);
+    const vYaw = vg * (Math.sin(t * 0.43) * 0.16 + nyst * 0.09);
+    const vPitch = vg * (Math.sin(t * 0.61 + 2) * 0.06 + Math.sin(t * 1.37) * 0.025);
     camera.rotation.order = 'YXZ';   // editör sırayı değiştirmiş olabilir; XYZ'de çapraz bakış başı yana çevirir
-    camera.rotation.set(d.pitch, d.yaw, roll);
+    camera.rotation.set(d.pitch + vPitch, d.yaw + vYaw, roll);
   }
   if (camOverride) { camera.position.set(...camOverride.p); camera.lookAt(...camOverride.l); }
   camera.updateMatrixWorld();
@@ -876,7 +880,7 @@ function renderScene(dt) {
   post.uniforms.uShafts.value = under ? 1 : 0;
   if (diver && state === 'dive') {
     post.uniforms.uPain.value = diver.ears.pain(diver.Pamb);
-    post.uniforms.uVertigo.value = diver.ears.ruptured ? 1 : 0;
+    post.uniforms.uVertigo.value = diver.ears.vertigo();
     const narc = diver.gas.fO2 < 0.25 ? Math.max(0, (camD - 28) / 25) : Math.max(0, (camD - 32) / 25);
     post.uniforms.uNarc.value = Math.min(1, narc);
     post.uniforms.uDark.value = Math.min(1, blackout * 1.2 + (diver.breathing.starved ? 0.15 : 0));
@@ -1179,12 +1183,12 @@ function drawProfile(prof, maxD) {
 // ---------------------------------------------------------------------------
 // Açılış
 document.title = APP_NAME;
-buildScene(cfg.site);
 applyPrefs();
 state = 'editor';
 audio.mute(true);
 editor.open(null);
-loadAllMaps();
+// Sahne ilk dalış noktası haritası yüklenince kurulur (başlangıç ekranı sahne çizmez)
+const mapsReady = loadAllMaps().then(() => { if (!scene && cfg.site) buildScene(cfg.site); });
 requestAnimationFrame(frame);
 setTimeout(fadeIn, 150);
 

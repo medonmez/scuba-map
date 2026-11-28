@@ -84,7 +84,7 @@ ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğruda
 
 ## Arayüz
 
-- Dalış noktaları **bölgelere** ayrılır: Eğitim (yerleşik noktalar), Kaş, Bodrum, İbrice (resmî haritalar) ve Çalışmalarım. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
+- Dalış noktaları **bölgelere** ayrılır: Kaş, Bodrum, İbrice (resmî haritalar) ve Çalışmalarım. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
 - Simülasyonun canlı su altı arka planlı bir menüsü var (başlangıç ekranında **Simülasyona git**): **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
 - Sol altta yalnız derinlik silik olarak hep görünür; belirgin iniş/çıkışta üstünde dikey hız, emniyet beklemesinde geri sayım, NDL azalınca ya da dekoda kısa bir satır belirir.
 - BC göstergesi (yelek, doluluk, akış okları ve denge noktası) yalnız **Q/E** kullanılırken; hava göstergesi suya girişte, her 50 bar düşüşte ve rezervde; kulak göstergesi basınç farkı oluşunca ya da **V**'ye basınca belirir.

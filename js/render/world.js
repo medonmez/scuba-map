@@ -9,74 +9,6 @@ import { surface } from './surfaces.js';
 import { propGeometries } from './props.js';
 import { DAKOTA_COLLIDERS, DAKOTA_WING_BOXES, dakotaGeometries } from './dakota.js';
 
-const SIZE0 = 320, SEG0 = 320;
-
-// ---------------------------------------------------------------------------
-// Yükseklik fonksiyonları: {h, rock(0..1)}
-function reefField(nz) {
-  const bommies = [];
-  const rnd = mulberry32(77);
-  for (let i = 0; i < 26; i++) {
-    bommies.push({ x: (rnd() - 0.5) * 220, z: 22 + rnd() * 90, r: 2.5 + rnd() * 4, h: 2 + rnd() * 5 });
-  }
-  return (x, z) => {
-    const n = nz.fbm(x * 0.018, z * 0.018, 4);
-    const zz = z + n * 16 + Math.sin(x * 0.028) * 7;
-    const plateau = -5.2 + nz.fbm(x * 0.09, z * 0.09, 3) * 1.6 + smoothstep(-20, -90, zz) * 2.0;
-    const sandH = -24 + nz.fbm(x * 0.01 + 5, z * 0.01, 3) * 2.0 + Math.sin(x * 1.1 + z * 0.35 + nz.noise(x * 0.05, z * 0.05) * 3) * 0.07;
-    const t = smoothstep(-14, 36, zz);
-    let h = lerp(plateau, sandH, t);
-    const slopeMask = Math.exp(-Math.pow((zz - 10) / 22, 2));
-    h += (nz.ridge(x * 0.055, z * 0.012, 3) - 0.55) * 4.0 * slopeMask;
-    let rock = 1 - smoothstep(26, 36, zz);
-    for (const b of bommies) {
-      const d2 = ((x - b.x) ** 2 + (z - b.z) ** 2) / (b.r * b.r);
-      if (d2 < 4) {
-        const k = Math.exp(-d2 * 1.4);
-        h += b.h * k * (0.85 + 0.3 * nz.noise(x * 0.4, z * 0.4));
-        rock = Math.max(rock, smoothstep(0.15, 0.4, k));
-      }
-    }
-    h = Math.min(h, -3.2 + nz.noise(x * 0.2, z * 0.2) * 0.4);
-    return { h, rock };
-  };
-}
-
-function wreckField(nz) {
-  return (x, z) => {
-    let h = -31.4 + nz.fbm(x * 0.008, z * 0.008, 3) * 2.2;
-    h += Math.sin(x * 0.9 + z * 0.5 + nz.noise(x * 0.03, z * 0.03) * 4) * 0.1;
-    // Gövde çevresinde akıntı oyuntusu
-    const lx = x * Math.cos(0.35) - z * Math.sin(0.35), lz = x * Math.sin(0.35) + z * Math.cos(0.35);
-    const dx = Math.max(0, Math.abs(lx) - 30), dz = Math.max(0, Math.abs(lz) - 5);
-    const d = Math.hypot(dx, dz);
-    h -= 0.8 * Math.exp(-d * d / 18) ;
-    const rock = smoothstep(0.35, 0.6, nz.fbm(x * 0.05 + 9, z * 0.05, 2) + 0.15);
-    return { h, rock: rock * 0.6 };
-  };
-}
-
-function wallField(nz) {
-  return (x, z) => {
-    const face = nz.fbm(x * 0.02, 3.3, 3) * 7 + Math.sin(x * 0.017) * 9;
-    const d = z - face;
-    const top = -7 + nz.fbm(x * 0.07, z * 0.07, 3) * 1.4 + smoothstep(0, -80, d) * 3.0;
-    let h;
-    if (d < 0) h = top;
-    else {
-      // duvar profili: kenar, dikey yüz, çıkıntı, sonsuz mavi
-      const ledgeD = 34 + nz.noise(x * 0.04, 1.7) * 6;
-      const p1 = smoothstep(0, 1.6, d) * 5;                        // kenar yuvarlaması
-      const p2 = smoothstep(1.2, 3.0, d) * (ledgeD - 12);           // dikey duvar
-      const p3 = smoothstep(3.0, 4.2, d) * 3;                       // çıkıntı
-      const p4 = smoothstep(4.6, 7.5, d) * 180;                     // derinlik
-      h = top - p1 - p2 - p3 - p4 + nz.noise(x * 0.3, d * 0.5) * 0.8 * smoothstep(0.5, 3, d);
-    }
-    const rock = 0.6 + 0.4 * smoothstep(-3, 0.5, d);
-    return { h, rock };
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Prosedürel mercan geometrileri (yerel birim boyut)
 /** Tamsayı üçlüsünden 32 bit karma (nesne başına sabit tohum) */
@@ -203,10 +135,11 @@ const PIER_LEGS = [-2.2, 2.2].flatMap((z) => [-4.5, -1.5, 1.5, 4.5].map((x) => [
 
 // ---------------------------------------------------------------------------
 export function buildWorld(siteKey, scene, map = null) {
-  const nz = new Noise2D(map ? map.seed : siteKey === 'reef' ? 7 : siteKey === 'wreck' ? 11 : 23);
-  const rnd = mulberry32(map ? map.seed + 5 : siteKey.length * 1013 + 5);
+  if (!map) throw new Error('Dalış noktası haritası gerekli: ' + siteKey);
+  const nz = new Noise2D(map.seed);
+  const rnd = mulberry32(map.seed + 5);
   let field;
-  if (map) {
+  {
     // Özel harita: ızgara + doğal ayrıntı; harita dışındaki 60 m'lik etekte kaya gürültüsü söner ve kenar yüksekliği yumuşakça yayılır
     const hf = heightFn(map), mh = map.size / 2;
     field = (x, z) => {
@@ -234,9 +167,9 @@ export function buildWorld(siteKey, scene, map = null) {
       }
       return { h: hf(x, z), bh, rock: layerAt(map, 'rock', x, z), grass: layerAt(map, 'seagrass', x, z) };
     };
-  } else field = siteKey === 'reef' ? reefField(nz) : siteKey === 'wreck' ? wreckField(nz) : wallField(nz);
-  const SIZE = map ? map.size + 120 : SIZE0;
-  const SEG = map ? Math.min(384, Math.ceil(SIZE / 0.9)) : SEG0;
+  }
+  const SIZE = map.size + 120;
+  const SEG = Math.min(384, Math.ceil(SIZE / 0.9));
   const group = new THREE.Group();
   scene.add(group);
 
@@ -287,9 +220,9 @@ export function buildWorld(siteKey, scene, map = null) {
   tg.setAttribute('gCol2', new THREE.BufferAttribute(tc2, 3));    // kaya sürümü
   tg.setAttribute('gRock', new THREE.BufferAttribute(trk, 1));    // kaya ağırlığı (gölgelendiricide doku yüksekliğiyle karışır)
   tg.setAttribute('aContourD', new THREE.BufferAttribute(CD, 1)); // editör derinlik görünümü için yumuşatılmış kontur derinliği
-  const sand = siteKey === 'wreck' ? [0.62, 0.6, 0.5] : [0.86, 0.8, 0.66];
+  const sand = [0.86, 0.8, 0.66];
   const tone = map?.terrain?.rockTone;
-  const rockC = tone === 'light' ? [0.62, 0.6, 0.55] : tone === 'algae' ? [0.4, 0.43, 0.31] : tone === 'dark' ? [0.3, 0.28, 0.27] : siteKey === 'wall' ? [0.34, 0.31, 0.3] : [0.46, 0.4, 0.33];
+  const rockC = tone === 'light' ? [0.62, 0.6, 0.55] : tone === 'algae' ? [0.4, 0.43, 0.31] : tone === 'dark' ? [0.3, 0.28, 0.27] : [0.46, 0.4, 0.33];
   const ROCK_PAL = tone === 'light' ? [[0.74, 0.71, 0.64], [0.68, 0.66, 0.6], [0.78, 0.74, 0.66]] : tone === 'algae' ? [[0.5, 0.52, 0.4], [0.44, 0.48, 0.36], [0.55, 0.55, 0.44]] : tone === 'dark' ? [[0.3, 0.28, 0.27], [0.25, 0.24, 0.24], [0.34, 0.31, 0.29]] : null;
   const meadow = [0.3, 0.31, 0.19];
   // PlaneGeometry köşe sırası ızgara sırasıyla aynı: k = j·N + i
@@ -362,7 +295,7 @@ export function buildWorld(siteKey, scene, map = null) {
   const wormMat = patchMaterial(std({ roughness: 0.6, side: THREE.DoubleSide }), { sway: 0.5 });
   const algaeMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), { sway: 0.5 });
   const kelpMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), { sway: 0.05 });
-  const grassMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { sway: 0.32 });
+  const grassMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { sway: 0.32, fade: [38, 62] });
   const amphoraMat = patchMaterial(std({ roughness: 0.9 }), { surface: S('rock', 2.5, { normal: 0.5, amount: 0.4, cover: 0.4 }) });
   const dakotaMat = patchMaterial(std({ roughness: 0.88, side: THREE.DoubleSide }), { surface: S('rock', 1.4, { normal: 0.45, amount: 0.4, cover: 0.38 }) });
   const MATS = {
@@ -377,7 +310,6 @@ export function buildWorld(siteKey, scene, map = null) {
   const NO_SHADOW = new Set(['soft', 'grass', 'algae', 'kelp', 'urchin', 'starfish', 'anemone', 'fanworm', 'cucumber', 'mrope']);
   const newPlacements = () => Object.fromEntries(Object.keys(geos).map((k) => [k, []]));
   let placements = newPlacements();
-  let wallZ = null; // duvar yüzü z(x, y) — yalnızca duvar bölgesinde
 
   const placeOnGround = (type, x, z, s, extra = {}) => {
     const y = heightAt(x, z) - 0.05 * s;
@@ -486,90 +418,9 @@ export function buildWorld(siteKey, scene, map = null) {
       placements.grass.push({ x: jx, y: heightAt(jx, jz) - 0.03, z: jz, s: (0.65 + grnd() * 0.6) * (0.8 + d * 0.4) * (1 + nn * 0.3), ry: grnd() * 6.28, rx: (grnd() - 0.5) * 0.2, rz: (grnd() - 0.5) * 0.2, q: (grnd() * 4294967296) >>> 0 });
     }
   };
-  if (map) fillCustom();
-  else if (siteKey === 'reef') {
-    const reefPick = (h) => weighted([['branching', h > -12 ? 4 : 1.5], ['table', h > -10 ? 1.5 : 0.4], ['brain', 2], ['soft', 2.5], ['fan', h < -10 ? 2 : 0.3], ['sponge', h < -12 ? 1 : 0.1], ['rock', 0.8]]);
-    scatter(3800, reefPick, (x, z, h, r) => r > 0.45, 0, 6, 70);
-    scatter(900, reefPick, (x, z, h, r) => r > 0.45, 0, 6, 150, 0.3);
-    scatter(140, () => (rnd() < 0.6 ? 'rock' : 'brain'), (x, z, h, r) => r < 0.3, 0, 30, 90, 0);
-  } else if (siteKey === 'wall') {
-    const wallPick = () => weighted([['branching', 3], ['table', 1.5], ['brain', 2], ['soft', 2], ['rock', 1]]);
-    scatter(2400, wallPick, (x, z, h) => h > -12, 0, -10, 65);
-    scatter(500, wallPick, (x, z, h) => h > -12, 0, -10, 150, 0.3);
-    // Dikey duvar yüzü: yükseklik alanı bu dikliği çözemez, ayrı bir "perde" mesh'i oyulur
-    const faceZ = (x, y) => {
-      let lo = -15, hi = 25;
-      for (let k = 0; k < 22; k++) { const m = (lo + hi) / 2; if (heightAt(x, m) < y) hi = m; else lo = m; }
-      return hi;
-    };
-    const disp = (x, y) => nz.fbm(x * 0.11 + 7, y * 0.13, 4) * 2.0 + nz.noise(x * 0.7, y * 0.5) * 0.35 + (nz.ridge(x * 0.3, y * 0.04, 2) - 0.6) * 0.9 + 0.9;
-    wallZ = (x, y) => faceZ(x, y) + disp(x, y);
-    const X0 = -120, X1 = 120, Y0 = -8.5, Y1 = -120;
-    const cols = X1 - X0 + 1, rows = Math.round(Y0 - Y1) + 1;
-    const wp = new Float32Array(cols * rows * 3), wc = new Float32Array(cols * rows * 3);
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const x = X0 + i, y = Y0 - j * ((Y0 - Y1) / (rows - 1));
-      const dd = disp(x, y) - 0.9;
-      const k = (j * cols + i) * 3;
-      wp[k] = x + nz.noise(x * 0.5, y * 0.5 + 9) * 0.4; wp[k + 1] = y + nz.noise(x * 0.4 + 3, y * 0.4) * 0.4; wp[k + 2] = faceZ(x, y) + dd + 0.9;
-      const n1 = nz.fbm(x * 0.2 + 3, y * 0.2, 3), n2 = nz.noise(x * 0.9, y * 0.9);
-      let c = [0.5, 0.47, 0.44];
-      const pick = n2 > 0.15 ? [0.95, 0.55, 0.3] : n2 < -0.2 ? [0.62, 0.4, 0.72] : [0.85, 0.6, 0.6];
-      const t = smoothstep(-0.05, 0.3, n1);
-      c = c.map((v, q) => lerp(v, pick[q], t * 0.8));
-      const crev = smoothstep(-1.4, 0.5, dd) * 0.75 + 0.25;
-      wc[k] = c[0] * crev; wc[k + 1] = c[1] * crev; wc[k + 2] = c[2] * crev;
-    }
-    const idx = [];
-    for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
-      const a = j * cols + i, b = a + 1, c = a + cols, d = c + 1;
-      idx.push(a, c, b, b, c, d);
-    }
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.BufferAttribute(wp, 3));
-    wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
-    wg.setAttribute('gCol2', new THREE.BufferAttribute(wc.slice(), 3));
-    wg.setAttribute('gRock', new THREE.BufferAttribute(new Float32Array(cols * rows).fill(1), 1));
-    wg.setIndex(idx);
-    wg.computeVertexNormals();
-    const wallMesh = new THREE.Mesh(wg, terrainMat);
-    wallMesh.castShadow = wallMesh.receiveShadow = true;
-    group.add(wallMesh);
+  fillCustom();
 
-    // Duvar yüzeyine tutunan yelpaze, sünger ve yumuşak mercanlar
-    for (let k = 0; k < 1100; k++) {
-      const x = (rnd() - 0.5) * (k < 800 ? 120 : 230);
-      const y = -9.5 - Math.pow(rnd(), 1.3) * 50;
-      const z = wallZ(x, y);
-      const type = rnd() < 0.5 ? 'fan' : rnd() < 0.55 ? 'sponge' : 'soft';
-      const s = 0.5 + rnd() * 1.3;
-      const rx = type === 'fan' ? 0.15 + rnd() * 0.3 : type === 'sponge' ? 0.9 + rnd() * 0.4 : 1.1;
-      placements[type].push({ x, y, z: z - 0.1, s, ry: type === 'fan' ? (rnd() - 0.5) * 0.5 : rnd() * 6.28, rx, rz: (rnd() - 0.5) * 0.3 });
-      addSphere(x, y + 0.2 * s, z + 0.3 * s, 0.4 * s, 'coral');
-    }
-  } else {
-    scatter(260, () => weighted([['rock', 3], ['soft', 1], ['sponge', 1]]), (x, z, h, r) => r > 0.25 && Math.hypot(x, z) > 14, 0, 0, 90, 0.3);
-  }
-
-  // --- Batık ---
-  let wreckObj = null, buoyPos = null, lineBottom = null;
-  if (siteKey === 'wreck') {
-    wreckObj = buildWreck(rnd, nz);
-    wreckObj.position.set(0, -32.2, 0);
-    wreckObj.rotation.set(0.12, -0.35, 0.02, 'YXZ');
-    wreckObj.updateMatrixWorld(true);
-    group.add(wreckObj);
-    for (const b of wreckObj.userData.colliders) addBox(wreckObj, ...b);
-    // Güvertede büyüme
-    for (const p of wreckObj.userData.growth) {
-      const wp = p.v.clone().applyMatrix4(wreckObj.matrixWorld);
-      const type = rnd() < 0.45 ? 'soft' : rnd() < 0.5 ? 'fan' : 'sponge';
-      placements[type].push({ x: wp.x, y: wp.y, z: wp.z, s: 0.4 + rnd() * 0.8, ry: rnd() * 6.28, rx: p.rx ?? 0.12, rz: p.rz ?? 0 });
-    }
-    const bow = new THREE.Vector3(27, 8.4, 0).applyMatrix4(wreckObj.matrixWorld);
-    lineBottom = bow;
-    buoyPos = new THREE.Vector3(bow.x + 3, 0, bow.z + 4);
-  }
+  let lineBottom = null;
 
   // Instanced mercanları oluştur
   const tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), te = new THREE.Euler(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
@@ -612,7 +463,7 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // Posidonia halısı: çayırlı hücrelerden zemin kopyası; 16 katman, yoğunluk katmanı yaprak sıklığını belirler
   const SHELLS = 16;
-  const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), { shell: { height: 0.55, density: 22 } });
+  const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shell: { height: 0.55, density: 22 } });   // öne itme: alt katman zeminle çakışıp titremez
   let shellMesh = null;
   const buildShells = () => {
     if (shellMesh) { group.remove(shellMesh); shellMesh.geometry.dispose(); shellMesh.dispose(); shellMesh = null; }
@@ -646,10 +497,7 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // --- Tekne, şamandıra, halat ---
   let boatPos, boatYaw;
-  if (map) { boatPos = new THREE.Vector3(map.boat.x, 0, map.boat.z); boatYaw = map.boat.yaw; }
-  else if (siteKey === 'reef') { boatPos = new THREE.Vector3(0, 0, 4); boatYaw = 0.4; }
-  else if (siteKey === 'wall') { boatPos = new THREE.Vector3(4, 0, -12); boatYaw = -0.2; }
-  else { boatPos = new THREE.Vector3(buoyPos.x + 9, 0, buoyPos.z + 9); boatYaw = 2.2; }
+  boatPos = new THREE.Vector3(map.boat.x, 0, map.boat.z); boatYaw = map.boat.yaw;
   // Kıyı girişli haritada tekne yok: haritanın çok dışına alınır ve gizlenir (uzaktaki tekne girişe göre aranır)
   const shoreEntry = map?.entry ? new THREE.Vector3(map.entry.x, 0, map.entry.z) : null;
   if (shoreEntry) boatPos.set(map.size * 4, 0, map.size * 4);
@@ -662,8 +510,8 @@ export function buildWorld(siteKey, scene, map = null) {
   // Uzakta demirli ikinci tekne (atmosfer için; çarpışma yok)
   const farBoat = buildBoat('far');
   let farPos = boatPos.clone().add(new THREE.Vector3(-58 * Math.cos(boatYaw) - 30, 0, -46 + 20 * Math.sin(boatYaw)));
-  if (map) {
-    // Özel haritada derin suda (≥ 6 m) uygun bir demir yeri ara; bulunamazsa gizle
+  {
+    // Derin suda (≥ 6 m) uygun bir demir yeri ara; bulunamazsa gizle
     let best = null;
     for (let k = 0; k < 48 && !best; k++) {
       const a = k * 2.4, d = 70 + (k % 4) * 15;
@@ -679,7 +527,7 @@ export function buildWorld(siteKey, scene, map = null) {
 
   const rope = new THREE.MeshStandardMaterial({ color: 0xd8d0b0, roughness: 0.9 });
   patchMaterial(rope);
-  let buoy = null, lineTop = null, anchorMesh = null;
+  let anchorMesh = null;
   const placeAnchor = () => {
     const bow = new THREE.Vector3(7, 0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), boatYaw).add(boatPos);
     const dir = new THREE.Vector3(Math.cos(boatYaw + 0.3), 0, -Math.sin(boatYaw + 0.3));
@@ -687,17 +535,11 @@ export function buildWorld(siteKey, scene, map = null) {
     lineBottom = new THREE.Vector3(ax, heightAt(ax, az) + 0.3, az);
     anchorMesh.position.copy(lineBottom);
   };
-  if (siteKey === 'wreck') {
-    lineTop = buoyPos.clone();
-    buoy = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), patchMaterial(new THREE.MeshStandardMaterial({ color: 0xff6a10, roughness: 0.5 })));
-    group.add(buoy);
-  } else {
-    // Tekne çapa halatı
-    anchorMesh = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 6, 12, Math.PI), patchMaterial(new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.6, roughness: 0.5 })));
-    anchorMesh.rotation.x = Math.PI;
-    group.add(anchorMesh);
-    placeAnchor();
-  }
+  // Tekne çapa halatı
+  anchorMesh = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 6, 12, Math.PI), patchMaterial(new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.6, roughness: 0.5 })));
+  anchorMesh.rotation.x = Math.PI;
+  group.add(anchorMesh);
+  placeAnchor();
   const lineMesh = new THREE.Mesh(branch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.014, 0.014, 5), rope);
   group.add(lineMesh);
   if (shoreEntry) { lineMesh.visible = false; if (anchorMesh) anchorMesh.visible = false; }
@@ -736,18 +578,6 @@ export function buildWorld(siteKey, scene, map = null) {
       const n = { x: -gx * inv, y: inv, z: -gz * inv };
       const dist = (p.y - h) * n.y;
       if (dist < r) out.push({ n, pen: Math.min(r - dist, 0.5), kind: rockAt(p.x, p.z) > 0.5 ? 'rock' : 'sand' });
-    }
-    // Duvar yüzü (perde) çarpışması
-    if (wallZ && p.y < -8.6 && p.y > -119) {
-      const wz = wallZ(p.x, p.y);
-      if (p.z - r < wz && p.z > wz - 3) {
-        const e = 0.3;
-        const gx = (wallZ(p.x + e, p.y) - wallZ(p.x - e, p.y)) / (2 * e);
-        const gy = (wallZ(p.x, p.y + e) - wallZ(p.x, p.y - e)) / (2 * e);
-        const l = Math.hypot(gx, gy, 1);
-        const n = { x: -gx / l, y: -gy / l, z: 1 / l };
-        out.push({ n, pen: Math.min(0.5, (wz - (p.z - r)) * n.z), kind: 'rock' });
-      }
     }
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -804,19 +634,14 @@ export function buildWorld(siteKey, scene, map = null) {
       farBoat.rotateZ(Math.atan2(a - b, 10) * 0.7);
       farBoat.rotateX(-Math.atan2(l - r, 3.6) * 0.6);
     }
-    if (buoy) {
-      buoy.position.set(buoyPos.x, waveHeight(buoyPos.x, buoyPos.z, t, waveScale) + 0.1, buoyPos.z);
-      updateLine(buoy.position.clone().add(new THREE.Vector3(0, -0.3, 0)));
-    } else {
-      updateLine(new THREE.Vector3(7.2, 0.5, 0).applyMatrix4(boat.matrixWorld));
-    }
+    updateLine(new THREE.Vector3(7.2, 0.5, 0).applyMatrix4(boat.matrixWorld));
   };
 
   const sandyAt = (x, z) => rockAt(x, z) < 0.5;
 
   // --- Editör için canlı güncelleme (yalnız özel haritalar) ---
   const tn = tg.attributes.normal;
-  const edit = map ? {
+  const edit = {
     terrain, terrainMat,
     /** Harita ızgarası kutusu [i0,j0,i1,j1] değişti: arazi köşelerini, renkleri ve normalleri yenile */
     refreshTerrain(bb) {
@@ -871,11 +696,11 @@ export function buildWorld(siteKey, scene, map = null) {
       if (anchorMesh) anchorMesh.visible = v;
       lineMesh.visible = v;
     },
-  } : null;
+  };
 
   return {
     group, heightAt, rockAt, collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
-    get lineBottom() { return lineBottom; }, buoyPos, wreck: wreckObj, edit, size: SIZE, map,
+    get lineBottom() { return lineBottom; }, edit, size: SIZE, map,
     // Tekne kıçındaki dalış platformu (dünya uzayı) ve bakış yönü
     deckPose() {
       const p = new THREE.Vector3(-7.6, 0.55, 0).applyMatrix4(boat.matrixWorld);
@@ -886,104 +711,6 @@ export function buildWorld(siteKey, scene, map = null) {
       group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-function buildWreck(rnd, nz) {
-  const g = new THREE.Group();
-  const L = 31, W = 5.2, Hh = 8.4;
-  const shape = new THREE.Shape();
-  shape.moveTo(-L, -W * 0.85);
-  shape.quadraticCurveTo(-L - 1.2, 0, -L, W * 0.85);
-  shape.lineTo(16, W);
-  shape.quadraticCurveTo(26, W * 0.85, L, 0);
-  shape.quadraticCurveTo(26, -W * 0.85, 16, -W);
-  shape.lineTo(-L, -W * 0.85);
-  const hullG = new THREE.ExtrudeGeometry(shape, { depth: Hh, bevelEnabled: false, curveSegments: 10 });
-  hullG.rotateX(-Math.PI / 2);
-  // ExtrudeGeometry: z=0..Hh → döndürünce y=0..Hh
-  const hp = hullG.attributes.position;
-  const col = new Float32Array(hp.count * 3);
-  for (let i = 0; i < hp.count; i++) {
-    const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
-    const n = nz.fbm(x * 0.2 + z * 0.1, y * 0.25, 3);
-    const rust = [0.42, 0.24, 0.15], growth = [0.36, 0.4, 0.3], pink = [0.55, 0.36, 0.38];
-    const t = smoothstep(-0.2, 0.3, n);
-    const c = rust.map((v, k) => lerp(v, n > 0.15 ? pink[k] : growth[k], t * 0.8));
-    const v = 0.8 + 0.25 * nz.noise(x * 1.3, y * 1.7 + z);
-    col[i * 3] = c[0] * v; col[i * 3 + 1] = c[1] * v; col[i * 3 + 2] = c[2] * v;
-  }
-  hullG.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  hullG.computeVertexNormals();
-  const metal = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.1 }), { detail: true });
-  const hull = new THREE.Mesh(hullG, metal);
-  hull.castShadow = hull.receiveShadow = true;
-  g.add(hull);
-
-  const plain = (c) => patchMaterial(new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, metalness: 0.1 }), { detail: true });
-  const rustM = plain(0x6a4a3a), darkM = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 });
-  patchMaterial(darkM);
-  const box = (w, h, d, x, y, z, m, ry = 0) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-    b.position.set(x, y, z); b.rotation.y = ry;
-    b.castShadow = b.receiveShadow = true;
-    g.add(b);
-    return b;
-  };
-  // Ambar kapakları (açık, karanlık ambarlar)
-  for (const hx of [-6, 3, 12]) {
-    box(6.2, 0.7, 4.4, hx, Hh + 0.35, 0, rustM);
-    box(5.4, 0.1, 3.6, hx, Hh + 0.71, 0, darkM);
-  }
-  // Köprü üstü yapısı
-  box(9, 4.6, 8.4, -23, Hh + 2.3, 0, rustM);
-  box(6, 2.6, 7, -24, Hh + 5.9, 0, rustM);
-  for (let i = -3; i <= 3; i++) box(0.7, 0.8, 0.1, -21.0 + 0, Hh + 6.2, i * 0.95, darkM, Math.PI / 2);
-  for (let i = -3; i <= 3; i++) box(0.9, 0.7, 0.05, -18.45, Hh + 3.2, i * 1.1, darkM);
-  // Baca
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.25, 4.5, 14), rustM);
-  funnel.position.set(-27.5, Hh + 6.8, 0); funnel.rotation.z = 0.12; funnel.castShadow = true;
-  g.add(funnel);
-  // Direkler
-  const mast = (x, h) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, h, 10), rustM);
-    m.position.set(x, Hh + h / 2, 0); m.castShadow = true; g.add(m);
-    const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 7, 8), rustM);
-    boom.position.set(x, Hh + h * 0.7, 0); boom.rotation.x = Math.PI / 2; g.add(boom);
-  };
-  mast(8, 12); mast(-12, 9);
-  // Küpeşte direkleri
-  const postG = new THREE.CylinderGeometry(0.04, 0.04, 1.0, 5);
-  const postParts = [];
-  for (let x = -29; x < 24; x += 1.6) for (const s of [-1, 1]) {
-    const w = x > 16 ? W * (1 - (x - 16) / 15) : W;
-    postParts.push({ geo: postG, matrix: mat(x, Hh + 0.5, s * (w - 0.15)) });
-  }
-  const railG = merge(postParts);
-  const rails = new THREE.Mesh(railG, rustM);
-  g.add(rails);
-
-  // Çarpışma kutuları (yerel): [cx, cy, cz, hx, hy, hz, kind]
-  g.userData.colliders = [
-    [-7.5, Hh / 2, 0, 23.5, Hh / 2, W * 0.9, 'wreck'],
-    [19.5, Hh / 2, 0, 3.5, Hh / 2, W * 0.75, 'wreck'],
-    [25.5, Hh / 2, 0, 2.5, Hh / 2, W * 0.45, 'wreck'],
-    [29.3, Hh / 2, 0, 1.3, Hh / 2, W * 0.15, 'wreck'],
-    [-23, Hh + 2.3, 0, 4.5, 2.3, 4.2, 'wreck'],
-    [-24, Hh + 5.9, 0, 3, 1.3, 3.5, 'wreck'],
-    [-27.5, Hh + 6.8, 0, 1.1, 2.25, 1.1, 'wreck'],
-    [8, Hh + 6, 0, 0.3, 6, 0.3, 'wreck'],
-    [-12, Hh + 4.5, 0, 0.3, 4.5, 0.3, 'wreck'],
-  ];
-  // Güverte ve gövde yanlarında büyüme noktaları
-  const growth = [];
-  for (let k = 0; k < 320; k++) {
-    const x = -29 + rnd() * 50;
-    if (rnd() < 0.6) growth.push({ v: new THREE.Vector3(x, Hh + 0.02, (rnd() - 0.5) * W * 1.6) });
-    else { const s = rnd() < 0.5 ? -1 : 1; growth.push({ v: new THREE.Vector3(x, 1 + rnd() * (Hh - 2), s * (W * (x > 16 ? 0.6 : 0.95))), rx: s * 1.3, rz: 0 }); }
-  }
-  g.userData.growth = growth;
-  return g;
 }
 
 // ---------------------------------------------------------------------------

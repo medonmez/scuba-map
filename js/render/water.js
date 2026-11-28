@@ -60,6 +60,8 @@ function getPatchedBegin() {
  * Bir MeshStandardMaterial'ı su altı aydınlatmasına bağlar.
  * opts.sway: >0 ise yumuşak mercan/yelpaze salınımı (yerel y'ye bağlı)
  * opts.fish: yüzgeç/kuyruk dalgalanması (instanced)
+ * opts.fade: [yakın, uzak] m — instanced nesnenin salınımı kameradan uzaklaştıkça söner
+ *   (piksel altındaki ince yapraklar kıpırdayıp parıldamaz; görünüm aynı kalır)
  */
 export function patchMaterial(mat, opts = {}) {
   const prev = mat.onBeforeCompile;
@@ -85,7 +87,7 @@ export function patchMaterial(mat, opts = {}) {
         diffuseColor.rgb *= 0.68 + 0.64 * dn;
       }`);
     }
-    if (opts.sway || opts.fish) {
+    if (opts.sway || opts.fish || opts.fade) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uwTime;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -95,10 +97,15 @@ export function patchMaterial(mat, opts = {}) {
           vec3 uwIp = vec3(0.0);
         #endif
         float uwPh = uwIp.x * 0.73 + uwIp.z * 1.31 + uwIp.y * 0.37;
+        ${opts.fade ? `
+          vec3 uwWp = (modelMatrix * vec4(uwIp, 1.0)).xyz;
+          float uwSw = 1.0 - smoothstep(${opts.fade[0].toFixed(1)}, ${opts.fade[1].toFixed(1)}, distance(uwWp, cameraPosition));
+        ` : ''}
         ${opts.sway ? `
           float uwH = max(position.y, 0.0);
-          transformed.x += sin(uwTime * 0.9 + uwPh) * ${opts.sway.toFixed(3)} * uwH * uwH;
-          transformed.z += cos(uwTime * 0.7 + uwPh * 1.3) * ${(opts.sway * 0.6).toFixed(3)} * uwH * uwH;
+          float uwSwK = ${opts.fade ? 'uwSw' : '1.0'} * uwH * uwH;
+          transformed.x += sin(uwTime * 0.9 + uwPh) * ${opts.sway.toFixed(3)} * uwSwK;
+          transformed.z += cos(uwTime * 0.7 + uwPh * 1.3) * ${(opts.sway * 0.6).toFixed(3)} * uwSwK;
         ` : ''}
         ${opts.fish ? `
           float uwTail = clamp(0.35 - position.z, 0.0, 1.4);
@@ -106,7 +113,7 @@ export function patchMaterial(mat, opts = {}) {
         ` : ''}`);
     }
   };
-  mat.customProgramCacheKey = () => 'uw' + (opts.sway || 0) + '_' + (opts.fish || 0) + (opts.detail ? 'd' : '')
+  mat.customProgramCacheKey = () => 'uw' + (opts.sway || 0) + '_' + (opts.fish || 0) + '_' + (opts.fade || '') + (opts.detail ? 'd' : '')
     + (opts.ground ? 'G' : '') + (opts.surface ? 'S' : '') + (opts.shell ? 'H' : '');
   return mat;
 }
@@ -191,7 +198,9 @@ const SHELL_VERTEX = /* glsl */`
   vShB = shBase.xz;
   float shK = shH * (0.4 + 0.6 * shGr);
   transformed += objectNormal * shK * shLayer;
-  float shS = sin(uwTime * 0.8 + shBase.x * 0.31 + shBase.z * 0.17), shC = cos(uwTime * 0.6 + shBase.z * 0.27 - shBase.x * 0.11);
+  // Uzakta salınım söner: kıpırdayan katman zeminle derinlik çakışması yapıp titrer
+  float shMove = 1.0 - smoothstep(25.0, 60.0, distance(shBase, cameraPosition));
+  float shS = sin(uwTime * 0.8 + shBase.x * 0.31 + shBase.z * 0.17) * shMove, shC = cos(uwTime * 0.6 + shBase.z * 0.27 - shBase.x * 0.11) * shMove;
   transformed.xz += vec2(0.3 + 0.12 * shS, 0.12 + 0.1 * shC) * shLayer * shLayer * shK;
   vShL = shLayer; vShG = shGr;
 `;
@@ -214,7 +223,18 @@ const SHELL_MASK = /* glsl */`
       if (al * al / 0.1 + ac * ac / (wd * wd) < 1.0) { shHit = 1.0; shTone = L; shVar = h1; }
     }
     if (shHit < 0.5) discard;
-  } else if (vShL > 0.07 || uwHash(floor(gl_FragCoord.xy)) > vShG * 1.2) discard;
+  } else {
+    // Uzak görünüm eskisiyle aynı: piksel boyu benekler, aralarından zemin görünür. Tek fark: benek deseni ekrana değil
+    // haritaya sabit (kamera kayınca desen kaymaz). Benek boyu piksel boyunu izler; iki ölçek arasında benek başına geçilir.
+    if (vShL > 0.07) discard;
+    float shLv = log2(max(shPx / shDens, 1e-5) / 0.01);
+    float shL0 = floor(shLv);
+    vec2 shI0 = floor(vShB / (0.01 * exp2(shL0))), shI1 = floor(vShB / (0.02 * exp2(shL0)));
+    bool shUp = uwHash(shI0 * 0.37 + 11.0 + shL0) < shLv - shL0;
+    float shH = shUp ? uwHash(shI1 + (shL0 + 1.0) * 17.3) : uwHash(shI0 + shL0 * 17.3);
+    // Çayır zeminin üstünde bir örtü: beneklerin bir kısmı boş kalır, aralarından alttaki kum/kaya görünür
+    if (shH > vShG * 0.6) discard;
+  }
 `;
 const SHELL_COLOR = /* glsl */`
   vec3 shCol = mix(vec3(0.06, 0.11, 0.04), vec3(0.17, 0.28, 0.1), smoothstep(0.0, 0.55, shTone));
@@ -576,8 +596,11 @@ void main() {
 
   if (uVertigo > 0.0 || uNarc > 0.0) {
     vec2 c = uv - 0.5;
-    float a = (sin(uTime * 0.8) * 0.02 * uVertigo) + sin(uTime * 0.37 + length(c) * 6.0) * 0.006 * uNarc;
-    uv = 0.5 + mat2(cos(a), -sin(a), sin(a), cos(a)) * c * (1.0 - 0.01 * uNarc);
+    // Baş dönmesi: merkezden uzaklaştıkça artan girdap + nefes gibi yaklaşıp uzaklaşan görüntü
+    float a = uVertigo * (sin(uTime * 0.8) * 0.05 + sin(uTime * 1.6 + length(c) * 7.0) * 0.03 * length(c) * 2.0)
+      + sin(uTime * 0.37 + length(c) * 6.0) * 0.006 * uNarc;
+    float zoom = 1.0 - 0.01 * uNarc - uVertigo * (0.035 + 0.025 * sin(uTime * 0.9));
+    uv = 0.5 + mat2(cos(a), -sin(a), sin(a), cos(a)) * c * zoom;
   }
 
   // Piksel başına su içi/dışı: camdaki noktanın dalga yüzeyine göre konumu
@@ -609,6 +632,11 @@ void main() {
   col.g = texture2D(tColor, uv).g;
   col.r = texture2D(tColor, uv + cd * ca).r;
   col.b = texture2D(tColor, uv - cd * ca).b;
+  // Baş dönmesinde çift görme: kayan hayalet görüntü
+  if (uVertigo > 0.0) {
+    vec2 gh = vec2(sin(uTime * 0.53), cos(uTime * 0.71)) * 0.018 * uVertigo;
+    col = mix(col, texture2D(tColor, uv + gh).rgb, 0.38 * uVertigo);
+  }
 
   float depth = texture2D(tDepth, uv).r;
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
@@ -692,7 +720,7 @@ void main() {
   }
 
   // Vinyet: genel kenar kararması (narkozda tünel görüşü)
-  float vig = pow(smoothstep(0.42, 1.0, rn * (1.0 + uNarc * 0.5)), 1.65);
+  float vig = pow(smoothstep(0.42, 1.0, rn * (1.0 + uNarc * 0.5 + uVertigo * 0.35)), 1.65);
   col *= 1.0 - vig * (0.28 + uMask * 0.14 + uNarc * 0.28);
 
   // Hafif film greni

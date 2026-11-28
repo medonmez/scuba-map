@@ -248,7 +248,7 @@ const REF_KEY = (id) => `derinlik.ref.${id}`;
 const RECENT_KEY = 'derinlik.recent';
 const DRAFT_KEY = 'derinlik.draft';
 const LAYER_KEY = 'derinlik.layers';
-const ONBOARD_KEY = 'derinlik.onboard.v1';
+const ONBOARD_KEY = 'derinlik.onboard.hide.v2';   // '1' = haritaya girerken gezinme rehberini gösterme
 
 export function createEditor(engine) {
   const { camera, canvas } = engine;
@@ -2687,28 +2687,49 @@ export function createEditor(engine) {
     }
   }
 
+  // Gezinme rehberi: her harita açılışında görünür; sağ üstteki anahtarla kapatılabilir (Yardım menüsünden yeniden açılır)
+  const onboardHidden = () => { try { return localStorage.getItem(ONBOARD_KEY) === '1'; } catch { return false; } };
   function showOnboarding(force = false) {
-    if (!force) {
-      try { if (localStorage.getItem(ONBOARD_KEY)) return; } catch { /* yok say */ }
-    }
-    const items = [
-      ['Sağ tık + sürükle', 'Kamerayı döndür'],
-      ['W A S D', 'Haritada hareket et'],
-      ['Boşluk + sürükle', 'Geçici el (gez) aracı · kalıcı için X'],
-      ['Fare tekerleği', 'Yakınlaş / uzaklaş'],
-      ['T · F', 'Üstten bak / haritayı ortala'],
-      ['Tab', 'Görünüm değiştir (Derinlik · Net · Doğal)'],
-      ['H', 'Su altı bakışı (dalgıç gözü)'],
-      [`${MOD}Z · ?`, 'Geri al / tüm kısayollar'],
+    if (!force && onboardHidden()) return;
+    if (!$('#edModal', root).classList.contains('hidden')) return;   // başka bir pencere açıksa araya girme
+    const keys = (s) => s.split(' ').map((x) => `<kbd>${esc(x)}</kbd>`).join('<i>+</i>');
+    const alt = (s) => s.split(' / ').map(keys).join('<i>/</i>');
+    // Fare simgesi: vurgulanan düğme (l: sol, r: sağ, w: tekerlek)
+    const mouse = (b) => `<svg class="ed-ob-mouse" viewBox="0 0 16 22" aria-hidden="true"><rect x="1" y="1" width="14" height="20" rx="7"/><path d="M8 1v8M1 9h14"/>`
+      + (b === 'l' ? '<path class="on" d="M8 1.2A6.8 6.8 0 0 0 1.2 8v1h6.8z"/>' : b === 'r' ? '<path class="on" d="M8 1.2A6.8 6.8 0 0 1 14.8 8v1H8z"/>' : '')
+      + `<rect class="${b === 'w' ? 'on' : ''}" x="6.6" y="3.5" width="2.8" height="4.2" rx="1.4"/></svg>`;
+    const groups = [
+      ['Fare', [
+        [mouse('r'), 'Sağ tık + sürükle', 'Kamerayı döndür'],
+        [mouse('w'), 'Tekerlek', 'Yakınlaş / uzaklaş'],
+        [keys('Boşluk'), 'Basılı tut + sürükle · kalıcı El aracı: X', 'Haritayı kaydır'],
+      ]],
+      ['Klavye', [
+        [keys('W A S D').replaceAll('<i>+</i>', ''), '', 'Haritada ilerle'],
+        [alt('T / F'), '', 'Üstten bak · haritayı ortala'],
+        [keys('Tab'), '', 'Görünüm: Derinlik · Doğal · Net'],
+        [keys('H'), '', 'Dalgıç gözüyle su altına bak'],
+      ]],
+      ['Düzenleme', [
+        [keys(`${MOD}Z`), '', 'Geri al · <kbd>⇧</kbd> ile yinele'],
+        [keys(`${MOD}K`), '', 'Komut paleti: araç ya da eylem ara'],
+      ]],
     ];
-    const done = () => { try { localStorage.setItem(ONBOARD_KEY, '1'); } catch { /* yok say */ } };
-    modal(`<div class="ed-ob-head">${LOGO}<div><h3>Haritada gezinme</h3><p>Başlamadan önce temel kamera ve görünüm kontrolleri</p></div></div>
-      <div class="ed-ob-grid">${items.map(([k, v]) => `<div class="ed-ob-item"><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('')}</div>
-      <div class="ed-actions ed-ob-foot"><small>Yalnızca ilk açılışta görünür · İstediğin zaman <kbd>?</kbd> ile açabilirsin</small><button class="ed-go" data-a="ok">Anladım</button></div>`, (md, close) => {
-      const finish = () => { done(); close(); };
-      md.querySelector('[data-a="ok"]').onclick = finish;
-      md.onclick = (e) => { if (e.target === md || e.target.closest('[data-close]')) finish(); };
-    });
+    const row = ([vis, how, what]) => `<div class="ed-ob-item"><span class="ed-ob-k">${vis}</span><span class="ed-ob-t"><b>${what}</b>${how ? `<small>${how}</small>` : ''}</span></div>`;
+    modal(`<div class="ed-ob-head">${LOGO}<div class="ed-ob-title"><h3>Haritada gezinme</h3><p>${esc(map?.name || '')} · temel kamera ve görünüm kontrolleri</p></div>
+        <label class="ed-ob-switch" title="Kapalıyken bu rehber haritaya girerken açılmaz. Yardım › Gezinme rehberi ile yine açabilirsin.">
+          <span>Açılışta göster</span><input type="checkbox" data-a="show" ${onboardHidden() ? '' : 'checked'}><i aria-hidden="true"></i></label>
+        <button class="ed-ob-x" data-a="ok" aria-label="Kapat" title="Kapat (Esc)">${ico(ICON.close)}</button></div>
+      <div class="ed-ob-cols">${groups.map(([g, items]) => `<section><h4>${g}</h4>${items.map(row).join('')}</section>`).join('')}</div>
+      <div class="ed-ob-foot"><button class="ed-ob-link" data-a="all"><kbd>?</kbd> Tüm kısayollar</button><button class="ed-go" data-a="ok">Başla</button></div>`, (md, close) => {
+      md.querySelectorAll('[data-a="ok"]').forEach((b) => (b.onclick = close));
+      md.querySelector('[data-a="all"]').onclick = () => { close(); shortcutsDialog(); };
+      md.querySelector('[data-a="show"]').onchange = (e) => {
+        try { if (e.target.checked) localStorage.removeItem(ONBOARD_KEY); else localStorage.setItem(ONBOARD_KEY, '1'); } catch { /* özel pencere */ }
+        toast(e.target.checked ? 'Gezinme rehberi her harita açılışında görünecek' : 'Gezinme rehberi kapatıldı · Yardım menüsünden açabilirsin');
+      };
+    }, 'ed-ob');
+    $('#edModal', root).querySelector('.ed-ob-foot .ed-go')?.focus();   // Enter ile hemen kapansın
   }
 
   function showWelcome() {

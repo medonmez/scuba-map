@@ -216,8 +216,8 @@ export function buildLife(siteKey, scene, world) {
     schools.push(new School(scene, SPECIES[sp], { count, home: new THREE.Vector3(x, y, z), spread, range, wander, orbit }, rnd));
   };
   let turtle = null;
-  if (world.map) {
-    // Özel harita: balık sürüleri mercan/kaya kümelerinin çevresinde; yoğunluk haritadan
+  {
+    // Balık sürüleri mercan/kaya kümelerinin çevresinde; yoğunluk haritadan
     const m = world.map, dens = m.life?.fish ?? 1;
     // Ev noktası: en az 4 m sudaki nesneler (dalgakıran / kıyı kayaları ve sığ yosunlar sürü yeri olmaz)
     const hosts = m.objects.filter((o) => o.t !== 'grass' && H(o.x, o.z) < -4);
@@ -235,33 +235,6 @@ export function buildLife(siteKey, scene, world) {
       if (dens > 1.2) { const [x, z] = pickHost(); schools.push(new School(scene, SPECIES.barracuda, { count: Math.round(30 * dens), home: new THREE.Vector3(x, Math.min(-4, H(x, z) + 8), z), spread: 5, range: 9, wander: 0, orbit: 0.035 }, rnd)); }
     }
     if (m.life?.turtle) { const [x, z] = pickHost(); turtle = new Turtle(scene, new THREE.Vector3(x, Math.min(-2, H(x, z) + 3), z)); }
-  } else if (siteKey === 'reef') {
-    add('chromis', 70, 6, 12, 2.0, 3.5, 5, 0.03);
-    add('anthias', 60, -10, 18, 1.5, 3, 4, 0.04);
-    add('anthias', 45, 14, 4, 1.2, 2.5, 4, 0.03);
-    add('sergeant', 30, -4, -2, 2.0, 3, 8, 0.02);
-    add('snapper', 28, 22, 26, 3.5, 4, 14, 0.015);
-    add('chromis', 50, -22, 6, 1.5, 3, 5, 0.03);
-    add('parrot', 4, 0, 14, 1.2, 6, 25, 0.01);
-    add('grouper', 2, 10, 20, 0.8, 5, 18, 0.008);
-    turtle = new Turtle(scene, new THREE.Vector3(5, -10, 15));
-  } else if (siteKey === 'wreck') {
-    const wpos = (lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyMatrix4(world.wreck.matrixWorld);
-    const br = wpos(-23, 9, 7);
-    schools.push(new School(scene, SPECIES.glassfish, { count: 160, home: br, spread: 2.2, range: 1.5, wander: 0.05 }, rnd));
-    const mid = wpos(0, 16, 0);
-    schools.push(new School(scene, SPECIES.jack, { count: 34, home: mid, spread: 4, range: 14, wander: 0, orbit: 0.06 }, rnd));
-    add('snapper', 24, 8, 12, 2.5, 3.5, 8, 0.02);
-    add('grouper', 2, -6, -6, 0.6, 5, 12, 0.01);
-    add('sergeant', 25, 4, -8, 9, 3, 6, 0.02);
-  } else {
-    add('chromis', 70, -10, -6, 2.0, 3.5, 6, 0.03);
-    add('anthias', 70, 6, 3, -14, 3, 5, 0.03);
-    add('anthias', 50, -28, 2, -20, 3, 5, 0.025);
-    add('sergeant', 30, 20, -10, 2, 3, 8, 0.02);
-    schools.push(new School(scene, SPECIES.barracuda, { count: 42, home: new THREE.Vector3(10, -22, 22), spread: 5, range: 9, wander: 0, orbit: 0.035 }, rnd));
-    add('parrot', 3, 0, -10, 1.2, 6, 25, 0.01);
-    add('grouper', 1, 12, 1, -20, 2, 10, 0.01);
   }
   return {
     update(dt, t, diver) {
