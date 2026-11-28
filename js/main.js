@@ -15,6 +15,8 @@ import { Wrist, PAGES } from './ui/wrist.js';
 import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
+import { isMobile } from './device.js';
+import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,7 +25,7 @@ const $ = (id) => document.getElementById(id);
 const STORE = 'derinlik.v2';
 const defaults = {
   cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5 },
-  prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', minimap: false },
+  prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', mquality: 'med', minimap: false },
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
@@ -67,8 +69,13 @@ let paused = false;
 let simTime = 0;
 const sunDir = new THREE.Vector3();
 
-function pixelRatio() {
-  return prefs.quality === 'low' ? 0.7 : prefs.quality === 'med' ? 1 : Math.min(window.devicePixelRatio, 1.5);
+// Görüntü kalitesi: masaüstünde prefs.quality, mobilde prefs.mquality (js/quality.js)
+const qualityTier = () => (isMobile ? prefs.mquality : prefs.quality);
+function pixelRatio() { return qualityPixelRatio(window.devicePixelRatio || 1); }
+function applyShadow() {
+  if (!sun) return;
+  sun.castShadow = Q.shadow > 0;
+  if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
 }
 function resize() {
   renderer.setPixelRatio(pixelRatio());
@@ -82,12 +89,34 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// Mobil kalite: elle seçilir (⋯ › Görüntü kalitesi) ya da kare hızı uzun süre düşükse bir kademe kısılır.
+// Piksel oranı ve gölge anında; Posidonia katmanı ve balık sayısı sahne yeniden kurulunca değişir.
+function setMobileQuality(tier, auto) {
+  if (!QUALITY_TIERS.includes(tier) || tier === prefs.mquality) return;
+  prefs.mquality = tier; save();
+  fpsWin.t0 = 0; fpsWin.slow = 0;
+  applyPrefs();
+  if (state === 'editor' && editor.map) editor.rebuildScene();
+  if (auto) editor.toast(`Kare hızı düşük: görüntü kalitesi ${({ low: 'Düşük', med: 'Orta' })[tier]} yapıldı · ⋯ menüsünden değişir`);
+}
+const fpsWin = { t0: 0, n: 0, slow: 0, map: null };
+function watchFps(now) {
+  // Harita açılışı ve sahne kurulumu ilk kareleri yavaşlatır: harita değişince ölçüm baştan
+  if (document.visibilityState !== 'visible' || editor.map !== fpsWin.map) { fpsWin.map = editor.map; fpsWin.t0 = 0; fpsWin.slow = 0; return; }
+  if (!fpsWin.t0) { fpsWin.t0 = now; fpsWin.n = 0; return; }
+  fpsWin.n++;
+  const span = now - fpsWin.t0;
+  if (span < 4000) return;
+  const fps = (fpsWin.n * 1000) / span;
+  fpsWin.t0 = now; fpsWin.n = 0;
+  fpsWin.slow = fps < 24 ? fpsWin.slow + 1 : 0;
+  const i = QUALITY_TIERS.indexOf(prefs.mquality);
+  if (fpsWin.slow >= 2 && i > 0) { fpsWin.slow = 0; setMobileQuality(QUALITY_TIERS[i - 1], true); }
+}
 function applyPrefs() {
+  setQuality(qualityTier(), isMobile);
   resize();
-  if (sun) {
-    const n = prefs.quality === 'low' ? 1024 : 2048;
-    if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-  }
+  applyShadow();
   audio.setVolume(prefs.volume / 10);
   if (diver) diver.assist = prefs.assist;
 }
@@ -118,8 +147,8 @@ function buildScene(key) {
 
   scene.add(createSky(sunDir));
   sun = new THREE.DirectionalLight(0xfff3e2, 3.1);
-  sun.castShadow = true;
-  const n = prefs.quality === 'low' ? 1024 : 2048;
+  sun.castShadow = Q.shadow > 0;
+  const n = Q.shadow || 1024;
   sun.shadow.mapSize.set(n, n);
   const sc = sun.shadow.camera; sc.left = -32; sc.right = 32; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
@@ -310,6 +339,8 @@ const editor = createEditor({
   get scene() { return scene; },
   buildScene, registerMap, saveMap, listMaps, loadMap, getMap, deleteMap, verifyPassword, applyOptics,
   serverOk: async () => !!(await apiOk()),
+  quality: () => Q.tier,
+  setQuality: (t) => setMobileQuality(t, false),
   testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
   exitToMenu: () => { fromEditor = false; goMenu(); },
 });
@@ -529,6 +560,8 @@ function frame(now) {
   if (state === 'editor') {
     if (!editor.map) return;   // başlangıç ekranı: sahne çizilmez
     simTime += dt;
+    if (isMobile && innerHeight > innerWidth) { fpsWin.t0 = 0; return; }   // dik ekran: 'Cihazı çevir' perdesi, çizim yok
+    if (isMobile) watchFps(now);
     editor.update(dt);
     world.update(simTime, site.waves);
     life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false });
@@ -1188,7 +1221,8 @@ state = 'editor';
 audio.mute(true);
 editor.open(null);
 // Sahne ilk dalış noktası haritası yüklenince kurulur (başlangıç ekranı sahne çizmez)
-const mapsReady = loadAllMaps().then(() => { if (!scene && cfg.site) buildScene(cfg.site); });
+// Mobilde simülasyon menüsü yok: arka plan sahnesi kurulmaz, ilk harita açılınca kurulur
+const mapsReady = loadAllMaps().then(() => { if (!scene && cfg.site && !isMobile) buildScene(cfg.site); });
 requestAnimationFrame(frame);
 setTimeout(fadeIn, 150);
 

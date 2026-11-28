@@ -811,3 +811,5 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .is-mobile .ed-dialog.ed-ob { display: flex; flex-direction: column; max-height: calc(100vh - 20px - var(--sa-t, 0px) - var(--sa-b, 0px)); }
 .is-mobile .ed-ob-cols { flex: 1; min-height: 0; overflow-y: auto; }
 .is-mobile .ed-ob-head, .is-mobile .ed-ob-foot { flex: none; }
+#edQualPop button.on { background: var(--e-accbg); }
+#edQualPop button.on b { color: var(--e-acctx); }

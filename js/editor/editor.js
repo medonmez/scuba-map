@@ -431,7 +431,14 @@ export function createEditor(engine) {
             <button role="menuitem" data-act="mini"><b>Mini harita</b></button>
             <div class="ed-msep">Diğer</div>
             <button role="menuitem" data-act="palette"><b>Ara</b><small>Araç, eylem ya da harita</small></button>
+            <button role="menuitem" data-pop="edQualPop"><b>Görüntü kalitesi</b><small id="edQualNow"></small></button>
             <button role="menuitem" data-act="guide"><b>Gezinme rehberi</b><small>Parmak hareketleri</small></button>
+          </div>
+          <div class="ed-pop ed-menu hidden" id="edQualPop" role="menu">
+            <div class="ed-msep first">Görüntü kalitesi <small>kare hızı düşerse kendiliğinden azalır</small></div>
+            <button role="menuitem" data-quality="high"><b>Yüksek</b><small>Tam çözünürlük, gölgeler, sık Posidonia</small></button>
+            <button role="menuitem" data-quality="med"><b>Orta</b><small>Önerilen: akıcı ve net</small></button>
+            <button role="menuitem" data-quality="low"><b>Düşük</b><small>Eski cihazlar ve pil tasarrufu: gölge yok</small></button>
           </div>
         </div>
         <button class="ed-btn ed-close ed-mapbar" data-act="closeMap" title="Haritayı kapat ve başlangıç ekranına dön">${ico(ICON.close)}Haritayı kapat</button>
@@ -2303,6 +2310,11 @@ export function createEditor(engine) {
     if (b.dataset.pop === 'edLayers') renderLayers();
     if (b.dataset.pop === 'edHist') renderHistory();
     if (b.dataset.pop === 'edContourPop') renderContourPop();
+    if (b.dataset.pop === 'edMore' || b.dataset.pop === 'edQualPop') {
+      const q = engine.quality?.();
+      root.querySelectorAll('[data-quality]').forEach((x) => x.classList.toggle('on', x.dataset.quality === q));
+      const now = $('#edQualNow', root); if (now) now.textContent = { low: 'Düşük', med: 'Orta', high: 'Yüksek' }[q] || '';
+    }
     el.classList.remove('hidden'); b.setAttribute('aria-expanded', 'true');
   }
   function setTool(id) {
@@ -2346,6 +2358,7 @@ export function createEditor(engine) {
     if (b.dataset.ctx) return ctxAction(b.dataset.ctx, b.dataset.id);
     if (b.dataset.layer) return toggleLayer(b.dataset.layer);
     if (b.dataset.cstep !== undefined) return setContourStep(+b.dataset.cstep);
+    if (b.dataset.quality) { closeMenu(); engine.setQuality(b.dataset.quality); return toast(`Görüntü kalitesi: ${b.querySelector('b').textContent}`); }
     if (b.dataset.hist !== undefined) return jumpHistory(+b.dataset.hist);
     if (b.dataset.openmap) return openById(b.dataset.openmap);
     if (b.dataset.tool) return setTool(b.dataset.tool);
@@ -3308,7 +3321,8 @@ export function createEditor(engine) {
   }
 
   return {
-    open, close, update, key,
+    open, close, update, key, toast,
+    rebuildScene() { if (map && world) rebuild(); },
     get active() { return active; },
     get view() { return view; },
     get diverEye() { return !!diverPrev; },

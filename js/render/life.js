@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { merge, mat } from '../util/geom.js';
 import { patchMaterial } from './water.js';
+import { Q } from '../quality.js';
 import { ambientPressure } from '../config.js';
 
 // ---------------------------------------------------------------------------
@@ -213,7 +214,7 @@ export function buildLife(siteKey, scene, world) {
   const H = world.heightAt;
   const add = (sp, count, x, z, aboveGround, spread, range, wander, orbit = 0) => {
     const y = Math.min(-1.5, H(x, z) + aboveGround);
-    schools.push(new School(scene, SPECIES[sp], { count, home: new THREE.Vector3(x, y, z), spread, range, wander, orbit }, rnd));
+    schools.push(new School(scene, SPECIES[sp], { count: Math.max(1, Math.round(count * Q.fish)), home: new THREE.Vector3(x, y, z), spread, range, wander, orbit }, rnd));
   };
   let turtle = null;
   {
@@ -232,7 +233,7 @@ export function buildLife(siteKey, scene, world) {
         const [x, z] = pickHost();
         add(sp, Math.max(1, Math.round(cnt * dens)), x, z, above, spread, range, wander);
       }
-      if (dens > 1.2) { const [x, z] = pickHost(); schools.push(new School(scene, SPECIES.barracuda, { count: Math.round(30 * dens), home: new THREE.Vector3(x, Math.min(-4, H(x, z) + 8), z), spread: 5, range: 9, wander: 0, orbit: 0.035 }, rnd)); }
+      if (dens > 1.2) { const [x, z] = pickHost(); schools.push(new School(scene, SPECIES.barracuda, { count: Math.round(30 * dens * Q.fish), home: new THREE.Vector3(x, Math.min(-4, H(x, z) + 8), z), spread: 5, range: 9, wander: 0, orbit: 0.035 }, rnd)); }
     }
     if (m.life?.turtle) { const [x, z] = pickHost(); turtle = new Turtle(scene, new THREE.Vector3(x, Math.min(-2, H(x, z) + 3), z)); }
   }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
 import { merge, mat, branch, lumpySphere } from '../util/geom.js';
 import { patchMaterial } from './water.js';
+import { Q } from '../quality.js';
 import { waveHeight } from '../config.js';
 import { heightFn, baseHeight, layerAt, hasFarBoat, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
 import { surface } from './surfaces.js';
@@ -462,7 +463,7 @@ export function buildWorld(siteKey, scene, map = null) {
   buildInstances();
 
   // Posidonia halısı: çayırlı hücrelerden zemin kopyası; 16 katman, yoğunluk katmanı yaprak sıklığını belirler
-  const SHELLS = 16;
+  const SHELLS = Q.shells;   // görüntü kalitesine göre (js/quality.js)
   const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shell: { height: 0.55, density: 22 } });   // öne itme: alt katman zeminle çakışıp titremez
   let shellMesh = null;
   const buildShells = () => {
