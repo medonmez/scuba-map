@@ -369,8 +369,7 @@ export function createEditor(engine) {
     root.id = 'editor';
     root.innerHTML = `
       <header class="ed-top">
-        <div class="ed-brand ed-homeonly">${LOGO}<b>${APP_NAME}</b></div>
-        <button class="ed-go ed-mapbar" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">${ico(ICON.play)}Dalışı dene</button>
+        <div class="ed-brand ed-mapbar">${LOGO}<b>${APP_NAME}</b></div>
         <div class="ed-title ed-mapbar">
           <input id="edName" class="ed-name" maxlength="48" spellcheck="false" aria-label="Harita adı" title="Harita adı — değiştirmek için tıkla">
           <span class="ed-metarow"><button id="edLock" class="ed-lock" data-act="lockInfo"></button><span id="edMeta" class="ed-meta"></span></span>
@@ -392,6 +391,7 @@ export function createEditor(engine) {
         <button class="ed-ico" data-act="mini" id="edMiniBtn" title="Mini harita (N)">${ico(ICON.mini)}</button>
         <div class="ed-dd"><button class="ed-ico" data-pop="edLayers" title="Katmanlar: nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı geçici gizle">${ico(ICON.layers)}</button><div class="ed-pop ed-menu hidden" id="edLayers" role="menu"></div></div>
         </span>
+        <button class="ed-go ed-mapbar" data-act="test" title="Haritayı başlangıç noktasından (tekne ya da kıyı girişi) dene">${ico(ICON.play)}Dalışı dene</button>
         <div class="ed-spacer"></div>
         <button class="ed-cmd" data-act="palette" title="Komut paleti: araç, eylem ya da harita ara (Ctrl+K)">${ico(ICON.search)}<span>Ara</span><kbd>${MOD}K</kbd></button>
         <span class="ed-mapbar ed-icos">
