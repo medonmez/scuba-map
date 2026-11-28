@@ -455,7 +455,7 @@ export function createEditor(engine) {
       <button class="ed-drawer-tab ed-tab-panel ed-monly" data-act="drawerPanel" title="Araç ayarları" aria-label="Araç ayarları">${ico(ICON.sliders)}</button>
       <div class="ed-joy ed-monly hidden" id="edJoy">
         <div class="ed-joy-pad" id="edJoyPad"><i></i></div>
-        <div class="ed-joy-side"><button class="ed-joy-x" data-act="flyExit">Çık</button><button data-hold="KeyE" aria-label="Yüksel">${ico('M6 15l6-6 6 6')}</button><button data-hold="KeyQ" aria-label="Alçal">${ico('M6 9l6 6 6-6')}</button></div>
+        <div class="ed-joy-side"><button class="ed-joy-x" data-act="flyExit">Çık</button><button class="ed-joy-fast" data-act="flyFast" aria-pressed="false" aria-label="Hızlı yüz">${ico('M4 7l6 5-6 5M12 7l6 5-6 5')}</button><button data-hold="KeyE" aria-label="Yüksel">${ico('M6 15l6-6 6 6')}</button><button data-hold="KeyQ" aria-label="Alçal">${ico('M6 9l6 6 6-6')}</button></div>
       </div>
       <button class="ed-barshow ed-monly" data-act="barShow" title="Üst çubuğu göster" aria-label="Üst çubuğu göster">${ico(ICON.chevDown)}</button>
       <div class="ed-tiltbar ed-monly" id="edTilt" title="Eğim: yukarı/aşağı sürükle" aria-label="Kamera eğimi"><i></i><span>Eğim</span></div>
@@ -477,7 +477,9 @@ export function createEditor(engine) {
         <button class="ed-ch" data-edge="E" title="Doğu (sağ) kenarını sürükle"><i></i><span>Doğu</span></button>
       </div>
       <div class="ed-box hidden" id="edBox"></div>
-      <div class="ed-mini" id="edMini" title="Tıkla ya da sürükle: kamerayı oraya götür"><canvas id="edMiniBase" width="256" height="256"></canvas><canvas id="edMiniOv"></canvas></div>
+      <div class="ed-mini" id="edMini" title="Tıkla ya da sürükle: kamerayı oraya götür"><canvas id="edMiniBase" width="256" height="256"></canvas><canvas id="edMiniOv"></canvas><button class="ed-miniclose ed-monly" data-act="mini" aria-label="Mini haritayı gizle">${ico(ICON.close)}</button></div>
+      <button class="ed-minishow ed-monly" data-act="mini" title="Mini haritayı göster" aria-label="Mini haritayı göster">${ico(ICON.mini)}</button>
+      <div class="ed-depthchip ed-monly" id="edDepthChip" aria-live="off"><b></b><small></small></div>
       <div class="ed-flyhud hidden" id="edFlyHud"></div>
       <div class="ed-ask hidden" id="edAsk"><label for="edAskIn">Derinlik</label><input id="edAskIn" type="number" step="0.5" min="-5" max="400"><span>m</span><small>Enter: tamam · Esc: vazgeç</small></div>
       <section class="ed-welcome hidden" id="edWelcome" aria-label="Başlangıç"></section>
@@ -492,7 +494,7 @@ export function createEditor(engine) {
     $('#edName', root).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
     $('#edFile', root).addEventListener('change', onImport);
     const mini = $('#edMiniOv', root);
-    mini.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); miniDrag = true; try { mini.setPointerCapture(e.pointerId); } catch { /* yapay olay */ } miniGo(e); });
+    mini.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('.ed-miniclose')) return; e.preventDefault(); e.stopPropagation(); miniDrag = true; try { mini.setPointerCapture(e.pointerId); } catch { /* yapay olay */ } miniGo(e); });
     mini.addEventListener('pointermove', (e) => { if (miniDrag) miniGo(e); });
     const miniEnd = () => { miniDrag = false; };
     mini.addEventListener('pointerup', miniEnd); mini.addEventListener('pointercancel', miniEnd);
@@ -1181,6 +1183,8 @@ export function createEditor(engine) {
     const hud = $('#edFlyHud', root);
     hud.classList.toggle('hidden', !fly || isMobile);
     root.classList.toggle('ed-flying', fly);
+    root.classList.toggle('ed-mini-off', !brush.mini);
+    if (!fly && joy.fast) { joy.fast = false; $('.ed-joy-fast', root)?.classList.remove('on'); }
     $('#edJoy', root).classList.toggle('hidden', !fly);
     hud.innerHTML = diverPrev ? '<b>Su altı bakışı</b> WASD yüz · Q/E alçal/yüksel · sağ tık bak · Shift hızlı · <kbd>H</kbd> çık'
       : '<b>Uçuş</b> WASD ilerle · Q/E alçal/yüksel · sağ tık bak · tekerlek ileri/geri · Shift hızlı · <kbd>G</kbd> çık';
@@ -1189,7 +1193,7 @@ export function createEditor(engine) {
     const c = camera.position, H = world.heightAt;
     const ground = H(c.x, c.z), alt = c.y - ground;
     let sp = diverPrev ? 2.2 : clamp(Math.max(alt, 2) * 0.9, 4, 90);
-    if (held.has('ShiftLeft') || held.has('ShiftRight')) sp *= 3;
+    if (held.has('ShiftLeft') || held.has('ShiftRight') || joy.fast) sp *= 3;
     camera.rotation.set(flyPitch, flyYaw, 0);
     camera.getWorldDirection(fwd);
     right.set(Math.cos(flyYaw), 0, -Math.sin(flyYaw));
@@ -2142,7 +2146,7 @@ export function createEditor(engine) {
   const ALT_TOOLS = ['flatten', 'pin', 'route'];
   const tp = new Map();               // pointerId → { id, x, y, x0, y0 }
   let tg = null;                      // etkin jest: pend | tool | pan | look | two | idle
-  const joy = { x: 0, y: 0 };
+  const joy = { x: 0, y: 0, fast: false };
   const grabPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const tv = new THREE.Vector3(), tOff = new THREE.Vector3(), tNdc = new THREE.Vector2(), tSph = new THREE.Spherical(), UP = new THREE.Vector3(0, 1, 0);
   // Kamera bir hareket içinde birkaç kez değişir: ışın atmadan önce yönü ve matrisi güncel olmalı
@@ -2403,6 +2407,7 @@ export function createEditor(engine) {
       case 'panelPin': return togglePanelPin();
       case 'guide': return showOnboarding(true);
       case 'barHide': case 'barShow': return setBarHidden(act === 'barHide');
+      case 'flyFast': { joy.fast = !joy.fast; const fb = $('.ed-joy-fast', root); fb.classList.toggle('on', joy.fast); fb.setAttribute('aria-pressed', joy.fast); return; }
       case 'flyExit': return diverPrev ? exitDiver() : exitFly();
       case 'mApply': case 'mUndoPt': case 'mCancel': return mobileEdit(act);
       case 'palette': return openPalette();
@@ -3279,6 +3284,12 @@ export function createEditor(engine) {
     const camD = -camera.position.y, cg = -world.heightAt(camera.position.x, camera.position.z);
     const cd = $('#edCamD', root), cdt = camD > 0 ? `kamera ${camD.toFixed(1)} m · dibe ${(cg - camD).toFixed(1)} m` : `kamera yüzeyin ${(-camD).toFixed(0)} m üstünde`;
     if (cd.textContent !== cdt) cd.textContent = cdt;
+    if (isMobile && fly) {
+      // Su altı bakışı / uçuş: kameranın anlık derinliği ve dibe uzaklığı
+      const chip = $('#edDepthChip', root), main = camD > 0 ? `${camD.toFixed(1)} m` : `+${(-camD).toFixed(0)} m`, sub = camD > 0 ? `dibe ${Math.max(0, cg - camD).toFixed(1)} m` : 'yüzeyin üstünde';
+      if (chip.firstChild.textContent !== main) chip.firstChild.textContent = main;
+      if (chip.lastChild.textContent !== sub) chip.lastChild.textContent = sub;
+    }
     drawMiniOverlay();
     if (hit) {
       const d = -M.baseHeight(map, hit.x, hit.z);
