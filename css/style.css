@@ -268,6 +268,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #editor.hidden { display: none; }
 #editor > * { pointer-events: auto; }
 #editor .ed-tip, #editor .ed-toast, #editor .ed-north, #editor .ed-scale { pointer-events: none; }
+/* Yalnız içindeki düğmeler dokunulur; kutunun boş alanı haritaya (parmakla bakma) geçer. `#editor > *` kuralını ezmek için kimlikli seçici */
+#editor .ed-joy, #editor .ed-joy-side, #editor .ed-depthchip { pointer-events: none; }
+#editor .ed-joy-side > button { pointer-events: auto; }
+/* Mobilde mini harita yalnız gösterir: dokununca gitmez, üstünden parmakla bakılabilir; köşedeki × dokunulur */
+.is-mobile #editor .ed-mini { pointer-events: none; }
+.is-mobile #editor .ed-mini .ed-miniclose { pointer-events: auto; }
 #editor svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #editor kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px; background: var(--e-bg3); box-shadow: inset 0 -1px 0 rgba(0,0,0,.35); color: var(--e-tx2); font: 500 10.5px var(--ui); white-space: nowrap; }
 #editor button:focus-visible, #editor [tabindex]:focus-visible { outline: 2px solid var(--e-acc); outline-offset: 1px; }

@@ -494,7 +494,8 @@ export function createEditor(engine) {
     $('#edName', root).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
     $('#edFile', root).addEventListener('change', onImport);
     const mini = $('#edMiniOv', root);
-    mini.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('.ed-miniclose')) return; e.preventDefault(); e.stopPropagation(); miniDrag = true; try { mini.setPointerCapture(e.pointerId); } catch { /* yapay olay */ } miniGo(e); });
+    // Mobilde mini harita yalnız gösterir (dokununca gitmez; üstünden parmakla bakılır)
+    mini.addEventListener('pointerdown', (e) => { if (isMobile || e.button !== 0 || e.target.closest('.ed-miniclose')) return; e.preventDefault(); e.stopPropagation(); miniDrag = true; try { mini.setPointerCapture(e.pointerId); } catch { /* yapay olay */ } miniGo(e); });
     mini.addEventListener('pointermove', (e) => { if (miniDrag) miniGo(e); });
     const miniEnd = () => { miniDrag = false; };
     mini.addEventListener('pointerup', miniEnd); mini.addEventListener('pointercancel', miniEnd);
