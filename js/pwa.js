@@ -26,8 +26,10 @@ export function setupPwa() {
 
 // ---------------------------------------------------------------- güncelleme
 function registerWorker() {
+  // İlk kurulumda (clients.claim) da controllerchange gelir: yalnız sayfa zaten bir sürümle açıldıysa yenile
+  const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js').then((reg) => {
     const offer = (w) => { if (w && navigator.serviceWorker.controller) updateToast(w); };
     offer(reg.waiting);
