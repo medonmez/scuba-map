@@ -685,7 +685,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 html:not(.is-mobile) .ed-monly { display: none !important; }
 .is-mobile, .is-mobile body { overscroll-behavior: none; }
 .is-mobile body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
-.is-mobile canvas { touch-action: none; }
+.is-mobile #c, .is-mobile .ed-mini { touch-action: none; }   /* harita kartlarının önizlemeleri kaydırmayı engellemesin */
 .is-mobile #editor, .is-mobile .pwa-update { touch-action: manipulation; }
 .is-mobile #editor {
   --sa-t: env(safe-area-inset-top, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px);
@@ -813,3 +813,11 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .is-mobile .ed-ob-head, .is-mobile .ed-ob-foot { flex: none; }
 #edQualPop button.on { background: var(--e-accbg); }
 #edQualPop button.on b { color: var(--e-acctx); }
+
+/* mobil başlangıç ekranı: üst çubuk yok, arama başlıkta */
+.is-mobile #editor.ed-nomap { --ed-top: 0px; }
+.is-mobile #editor.ed-nomap .ed-top { display: none; }
+.is-mobile .ew-head { padding-top: calc(14px + var(--sa-t, 0px)); }
+.ew-search { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 12px; border-radius: 19px; background: var(--e-bg2); color: var(--e-tx2); font: 500 14px var(--ui); }
+.ew-search svg { width: 17px; height: 17px; }
+.ew-search:active { background: var(--e-bg3); }

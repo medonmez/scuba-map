@@ -1143,7 +1143,7 @@ export function createEditor(engine) {
     controls?.update();
     updateNavUi();
   }
-  function toggleFly() { if (diverPrev) return exitDiver(); if (fly) exitFly(); else { enterFly(); toast('Uçuş: sağ tık basılı bak · WASD ilerle · Q/E alçal/yüksel · Shift hızlı · G çık'); } }
+  function toggleFly() { if (diverPrev) return exitDiver(); if (fly) exitFly(); else { enterFly(); toast(isMobile ? 'Uçuş: parmakla bak · joystick ile ilerle · iki parmakla ileri/geri' : 'Uçuş: sağ tık basılı bak · WASD ilerle · Q/E alçal/yüksel · Shift hızlı · G çık'); } }
   function enterDiver() {
     if (diverPrev) return exitDiver();
     const p = hit && mouseIn ? hit : (() => { const t = controls.target; return new THREE.Vector3(t.x, world.heightAt(t.x, t.z), t.z); })();
@@ -1156,7 +1156,7 @@ export function createEditor(engine) {
     flyPitch = -0.15;
     view = 'natural'; applyView();
     updateNavUi();
-    toast(`Su altı bakışı · ${(-camera.position.y).toFixed(1)} m · WASD yüz · sağ tık bak · H çık`);
+    toast(`Su altı bakışı · ${(-camera.position.y).toFixed(1)} m · ${isMobile ? 'joystick ile yüz · parmakla bak' : 'WASD yüz · sağ tık bak · H çık'}`);
   }
   function exitDiver() {
     if (!diverPrev) return;
@@ -2220,7 +2220,7 @@ export function createEditor(engine) {
       if (Math.hypot(t.x - t.x0, t.y - t.y0) > 8) { startTool({ ...t, x: t.x0, y: t.y0 }); onPointerMove(fakeEvt(t)); }
       return;
     }
-    if (tg.kind === 'look') { flyYaw += dx * 0.005; flyPitch = clamp(flyPitch + dy * 0.005, -1.52, 1.52); return; }
+    if (tg.kind === 'look') { flyYaw -= dx * 0.005; flyPitch = clamp(flyPitch - dy * 0.005, -1.52, 1.52); return; }   // bakış parmağın gittiği yöne döner
     if (tg.kind === 'pan') { if (tg.g) grabTo(tg.g, t.x, t.y); else tg.g = groundAt(t.x, t.y, controls.target.y); return; }
     if (tg.kind !== 'two' || tp.size < 2) return;
     const [a, b] = [...tp.values()];
@@ -2926,7 +2926,7 @@ export function createEditor(engine) {
     const rec = recent().map((id) => byId.get(id)).filter(Boolean).slice(0, 6);
     const d = readDraft();
     el.innerHTML = `<div class="ew-panel">
-      <header class="ew-head"><span class="ew-logo">${LOGO}</span><h1>${APP_NAME}</h1></header>
+      <header class="ew-head"><span class="ew-logo">${LOGO}</span><h1>${APP_NAME}</h1>${isMobile ? `<button class="ew-search" data-act="palette" aria-label="Ara">${ico(ICON.search)}<span>Ara</span></button>` : ''}</header>
       ${d ? `<div class="ew-draft"><span class="ed-dot warn"></span><span><b>Kaydedilmemiş taslak:</b> ${esc(d.data.name)} · ${new Date(d.at).toLocaleString('tr', { dateStyle: 'short', timeStyle: 'short' })}</span><button class="ed-go" data-act="draftRestore">Geri yükle</button><button class="ed-btn" data-act="draftDrop">Sil</button></div>` : ''}
       <div class="ew-cols">
         <div class="ew-side">

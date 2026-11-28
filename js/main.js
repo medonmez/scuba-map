@@ -100,6 +100,18 @@ function setMobileQuality(tier, auto) {
   if (auto) editor.toast(`Kare hızı düşük: görüntü kalitesi ${({ low: 'Düşük', med: 'Orta' })[tier]} yapıldı · ⋯ menüsünden değişir`);
 }
 const fpsWin = { t0: 0, n: 0, slow: 0, map: null };
+// Mobil boşta: 1,5 sn dokunuş yoksa ve kamera duruyorsa kare hızı yarıya iner (pil ve ısı); dokununca hemen tam hız
+let lastInput = 0;
+const camWas = new THREE.Matrix4();
+for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) window.addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true, capture: true });
+function mobileIdle(now) {
+  const moving = !camWas.equals(camera.matrixWorld);
+  camWas.copy(camera.matrixWorld);
+  if (moving) lastInput = now;
+  return now - lastInput > 1500;
+}
+const shadowFocus = new THREE.Vector3(), shadowLast = new THREE.Vector3(1e9, 0, 0);
+let shadowTick = 0;
 function watchFps(now) {
   // Harita açılışı ve sahne kurulumu ilk kareleri yavaşlatır: harita değişince ölçüm baştan
   if (document.visibilityState !== 'visible' || editor.map !== fpsWin.map) { fpsWin.map = editor.map; fpsWin.t0 = 0; fpsWin.slow = 0; return; }
@@ -115,6 +127,7 @@ function watchFps(now) {
 }
 function applyPrefs() {
   setQuality(qualityTier(), isMobile);
+  post.uniforms.uShaftSteps.value = Q.shafts;
   resize();
   applyShadow();
   audio.setVolume(prefs.volume / 10);
@@ -552,6 +565,8 @@ const env = {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  // Mobil editör: en fazla ~60 kare/sn (120 Hz ekranlarda da), boştayken ~30; atlanan süre sonraki karenin dt'sine eklenir
+  if (isMobile && state === 'editor' && now - last < (mobileIdle(now) ? 30 : 12)) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (!scene) return;
@@ -922,8 +937,19 @@ function renderScene(dt) {
   }
 
   const focus = state === 'editor' ? editor.focus : camera.position;
-  sun.position.copy(focus).addScaledVector(sunDir, 120);
-  sun.target.position.copy(focus);
+  if (Q.mobile && state === 'editor') {
+    // Mobil: gölge haritası her karede değil; merkez 8 m ızgaraya oturur ve yalnız merkez değişince ya da
+    // dört karede bir (balıklar, çimen) yeniden çizilir. Görüntü aynı, gölge geçişi ~4 kat seyrek.
+    shadowFocus.set(Math.round(focus.x / 8) * 8, Math.round(focus.y / 8) * 8, Math.round(focus.z / 8) * 8);
+    renderer.shadowMap.autoUpdate = false;
+    if (!shadowFocus.equals(shadowLast) || ++shadowTick % 4 === 0) { renderer.shadowMap.needsUpdate = true; shadowLast.copy(shadowFocus); }
+    sun.position.copy(shadowFocus).addScaledVector(sunDir, 120);
+    sun.target.position.copy(shadowFocus);
+  } else {
+    renderer.shadowMap.autoUpdate = true;
+    sun.position.copy(focus).addScaledVector(sunDir, 120);
+    sun.target.position.copy(focus);
+  }
   sun.target.updateMatrixWorld();
   torch.intensity = torchOn && state === 'dive' ? 60 : 0;
 

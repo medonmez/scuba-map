@@ -443,6 +443,7 @@ export class PostFX {
       uCamPos: { value: new THREE.Vector3() },
       uUnder: { value: 0 },
       uK: { value: new THREE.Vector3(0.36, 0.055, 0.024) },
+      uShaftSteps: { value: 14 },
       uB: { value: 0.05 },
       uSunRefr: { value: new THREE.Vector3(0, -1, 0) },
       uSunE: { value: new THREE.Vector3(1, 1, 1) },
@@ -515,7 +516,7 @@ uniform sampler2D tColor; uniform sampler2D tDepth;
 uniform mat4 uProjInv; uniform mat4 uViewInv;
 uniform vec3 uCamPos; uniform float uUnder;
 uniform vec3 uK; uniform float uB; uniform vec3 uSunRefr; uniform vec3 uSunE;
-uniform float uTime; uniform float uExposure; uniform float uShafts;
+uniform float uTime; uniform float uExposure; uniform float uShafts; uniform float uShaftSteps;
 uniform float uPain; uniform float uNarc; uniform float uVertigo; uniform vec2 uRes;
 uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform vec3 uWB;
 uniform float uFog; uniform float uWet; uniform float uFish; uniform float uTanHalf;
@@ -655,10 +656,11 @@ void main() {
     col = col * T + inscatter(dEff, dir) * (1.0 - T);
     if (uShafts > 0.0) {
       float tMax = min(rr, 32.0);
-      float stepT = tMax / 14.0;
+      float stepT = tMax / uShaftSteps;
       float j = ign(gl_FragCoord.xy + fract(uTime) * 97.0);
       vec3 acc = vec3(0.0);
       for (int i = 0; i < 14; i++) {
+        if (float(i) >= uShaftSteps) break;
         float t = (float(i) + j) * stepT;
         vec3 p = uCamPos + dir * t;
         float d = -p.y;
