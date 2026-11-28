@@ -73,7 +73,7 @@ Kısa, seçenekli sorular sor ve önerdiğin seçeneği işaretle. Tipik sorular
 ## 5. Rota, tekne, su
 
 - **Çizimdeki kesikli rota:** `set_route units:"ref:cizim"` ile koy.
-  - Dönüm noktalarını belirgin yerlere yerleştir: resif köşesi, kayalar arası geçit, Posidonia, kaya tarlası ucu. Her birine not ve hedef derinlik ver.
+  - Dönüm noktalarını belirgin yerlere yerleştir: resif köşesi, kayalar arası geçit, Posidonia, kaya tarlası ucu. Her birine not ver. Noktanın derinliği zeminden hesaplanır.
   - Ayaklar 25–90 m olsun. Dönüş varsa `loop:true`.
   - Resif ölçeklendiyse ya da kaydırıldıysa resifteki noktaları da aynı şekilde kaydır.
 - **Tekne ve şamandıra:** Çizimdeki yerlerine koy (`set_boat units:"ref:cizim"`, `place_objects type:"mooring"`). Dalış kıyıdan başlıyorsa tekne yerine `set_entry` (çizimdeki başlangıç işaretine, ≥ 1 m suya).

@@ -64,7 +64,7 @@
   - Çizimde yeri varsa oraya koy.
   - Baş yönü şamandıraya ya da açığa baksın.
 - **Rota** (`set_route`):
-  - Dönüm noktaları belirgin işaretlerin yanında olsun, her birine `note` ve `depth` ver.
+  - Dönüm noktaları belirgin işaretlerin yanında olsun. Her birine `note` ver. Harita ve tablet zemin derinliğini gösterir.
   - Ayaklar 15–90 m, dönüş varsa `loop:true`.
   - Oyunda dalgıç rotayı R tableti ve pusulayla izler. Dalış sonunda her noktanın 5 m içinden geçip geçmediği puanlanır.
   - Resif ya da kayaların arasından geçen noktalar `rock_cluster keep_clear` ile açık tutulmalı.

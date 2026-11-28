@@ -7,6 +7,7 @@ import { waveHeight } from '../config.js';
 import { heightFn, baseHeight, layerAt, hasFarBoat, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
 import { surface } from './surfaces.js';
 import { propGeometries } from './props.js';
+import { DAKOTA_COLLIDERS, DAKOTA_WING_BOXES, dakotaGeometries } from './dakota.js';
 
 const SIZE0 = 320, SEG0 = 320;
 
@@ -363,12 +364,14 @@ export function buildWorld(siteKey, scene, map = null) {
   const kelpMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), { sway: 0.05 });
   const grassMat = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { sway: 0.32 });
   const amphoraMat = patchMaterial(std({ roughness: 0.9 }), { surface: S('rock', 2.5, { normal: 0.5, amount: 0.4, cover: 0.4 }) });
+  const dakotaMat = patchMaterial(std({ roughness: 0.88, side: THREE.DoubleSide }), { surface: S('rock', 1.4, { normal: 0.45, amount: 0.4, cover: 0.38 }) });
   const MATS = {
     branching: coralMat, table: coralMat, brain: brainMat, fan: fanMat, sponge: spongeMat, soft: swayMat,
     rock: rockMat, boulder: rockMat, slab: rockMat, algae: algaeMat, kelp: kelpMat, grass: grassMat, amphora: amphoraMat,
     anchor: relicMat, column: relicMat, ribs: relicMat, pinna: shellMat, urchin: critterMat, starfish: critterMat, cucumber: critterMat,
     anemone: anemoneMat, fanworm: wormMat,
     wallrock: rockMat, arch: rockMat, tunnel: rockMat, wreck: relicMat, pier: relicMat, pierdeck: relicMat, mooring: relicMat, platform: relicMat, statue: relicMat,
+    dakota_engine: dakotaMat, dakota_wing: dakotaMat, dakota_tail: dakotaMat,
     mrope: patchMaterial(std({ roughness: 0.8 })), mbuoy: patchMaterial(std({ roughness: 0.45 })),
   };
   const NO_SHADOW = new Set(['soft', 'grass', 'algae', 'kelp', 'urchin', 'starfish', 'anemone', 'fanworm', 'cucumber', 'mrope']);
@@ -402,12 +405,37 @@ export function buildWorld(siteKey, scene, map = null) {
   const weighted = (opts) => { let t = 0; for (const [, w] of opts) t += w; let r = rnd() * t; for (const [k, w] of opts) { r -= w; if (r <= 0) return k; } return opts[0][0]; };
 
   // Özel harita: nesneler ve Posidonia çayırı dosyadan
+  const wreckAngles = new THREE.Euler(), wreckPoint = new THREE.Vector3();
+  const dakotaRotationOrder = 'YZX'; // Yana yatış burun yönünü değiştirmesin.
   const fillObjects = () => {
     map.objects.forEach((o, oi) => {
       const type = o.t;
+      const dakota = DAKOTA_COLLIDERS[type];
+      if (dakota && !geos[type]) Object.assign(geos, dakotaGeometries());
+      if (dakota && !placements[type]) placements[type] = [];
       if (!placements[type]) return;
       // Nesnenin konumundan türeyen sabit rastgelelik: zemin düzenlense de biçim/renk değişmez
       const q = hq(Math.round(o.x * 100), Math.round(o.z * 100), map.seed), r = mulberry32(q);
+      if (dakota) {
+        const y = heightAt(o.x, o.z) - 0.06 * o.s;
+        const rx = o.roll || 0, ry = o.r, rz = o.pitch || 0;
+        placements[type].push({ x: o.x, y, z: o.z, s: o.s, rx, ry, rz, q, oi, rotationOrder: dakotaRotationOrder });
+        wreckAngles.set(rx, ry, rz, dakotaRotationOrder);
+        for (const [lx, ly, lz, radius] of dakota) {
+          wreckPoint.set(lx, ly, lz).multiplyScalar(o.s).applyEuler(wreckAngles);
+          addSphere(o.x + wreckPoint.x, y + wreckPoint.y, o.z + wreckPoint.z, radius * o.s, 'wreck');
+        }
+        if (type === 'dakota_wing') {
+          const frame = new THREE.Object3D();
+          frame.position.set(o.x, y, o.z);
+          frame.rotation.copy(wreckAngles);
+          frame.updateMatrixWorld(true);
+          for (const [cx, cy, cz, hx, hy, hz] of DAKOTA_WING_BOXES) {
+            addBox(frame, cx * o.s, cy * o.s, cz * o.s, hx * o.s, hy * o.s, hz * o.s, 'wreck');
+          }
+        }
+        return;
+      }
       const sph = STRUCT_SPHERES[type];
       if (sph) {
         const c = Math.cos(o.r), sn = Math.sin(o.r), W = (lx, lz) => [o.x + (lx * c + lz * sn) * o.s, o.z + (-lx * sn + lz * c) * o.s];
@@ -561,7 +589,7 @@ export function buildWorld(siteKey, scene, map = null) {
       const im = new THREE.InstancedMesh(geo, m, sub.length);
       sub.forEach((p, i) => {
         const pr = mulberry32(p.q ^ 0x5bd1e995);
-        te.set(p.rx, p.ry, p.rz, 'YXZ');
+        te.set(p.rx, p.ry, p.rz, p.rotationOrder ?? 'YXZ');
         tq.setFromEuler(te);
         const yk = STONE.has(type) ? 0.8 + pr() * 0.45 : 1;
         tmpM.compose(tv.set(p.x, p.y, p.z), tq, ts.set(p.s, p.sy ?? p.s * yk, p.s));
@@ -814,6 +842,7 @@ export function buildWorld(siteKey, scene, map = null) {
     /** Nesneleri ve çayırı haritadan yeniden kur (çarpışmalar dahil) */
     refreshObjects(light = false) {
       spheres.clear();
+      boxes.length = 0;
       const grass = placements.grass;
       placements = newPlacements();
       if (light) {   // sürükleme sırasında: çayıra dokunma, yalnız nesneleri yeniden kur

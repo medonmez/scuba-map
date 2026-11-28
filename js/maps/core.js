@@ -38,6 +38,9 @@ export const OBJECTS = {
   arch: { label: 'Kaya kemeri', group: 'Yapı', r: 1.2, cy: 1.5, scale: [1, 1.6], fp: 4.2 },
   tunnel: { label: 'Tünel / mağara', group: 'Yapı', r: 3.5, cy: 1.5, scale: [1, 1.5], fp: 5 },
   wreck: { label: 'Tekne batığı', group: 'Yapı', r: 2.2, cy: 1, scale: [0.9, 1.3], fp: 6.5 },
+  dakota_engine: { label: 'Dakota · Kopmuş motor', group: 'Yapı', r: 0.8, cy: 0.5, scale: [1, 1], fp: 2, tilt: true },
+  dakota_wing: { label: 'Dakota · Kokpit ve kanatlar', group: 'Yapı', r: 1.4, cy: 1.3, scale: [1, 1], fp: 14.6, tilt: true },
+  dakota_tail: { label: 'Dakota · Arka gövde ve kuyruk', group: 'Yapı', r: 1.3, cy: 1.1, scale: [1, 1], fp: 6, tilt: true },
   pier: { label: 'İskele ayakları', group: 'Yapı', r: 0.3, cy: 0, scale: [1, 1], fp: 6 },
   mooring: { label: 'Şamandıra bağlama', group: 'Yapı', r: 0.8, cy: 0.4, scale: [1, 1], fp: 1.2 },
   platform: { label: 'Eğitim platformu', group: 'Yapı', r: 1.6, cy: 0.6, scale: [1, 1], fp: 2.2 },
@@ -739,11 +742,24 @@ export function paintRule(m, layer, { value = 1, region, minDepth = -Infinity, m
 }
 
 // ------------------------------------------------------------------ nesneler
-export function addObject(m, t, x, z, rot, s) {
+export function setObjectTilt(o, pitch, roll) {
+  const angle = (v) => Number.isFinite(v) ? Math.round(clamp(v, -Math.PI / 2, Math.PI / 2) * 1000) / 1000 : 0;
+  if (OBJECTS[o.t].tilt) {
+    o.pitch = angle(pitch);
+    o.roll = angle(roll);
+  } else {
+    delete o.pitch;
+    delete o.roll;
+  }
+  return o;
+}
+
+export function addObject(m, t, x, z, rot, s, { pitch, roll } = {}) {
   if (!OBJECTS[t]) throw new Error(`Bilinmeyen nesne türü: ${t}. Geçerli: ${Object.keys(OBJECTS).join(', ')}`);
   const half = m.size / 2 - 1;
   if (Math.abs(x) > half || Math.abs(z) > half) return false;
-  m.objects.push({ t, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, r: Math.round((rot ?? 0) * 1000) / 1000, s: Math.round((s ?? 1) * 100) / 100 });
+  const o = { t, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, r: Math.round((rot ?? 0) * 1000) / 1000, s: Math.round((s ?? 1) * 100) / 100 };
+  m.objects.push(setObjectTilt(o, pitch, roll));
   return true;
 }
 
@@ -937,6 +953,7 @@ function bytesFromB64(b64) {
 
 export function encode(m) {
   const n = m.res * m.res;
+  const route = cleanRoute(m.route);
   const h16 = new Int16Array(n), r8 = new Uint8Array(n), g8 = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     h16[k] = clamp(Math.round(m.heights[k] * 100), -32768, 32767);
@@ -948,8 +965,8 @@ export function encode(m) {
     size: m.size, res: m.res, seed: m.seed, terrain: m.terrain, water: m.water, boat: m.boat, life: m.life,
     updated: new Date().toISOString(),
     heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
-    objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s]),
-    ...(m.route?.pts?.length ? { route: m.route } : {}),
+    objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s, ...(o.pitch || o.roll ? [o.pitch, o.roll] : [])]),
+    ...(route ? { route } : {}),
     ...(m.entry ? { entry: m.entry } : {}),
     ...(typeof m.farBoat === 'boolean' ? { farBoat: m.farBoat } : {}),
   };
@@ -969,7 +986,7 @@ export function decode(j) {
     format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '', region: cleanRegion(j.region), official: !!j.official,
     size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', ...(j.terrain || {}) },
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
-    objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s]) => ({ t, x, z, r, s })),
+    objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s, pitch, roll]) => setObjectTilt({ t, x, z, r, s }, pitch, roll)),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
     boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ...(j.life || {}) }, updated: j.updated,
     route: cleanRoute(j.route), entry: cleanEntry(j.entry), farBoat: typeof j.farBoat === 'boolean' ? j.farBoat : undefined,
@@ -1003,12 +1020,12 @@ export function entryStand(m, e = m.entry) {
 }
 
 // ------------------------------------------------------------------ dalış rotası
-// route: { pts: [{ x, z, d?, n? }], loop } — d: hedef derinlik (m, isteğe bağlı), n: not ("büyük kaya", "ipe dön")
+// route: { pts: [{ x, z, n? }], loop } — n: not ("büyük kaya", "ipe dön")
+export const MAX_ROUTE_POINTS = 60;
 export function cleanRoute(r) {
   if (!r || !Array.isArray(r.pts)) return null;
-  const pts = r.pts.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0, 60).map((p) => {
+  const pts = r.pts.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0, MAX_ROUTE_POINTS).map((p) => {
     const o = { x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 };
-    if (Number.isFinite(p.d)) o.d = Math.round(clamp(p.d, 0, 200) * 10) / 10;
     if (p.n) o.n = String(p.n).slice(0, 60);
     return o;
   });
@@ -1018,15 +1035,16 @@ export function cleanRoute(r) {
 export const bearing = (ax, az, bx, bz) => ((Math.atan2(bx - ax, -(bz - az)) * 180 / Math.PI) % 360 + 360) % 360;
 const COMPASS8 = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
 export const compassName = (deg) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-/** Rota ayakları: [{ i, a, b, dist, brg, d0, d1 }] — d0/d1 hedef derinlik ya da zemin derinliği */
+const routePath = ({ pts, loop }) => loop && pts.length > 1 ? [...pts, pts[0]] : pts;
+export const routeDepth = (m, p) => Math.max(0, -baseHeight(m, p.x, p.z));
+/** Rota ayakları: [{ i, a, b, dist, brg, d0, d1 }] — d0/d1 uçlardaki zemin derinliği */
 export function routeLegs(m, route = m.route) {
   if (!route?.pts?.length) return [];
-  const P = route.loop && route.pts.length > 2 ? [...route.pts, route.pts[0]] : route.pts;
-  const dep = (p) => p.d ?? Math.max(0, -baseHeight(m, p.x, p.z));
+  const P = routePath(route);
   const out = [];
   for (let k = 1; k < P.length; k++) {
     const a = P[k - 1], b = P[k];
-    out.push({ i: k, a, b, dist: Math.hypot(b.x - a.x, b.z - a.z), brg: bearing(a.x, a.z, b.x, b.z), d0: dep(a), d1: dep(b) });
+    out.push({ i: k, a, b, dist: Math.hypot(b.x - a.x, b.z - a.z), brg: bearing(a.x, a.z, b.x, b.z), d0: routeDepth(m, a), d1: routeDepth(m, b) });
   }
   return out;
 }
@@ -1036,7 +1054,7 @@ export function routeLegs(m, route = m.route) {
  */
 export function routeScore(m, track, { radius = 5, route = m.route } = {}) {
   if (!route?.pts?.length || !track?.length) return null;
-  const P = route.loop && route.pts.length > 2 ? [...route.pts, route.pts[0]] : route.pts;
+  const P = routePath(route);
   const wps = [];
   let cur = 0;
   P.forEach((p, k) => {
@@ -1099,6 +1117,7 @@ const OBJ_COLORS = {
   slab: [110, 102, 95], pinna: [170, 130, 90], urchin: [60, 30, 70], starfish: [230, 90, 40], anemone: [150, 200, 110], fanworm: [240, 200, 160],
   cucumber: [90, 60, 40], anchor: [120, 70, 50], column: [235, 230, 215], ribs: [100, 70, 45],
   wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40], statue: [90, 200, 170],
+  dakota_engine: [187, 165, 115], dakota_wing: [176, 155, 109], dakota_tail: [166, 145, 102],
 };
 export function depthColor(d) {
   if (d < 0) return [196, 186, 140];                       // kara
@@ -1177,9 +1196,9 @@ export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid =
   if (objects) for (const o of m.objects) dot(o.x, o.z, Math.max(OBJECTS[o.t].fp ? 2 : 1, (OBJECTS[o.t].fp ? OBJECTS[o.t].fp * 0.6 : OBJECTS[o.t].r || 0.3) * o.s / px * 0.9), OBJ_COLORS[o.t] || [255, 255, 255]);
   // rota: turuncu çizgi ve numaralı noktalar
   if (route && m.route?.pts?.length) {
-    const R = m.route, Pt = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts, rw = Math.max(0.8, 0.9 / px);
+    const R = m.route, Pt = routePath(R), rw = Math.max(0.8, 0.9 / px);
     for (let k = 1; k < Pt.length; k++) {
-      const a = Pt[k - 1], b = Pt[k], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (px * 0.7));
+      const a = Pt[k - 1], b = Pt[k], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (px * 0.7)));
       for (let t = 0; t <= n; t++) if ((t % 6) < 4) dot(lerp(a.x, b.x, t / n), lerp(a.z, b.z, t / n), rw, [255, 157, 61]);
     }
     for (const p of R.pts) { dot(p.x, p.z, Math.max(3, 2.2 / px), [30, 20, 10]); dot(p.x, p.z, Math.max(2.2, 1.6 / px), [255, 157, 61]); }

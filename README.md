@@ -26,6 +26,12 @@ Başka yollar:
 
 ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğrudan açma, sunucuyu kullan. Sunucu ayrıca haritaları `maps/` klasörüne kaydeder. Sunucu yoksa (statik barındırma) haritalar tarayıcıya kaydedilir.
 
+### Statik yayın
+
+`main` dalına gelen güncellemelerde GitHub Actions testleri çalıştırır ve statik paketi [maps.busas.app](https://maps.busas.app/) için `busas-maps` Cloudflare Pages projesine yükler. Resmî listeyi güncellemek için `maps/` altındaki `official` işaretli haritayı commit edip `main` dalına gönder. Kişisel haritalar ziyaretçinin tarayıcısında saklanır.
+
+`npm run build:static` web uygulamasını ve resmî haritaları yerelde geçici bir klasöre hazırlar. Otomatik yayın GitHub Actions'taki `CLOUDFLARE_ACCOUNT_ID` ve `CLOUDFLARE_API_TOKEN` gizli değerlerini kullanır.
+
 ## Uygulamanın düzeni
 
 - Uygulama **harita editörüyle** açılır. Harita açık değilken ortada **başlangıç ekranı** görünür:
@@ -130,7 +136,7 @@ Haritalar `maps/<id>.json` olarak kaydedilir ve simülasyonun **Dalış Noktalar
   - Hazır karışımlar: mercan, resif, Akdeniz kayalığı, Akdeniz canlıları, kaya döküntüsü.
 - **Sahne:** Başlangıç (B: **tekne** ya da **kıyı girişi**), **Dalış rotası** (J), Su (U: su tipi, görüş, ısılar, termoklin, akıntı, dalga, güneş, parçacık), Harita (I: bilgiler, kaya tonu (açık, varsayılan, yosunlu, koyu), balık, kaplumbağa, uzakta demirli süs teknesi, oynanabilirlik denetimi).
 - **Kıyı girişi (B → Kıyı girişi):** dalış tekne yerine kıyıdan başlar. Tıkla: suya girilen noktayı taşı (en az 1 m su), sürükle: açık denize bakış yönü. Oyunda hazırlık bu noktanın arkasında karada ayakta yapılır, **Enter** ile girişte yüzeyde suya girilir; tekne gizlenir, dalış sonunda çıkış mesafesi girişe göre ölçülür.
-- **Dalış rotası (J):** navigasyon provası için dönüm noktaları. Tıkla: nokta ekle (ilk tıkta tekne ya da kıyı girişi başlangıç olur), çizgiye tıkla: araya ekle, noktayı sürükle: taşı, Alt+tık ya da ⌫: sil. Her noktaya not ("büyük kaya") ve isteğe bağlı hedef derinlik verilir; panel her ayağın pusula yönünü, mesafesini ve tahmini süresini gösterir. Kapalı rota (başlangıca dön) seçilebilir.
+- **Dalış rotası (J):** navigasyon provası için dönüm noktaları. Tıkla: nokta ekle (ilk tıkta tekne ya da kıyı girişi başlangıç olur), noktayı sürükle: taşı, Alt+tık ya da ⌫: sil. Araya nokta eklemek için çizgiye tıkla ya da panelde ilgili ayağın **+** düğmesini kullan. Kapalı rotada dönüş ayağına da nokta eklenebilir. Her noktaya not yazılabilir. Harita ve tablet noktanın konumundaki zemin derinliğini gösterir.
   - Oyunda rota çizgisi görünmez. Teknede plan tableti açık gelir; suda **R** tableti açıp kapatır, yön için bilek pusulası (G) kullanılır.
   - Dalış sonunda **Navigasyon** bölümü: planlanan rota ile izlediğin yol harita üstünde üst üste çizilir; her nokta sırayla 5 m içinden geçildiyse ulaşılmış sayılır, rotadan ortalama/en fazla sapma ve yüzeye çıktığın yerin tekneye (kıyı girişli haritada girişe) uzaklığı puanlanır. Rotalı haritalarda navigasyon puanı genel notun %20'sidir.
 - **Yardımcı:** **Ölç** (M) iki nokta arasında mesafe, pusula yönü, derinlik farkı, eğim ve zemin kesiti grafiği verir. **Referans** (O) bir uydu görüntüsünü, deniz haritasını ya da izobat çizimini zeminin üstüne yansıtır; genişlik, konum, dönüş ve saydamlık ayarlanır. Referans görüntü haritaya yazılmaz, tarayıcıda harita başına hatırlanır.

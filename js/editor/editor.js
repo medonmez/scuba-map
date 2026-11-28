@@ -120,8 +120,8 @@ const hintFor = (t) => (t in HINTS ? HINTS[t] : PANEL_ONLY.includes(t) ? HINTS.p
 const FMT = {
   radius: (v) => `${(+v).toFixed(0)} m`, strength: (v) => `%${Math.round(v * 100)}`, falloff: (v) => `%${Math.round(v * 100)}`,
   rampStrength: (v) => `%${Math.round(v * 100)}`,
-  wpDepth: (v) => `${(+v).toFixed(1)} m`,
   lineSpacing: (v) => `${(+v).toFixed(1)} m`, lineJitter: (v) => `${(+v).toFixed(1)} m`, selRot: (v) => `${v}° ${compass(v)}`, selScale: (v) => `×${(+v).toFixed(2)}`,
+  selPitch: (v) => `${v}°`, selRoll: (v) => `${v}°`,
   bendRadius: (v) => `${(+v).toFixed(0)} m`, carveWidth: (v) => `${(+v).toFixed(1)} m`, carveHeight: (v) => `${(+v).toFixed(1)} m`,
   target: (v) => `${(+v).toFixed(1)} m`, rampFrom: (v) => `${(+v).toFixed(1)} m`, rampTo: (v) => `${(+v).toFixed(1)} m`,
   density: (v) => `${(+v).toFixed(1)} / 100 m²`, scaleMul: (v) => `×${(+v).toFixed(2)}`,
@@ -296,7 +296,7 @@ export function createEditor(engine) {
     canvas.classList.toggle('ed-pan', isPan);
     if (!isPan) canvas.classList.remove('ed-panning');
   }
-  let sel = new Set(), clip = null, selDrag = null, boxSel = null, selRefreshT = 0, snapKey = null, snapT = 0;
+  let sel = new Set(), clip = null, selDrag = null, boxSel = null, selRefreshT = 0, snapKey = null, snapTarget, snapT = 0;
   const ring = makeLine(0xffffff, 0.9, 97, true);
   const planeRing = makeLine(0xffd34d, 0.95, 97, true);
   const guide = makeLine(0xffd34d, 0.95, 200);
@@ -483,14 +483,15 @@ export function createEditor(engine) {
     const off = !!map.official, lk = $('#edLock', root);
     lk.className = 'ed-lock' + (off ? (unlockPw ? ' open' : ' shut') : ' work');
     lk.innerHTML = off ? `${ico(unlockPw ? ICON.unlock : ICON.lock)}Resmî${unlockPw ? ' · kilit açık' : ''}` : 'Çalışmalarım';
-    lk.title = off ? (unlockPw ? 'Resmî harita — bu oturumda ana şifre girildi, Kaydet doğrudan üzerine yazar' : 'Resmî harita — üzerine kaydetmek ana şifre ister; değişiklikleri Kopyasını kaydet ile Çalışmalarım\'a alabilirsin')
+    if (engine.staticHosting) lk.title = off ? 'Resmî harita — bir kopyasını tarayıcına kaydedebilirsin.' : 'Çalışman bu tarayıcıda saklanır.';
+    else lk.title = off ? (unlockPw ? 'Resmî harita — bu oturumda ana şifre girildi, Kaydet doğrudan üzerine yazar' : 'Resmî harita — üzerine kaydetmek ana şifre ister; değişiklikleri Kopyasını kaydet ile Çalışmalarım\'a alabilirsin')
       : 'Senin çalışman — serbestçe kaydedilir. Dosya → Resmî haritalara ekle ile bölgenin resmî haritası yapılabilir.';
     $('#edMeta', root).textContent = `${M.regionLabel(map.region)} · ${map.size} × ${map.size} m · ${map.objects.length} nesne`;
     const sb = $('#edSave', root);
     sb.classList.toggle('dirty', dirty);
     sb.innerHTML = (off && !unlockPw ? ico(ICON.lock) : '') + (dirty ? '<i></i>Kaydet' : onDisk ? `${ico(ICON.check)}Kaydedildi` : 'Kaydet');
-    sb.title = off && !unlockPw ? `Resmî harita: maps/${map.id}.json üzerine kaydetmek ana şifre ister (Ctrl+S)` : `maps/${map.id}.json dosyasına kaydeder (Ctrl+S)`;
-    root.querySelector('[data-act="publish"]')?.classList.toggle('hidden', off);
+    sb.title = engine.staticHosting ? lk.title : off && !unlockPw ? `Resmî harita: maps/${map.id}.json üzerine kaydetmek ana şifre ister (Ctrl+S)` : `maps/${map.id}.json dosyasına kaydeder (Ctrl+S)`;
+    root.querySelector('[data-act="publish"]')?.classList.toggle('hidden', off || engine.staticHosting);
     setInfo();
     miniDirty();
   }
@@ -564,16 +565,18 @@ export function createEditor(engine) {
       } else {
         const total = legs.reduce((a, l) => a + l.dist, 0);
         h += toggle('routeVisible', 'Rotayı haritada göster', layers.route)
+          + toggle('routeLoop', 'Başlangıca dön (kapalı rota)', R.loop)
           + sec(`Ayaklar · toplam ${total.toFixed(0)} m · ~${Math.max(1, Math.round(total / 12))} dk`)
-          + `<ol class="ed-legs">${legs.map((l) => `<li><b>${l.i}</b><span>${Math.round(l.brg).toString().padStart(3, '0')}° ${M.compassName(l.brg)}</span><span>${l.dist.toFixed(0)} m</span><span>${l.d1.toFixed(0)} m</span></li>`).join('')}</ol>`
-          + `<p class="ed-note">Süre 12 m/dk yüzme hızıyla tahmindir. Son sütun varılan noktanın derinliği.</p>`
-          + toggle('routeLoop', 'Başlangıca dön (kapalı rota)', R.loop);
-        h += sec(`Noktalar (${R.pts.length})`) + `<ul class="ed-wps">${R.pts.map((p, i) => `<li class="${i === wpSel ? 'on' : ''}"><button data-act="wpPick" data-i="${i}"><b>${i + 1}</b><span>${esc(p.n || (i === 0 ? 'Başlangıç' : 'Nokta'))}</span><em>${p.d !== undefined ? `${p.d} m` : `zemin ${(-M.baseHeight(map, p.x, p.z)).toFixed(0)} m`}</em></button></li>`).join('')}</ul>`;
+          + `<ol class="ed-legs">${legs.map((l) => {
+            const returning = l.i === R.pts.length;
+            const label = returning ? 'Dönüş ayağına nokta ekle' : `${l.i}. ayağa nokta ekle`;
+            return `<li><b${returning ? ' title="Dönüş ayağı"' : ''}>${returning ? '↩' : l.i}</b><span>${Math.round(l.brg).toString().padStart(3, '0')}° ${M.compassName(l.brg)}</span><span>${l.dist.toFixed(0)} m</span><span>${l.d1.toFixed(1)} m</span><button class="ed-btn" data-act="wpInsert" data-i="${l.i}" aria-label="${label}" title="${label}" ${l.dist > 0 && R.pts.length < M.MAX_ROUTE_POINTS ? '' : 'disabled'}>+</button></li>`;
+          }).join('')}</ol>`
+          + note('Araya nokta eklemek için çizgiye ya da ayağın + düğmesine tıkla. Derinlik zeminden okunur.');
+        h += sec(`Noktalar (${R.pts.length})`) + `<ul class="ed-wps">${R.pts.map((p, i) => `<li class="${i === wpSel ? 'on' : ''}"><button data-act="wpPick" data-i="${i}"><b>${i + 1}</b><span>${esc(p.n || (i === 0 ? 'Başlangıç' : 'Nokta'))}</span><em>${M.routeDepth(map, p).toFixed(1)} m</em></button></li>`).join('')}</ul>`;
         const p = R.pts[wpSel];
         if (p) {
           h += sec(`${wpSel + 1}. nokta`) + `<label class="ed-field"><span>Not</span><input data-k="wpNote" value="${esc(p.n || '')}" maxlength="60" placeholder="büyük kaya, çapa, ipe dön…"></label>`
-            + toggle('wpFixed', 'Hedef derinlik belirle', p.d !== undefined)
-            + (p.d !== undefined ? sl('wpDepth', 'Hedef derinlik', 0, 60, 0.5, p.d, 'Dalgıcın bu noktada olması gereken derinlik') : note('Hedef derinlik yok: tablette zemin derinliği yazar.'))
             + `<div class="ed-row4"><button class="ed-btn" data-act="wpUp" ${wpSel ? '' : 'disabled'}>↑ Önce</button><button class="ed-btn" data-act="wpDown" ${wpSel < R.pts.length - 1 ? '' : 'disabled'}>↓ Sonra</button><button class="ed-btn" data-act="wpFocus">Git</button><button class="ed-btn danger" data-act="wpDel">Sil</button></div>`;
         }
         h += `<div class="ed-row4"><button class="ed-btn" data-act="routeRev" title="Rotayı tersine çevir">Ters</button><button class="ed-btn" data-act="routeBoat" title="İlk noktayı tekneye ya da kıyı girişine taşı">Başla</button><span></span><button class="ed-btn danger" data-act="routeClear">Temizle</button></div>`;
@@ -588,9 +591,15 @@ export function createEditor(engine) {
         for (const o of L) cnt[o.t] = (cnt[o.t] || 0) + 1;
         h += sec(`${L.length} nesne seçili`) + `<p class="ed-selsum">${Object.entries(cnt).map(([t, n]) => `<span>${esc(M.OBJECTS[t]?.label || t)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}</p>`;
         if (L.length === 1) {
-          const o = L[0], deg = Math.round((((-o.r * 180) / Math.PI) % 360 + 360) % 360);
+          const o = L[0], tilt = M.OBJECTS[o.t].tilt;
+          const azimuth = (tilt ? 90 : 0) - o.r * 180 / Math.PI;
+          const deg = ((Math.round(azimuth) % 360) + 360) % 360;
           h += sl('selRot', 'Yön', 0, 359, 1, deg, 'Nesnenin baktığı pusula yönü') + sl('selScale', 'Boyut', 0.1, 8, 0.05, o.s)
             + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${o.x.toFixed(1)} · z ${o.z.toFixed(1)}</dd><dt>Derinlik</dt><dd>${(-M.baseHeight(map, o.x, o.z)).toFixed(1)} m</dd></dl>`;
+          if (tilt) {
+            h += sl('selPitch', 'Boyuna eğim', -90, 90, 1, Math.round((o.pitch || 0) * 180 / Math.PI), 'Pozitif değer burnu yükseltir')
+              + sl('selRoll', 'Yana yatış', -90, 90, 1, Math.round((o.roll || 0) * 180 / Math.PI));
+          }
         } else {
           h += `<div class="ed-row4"><button class="ed-btn" data-act="selRotL" title="15° sola döndür ( , )">↺ 15°</button><button class="ed-btn" data-act="selRotR" title="15° sağa döndür ( . )">↻ 15°</button><button class="ed-btn" data-act="selSmaller" title="Küçült ( - )">×0.9</button><button class="ed-btn" data-act="selBigger" title="Büyüt ( = )">×1.1</button></div>`;
         }
@@ -780,23 +789,30 @@ export function createEditor(engine) {
       $('[data-pop="edLayers"]', root)?.classList.toggle('on', hidden > 0);
       return;
     }
-    if (k === 'routeLoop' || k === 'wpNote' || k === 'wpDepth' || k === 'wpFixed') {
+    if (k === 'routeLoop' || k === 'wpNote') {
       const R = map.route, p = R?.pts[wpSel];
-      if (!R) return;
-      snapCoalesce(k);
+      if (!R || (k === 'wpNote' && !p)) return;
+      snapCoalesce(k, k === 'wpNote' ? p : R);
       if (k === 'routeLoop') R.loop = !!v;
-      else if (p && k === 'wpNote') { if (String(v).trim()) p.n = String(v).trim().slice(0, 60); else delete p.n; }
-      else if (p && k === 'wpDepth') p.d = v;
-      else if (p && k === 'wpFixed') { if (v) p.d = Math.round(-M.baseHeight(map, p.x, p.z) * 2) / 2; else delete p.d; }
+      else {
+        const value = String(v).trim().slice(0, 60);
+        if (value) p.n = value; else delete p.n;
+        const label = $(`[data-act="wpPick"][data-i="${wpSel}"] span`, root);
+        if (label) label.textContent = value || (wpSel === 0 ? 'Başlangıç' : 'Nokta');
+      }
       dirty = true; setMeta();
-      if (k !== 'wpDepth') renderPanel();
+      if (k === 'routeLoop') renderPanel();
       return;
     }
-    if (k === 'selRot' || k === 'selScale') {
+    if (k === 'selRot' || k === 'selScale' || k === 'selPitch' || k === 'selRoll') {
       const o = [...sel][0];
       if (!o) return;
-      snapCoalesce(k);
-      if (k === 'selRot') o.r = Math.round((-v * Math.PI / 180) * 1000) / 1000; else o.s = v;
+      snapCoalesce(k, o);
+      const radians = Math.PI / 180;
+      if (k === 'selRot') o.r = Math.round(((M.OBJECTS[o.t].tilt ? 90 : 0) - v) * radians * 1000) / 1000;
+      else if (k === 'selScale') o.s = v;
+      else if (k === 'selPitch') M.setObjectTilt(o, v * radians, o.roll);
+      else M.setObjectTilt(o, o.pitch, v * radians);
       objectsChanged(true);
       return;
     }
@@ -1538,7 +1554,7 @@ export function createEditor(engine) {
       map.heights.set(s.h); map.rock.set(s.r); map.seagrass.set(s.g);
     }
     map.objects = s.o.map((o) => ({ ...o })); map.boat = { ...s.b }; map.entry = s.e ? { ...s.e } : null;
-    sel.clear(); selDrag = null;
+    sel.clear(); selDrag = null; snapKey = null; snapTarget = undefined;
     map.route = s.rt ? structuredClone(s.rt) : null; wpSel = -1; wpDrag = null;
     if (resized) { resetCrop(); rebuild(); }
     else {
@@ -1548,7 +1564,7 @@ export function createEditor(engine) {
       updateStart();
     }
     dirty = true; setMeta();
-    if (tool === 'route' || tool === 'boat' || tool === 'info' || tool === 'crop' || resized) renderPanel();
+    if (tool === 'route' || tool === 'boat' || tool === 'info' || tool === 'crop' || tool === 'select' || resized) renderPanel();
     if (tool === 'measure') paintMeasure();
   }
   function doUndo(r = false) {
@@ -1734,37 +1750,61 @@ export function createEditor(engine) {
   }
 
   // ------------------------------------------------------------------ dalış rotası
-  function wpAt(x, z) {
-    const R = map.route, tol = pickTol();
-    if (!R) return -1;
-    let best = -1, bd = tol;
-    R.pts.forEach((p, i) => { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = i; } });
-    return best;
-  }
-  function segAt(x, z) {
-    const R = map.route, tol = pickTol();
-    if (!R || R.pts.length < 2) return -1;
-    const P = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts;
-    let best = -1, bd = tol * 0.8;
-    for (let k = 1; k < P.length; k++) {
-      const a = P[k - 1], b = P[k], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
-      const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1), d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
-      if (d < bd && t > 0.05 && t < 0.95) { bd = d; best = k; }
+  const routeLine = ({ a, b, dist }) => drape(a.x, a.z, b.x, b.z, Math.max(4, Math.ceil(dist / 1.5)), 0.35);
+  function routeHit() {
+    const R = map.route;
+    if (!R || !layers.route) return {};
+    const w = canvas.clientWidth / 2, h = canvas.clientHeight / 2, v = new THREE.Vector3();
+    const project = (x, y, z) => {
+      v.set(x, y, z).project(camera);
+      return v.z >= -1 && v.z <= 1 ? [(v.x - mouse.x) * w, (v.y - mouse.y) * h] : null;
+    };
+    let point, distance = 10;
+    for (const [i, p] of R.pts.entries()) {
+      const screen = project(p.x, world.heightAt(p.x, p.z) + 0.35, p.z);
+      if (!screen) continue;
+      const d = Math.hypot(...screen);
+      if (d < distance) { point = i; distance = d; }
     }
-    return best;
+    if (point !== undefined) return { point };
+
+    let segment;
+    distance = 9;
+    for (const leg of M.routeLegs(map)) {
+      if (!leg.dist) continue;
+      let previous;
+      for (const position of routeLine(leg)) {
+        const screen = project(...position);
+        if (screen && previous) {
+          const [ax, ay] = previous.screen;
+          const dx = screen[0] - ax, dy = screen[1] - ay;
+          const t = clamp(-(ax * dx + ay * dy) / (dx * dx + dy * dy || 1), 0, 1);
+          const d = Math.hypot(ax + dx * t, ay + dy * t);
+          if (d < distance) {
+            const [x, , z] = previous.position;
+            segment = { index: leg.i, x: x + (position[0] - x) * t, z: z + (position[2] - z) * t };
+            distance = d;
+          }
+        }
+        previous = screen ? { screen, position } : null;
+      }
+    }
+    return { segment };
   }
-  function routeDown(e) {
-    const x = +hit.x.toFixed(1), z = +hit.z.toFixed(1);
-    const i = wpAt(hit.x, hit.z);
-    if (i >= 0 && e.altKey) { snapshot(); map.route.pts.splice(i, 1); if (!map.route.pts.length) map.route = null; wpSel = -1; dirty = true; setMeta(); return renderPanel(); }
-    if (i >= 0) { wpSel = i; wpDrag = { i, moved: false }; return renderPanel(); }
-    if (e.altKey) return;
+  function insertWaypoint({ x, z }, index) {
+    if (map.route?.pts.length >= M.MAX_ROUTE_POINTS) return toast(`Rota en fazla ${M.MAX_ROUTE_POINTS} nokta alır.`);
     snapshot();
     if (!map.route) map.route = { pts: [map.entry ? { x: map.entry.x, z: map.entry.z, n: 'Giriş' } : { x: map.boat.x, z: map.boat.z, n: 'Tekne' }], loop: false };
-    const k = segAt(hit.x, hit.z);
-    if (k > 0) { map.route.pts.splice(k, 0, { x, z }); wpSel = k; }
-    else { map.route.pts.push({ x, z }); wpSel = map.route.pts.length - 1; }
+    wpSel = index ?? map.route.pts.length;
+    map.route.pts.splice(wpSel, 0, { x: +x.toFixed(1), z: +z.toFixed(1) });
     dirty = true; setMeta(); renderPanel();
+  }
+  function routeDown(e) {
+    const { point: i, segment } = routeHit();
+    if (i !== undefined && e.altKey) { snapshot(); map.route.pts.splice(i, 1); if (!map.route.pts.length) map.route = null; wpSel = -1; dirty = true; setMeta(); return renderPanel(); }
+    if (i !== undefined) { wpSel = i; wpDrag = { i, moved: false }; return renderPanel(); }
+    if (e.altKey) return;
+    insertWaypoint(segment ?? hit, segment?.index);
   }
   function routeAction(act) {
     const R = map.route;
@@ -1782,17 +1822,16 @@ export function createEditor(engine) {
   function drawRoute() {
     const R = map?.route, labels = [];
     if (!R?.pts?.length || !layers.route) return labels;
-    const on = tool === 'route', P = R.loop && R.pts.length > 2 ? [...R.pts, R.pts[0]] : R.pts;
+    const on = tool === 'route', legs = M.routeLegs(map);
     const line = [];
-    for (let k = 1; k < P.length; k++) line.push(...drape(P[k - 1].x, P[k - 1].z, P[k].x, P[k].z, Math.max(4, Math.ceil(Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z) / 1.5)), 0.35));
-    if (line.length > 1) setLine(poolLine(0xff9d3d, on ? 0.95 : 0.55), line.slice(0, 4096));
+    for (const leg of legs) line.push(...routeLine(leg));
+    for (let offset = 0; offset + 1 < line.length; offset += 4095) setLine(poolLine(0xff9d3d, on ? 0.95 : 0.55), line.slice(offset, offset + 4096));
     R.pts.forEach((p, i) => {
       const gy = world.heightAt(p.x, p.z);
       setLine(poolLine(i === wpSel && on ? 0xffffff : 0xff9d3d, on ? 0.95 : 0.5), circle(p.x, p.z, i === 0 ? 1.6 : 1.1, (x, z) => world.heightAt(x, z) + 0.35));
-      if (p.d !== undefined) setLine(poolLine(0xff9d3d, 0.8), [[p.x, gy + 0.3, p.z], [p.x, -p.d, p.z]]);
-      if (on) labels.push({ x: p.x, y: Math.max(gy, p.d !== undefined ? -p.d : gy) + 0.6, z: p.z, text: `${i + 1}${p.n ? ' · ' + p.n : ''}${p.d !== undefined ? ` · ${p.d} m` : ''}`, cls: 'rt' });
+      if (on) labels.push({ x: p.x, y: gy + 0.6, z: p.z, text: `${i + 1}${p.n ? ' · ' + p.n : ''} · ${M.routeDepth(map, p).toFixed(1)} m`, cls: 'rt' });
     });
-    if (on) for (const l of M.routeLegs(map)) {
+    if (on) for (const l of legs) {
       const mx = (l.a.x + l.b.x) / 2, mz = (l.a.z + l.b.z) / 2;
       labels.push({ x: mx, y: world.heightAt(mx, mz) + 0.5, z: mz, text: `${Math.round(l.brg).toString().padStart(3, '0')}° · ${l.dist.toFixed(0)} m`, cls: 'leg' });
     }
@@ -1814,10 +1853,10 @@ export function createEditor(engine) {
     for (const o of map.objects) { const d = Math.hypot(o.x - hit.x, o.z - hit.z); if (d < objRadius(o) * 0.8 && d < bd) { bd = d; best = o; } }
     return best;
   }
-  function snapCoalesce(key) {
+  function snapCoalesce(key, target) {
     const t = performance.now();
-    if (key !== snapKey || t - snapT > 1500) snapshot();
-    snapKey = key; snapT = t;
+    if (key !== snapKey || target !== snapTarget || t - snapT > 1500) snapshot();
+    snapKey = key; snapTarget = target; snapT = t;
   }
   function objectsChanged(light = false) { world.edit.refreshObjects(light); dirty = true; setMeta(); }
   function selectDown(e) {
@@ -1880,7 +1919,7 @@ export function createEditor(engine) {
   function copySel() {
     if (!sel.size) return toast('Önce nesne seç');
     const L = [...sel], cx = L.reduce((a, o) => a + o.x, 0) / L.length, cz = L.reduce((a, o) => a + o.z, 0) / L.length;
-    clip = L.map((o) => ({ t: o.t, dx: o.x - cx, dz: o.z - cz, r: o.r, s: o.s }));
+    clip = L.map((o) => ({ ...o, dx: o.x - cx, dz: o.z - cz }));
     renderPanel(); toast(`${clip.length} nesne kopyalandı · Ctrl+V imlecin olduğu yere yapıştırır`);
   }
   function pasteClip(at) {
@@ -1888,7 +1927,7 @@ export function createEditor(engine) {
     const p = at || (hit && mouseIn ? { x: hit.x, z: hit.z } : { x: controls.target.x, z: controls.target.z });
     snapshot();
     const start = map.objects.length;
-    for (const c of clip) M.addObject(map, c.t, p.x + c.dx, p.z + c.dz, c.r, c.s);
+    for (const c of clip) M.addObject(map, c.t, p.x + c.dx, p.z + c.dz, c.r, c.s, c);
     sel = new Set(map.objects.slice(start));
     objectsChanged(); renderPanel();
     toast(`${sel.size} nesne yapıştırıldı`);
@@ -1902,7 +1941,10 @@ export function createEditor(engine) {
   function setSelType(t) {
     if (!sel.size || !M.OBJECTS[t]) return;
     snapshot();
-    for (const o of sel) o.t = t;
+    for (const o of sel) {
+      o.t = t;
+      M.setObjectTilt(o, o.pitch, o.roll);
+    }
     objectsChanged(); renderPanel();
   }
 
@@ -2102,6 +2144,11 @@ export function createEditor(engine) {
       case 'anDel': anchors.splice(+b.dataset.i, 1); return renderPanel();
       case 'anApply': return applyAnchors();
       case 'wpPick': wpSel = +b.dataset.i; return renderPanel();
+      case 'wpInsert': {
+        const leg = M.routeLegs(map)[+b.dataset.i - 1];
+        if (leg?.dist) insertWaypoint({ x: (leg.a.x + leg.b.x) / 2, z: (leg.a.z + leg.b.z) / 2 }, leg.i);
+        return;
+      }
       case 'wpFocus': { const p = map.route?.pts[wpSel]; return p && focusOn(p.x, p.z, 30); }
       case 'wpDel': case 'wpUp': case 'wpDown': case 'routeRev': case 'routeBoat': case 'routeClear': return routeAction(act);
       case 'selRotL': return selTransform(-15);
@@ -2148,7 +2195,7 @@ export function createEditor(engine) {
       if (password) unlockPw = password;
       srvOk = where === 'server'; lastSaved = new Date();
       dirty = false; onDisk = true; clearDraft(); setMeta(); pushRecent(map.id);
-      toast(where === 'server' ? `Kaydedildi: maps/${map.id}.json` : 'Sunucu yok — tarayıcıya kaydedildi', where === 'server' ? 'good' : '');
+      toast(where === 'server' ? `Kaydedildi: maps/${map.id}.json` : 'Tarayıcıya kaydedildi', 'good');
     } catch (err) {
       if (err.locked) { unlockPw = null; setMeta(); return lockedDialog(true); }
       toast('Kaydedilemedi: ' + err.message, 'bad');
@@ -2174,6 +2221,12 @@ export function createEditor(engine) {
   }
 
   function lockedDialog(wrong = false) {
+    if (engine.staticHosting) {
+      return modal(`<h3>Resmî harita</h3><p><b>${esc(map.name)}</b> yayımlanmış bir harita. Değişikliklerini kendi kopyanda saklayabilirsin.</p>
+        <div class="ed-actions"><button class="ed-go" data-a="copy">Kopyasını kaydet…</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
+        md.querySelector('[data-a="copy"]').onclick = () => { close(); saveAsDialog(); };
+      });
+    }
     passwordModal({
       title: 'Resmî harita', okLabel: 'Şifreyle üzerine kaydet', wrong,
       body: `<p><b>${esc(map.name)}</b>, ${esc(M.regionLabel(map.region))} bölgesinin resmî haritası; dosyası kilitli. Değişikliklerini ayrı bir harita olarak <b>Çalışmalarım</b>'a kaydedebilir ya da ana şifreyle resmî haritanın üzerine yazabilirsin.</p>`,
@@ -2183,6 +2236,10 @@ export function createEditor(engine) {
 
   function lockInfo() {
     if (!map) return;
+    if (engine.staticHosting) {
+      if (map.official) return lockedDialog();
+      return modal('<h3>Çalışmalarım</h3><p>Harita bu tarayıcıda saklanır. Yedek almak ya da paylaşmak için Dosya → Bilgisayara indir (.json) seçeneğini kullanabilirsin.</p><div class="ed-actions"><button class="ed-btn" data-close>Tamam</button></div>', () => {});
+    }
     if (!map.official) {
       return modal(`<h3>Çalışmalarım</h3><p><b>${esc(map.name)}</b> senin çalışman: <b>Kaydet</b> doğrudan <code>maps/${esc(map.id)}.json</code> dosyasına yazar.</p>
         <p>Bölgenin sabit haritaları arasına almak için <b>Dosya → Resmî haritalara ekle</b> (ana şifre).</p>
@@ -2203,7 +2260,7 @@ export function createEditor(engine) {
   }
 
   function publishDialog() {
-    if (!map || map.official) return;
+    if (!map || map.official || engine.staticHosting) return;
     const regs = Object.entries(M.REGIONS);
     passwordModal({
       title: 'Resmî haritalara ekle', okLabel: 'Resmî yap ve kaydet',
@@ -2338,8 +2395,8 @@ export function createEditor(engine) {
     const { regions, work } = groupMaps(await engine.listMaps());
     const where = (m) => (m.local ? 'tarayıcıda' : `maps/${esc(m.id)}.json`);
     const item = (m) => `<li class="${m.id === map?.id ? 'cur' : ''}"><b>${m.official ? `<i class="ed-lk">${ico(ICON.lock)}</i>` : ''}${esc(m.name)}</b><small>${esc(m.kind || '')} · ${m.size} m${m.official ? '' : ` · ${esc(M.regionLabel(m.region))}`} · ${where(m)}${m.updated ? ' · ' + new Date(m.updated).toLocaleString('tr') : ''}</small>
-      <span><button class="ed-btn" data-open="${esc(m.id)}">Aç</button><button class="ed-btn danger" data-del="${esc(m.id)}" data-off="${m.official ? 1 : 0}">Sil</button></span></li>`;
-    const body = `<h4 class="ed-sup">Resmî haritalar<small>kilitli · ana şifreyle değişir</small></h4>`
+      <span><button class="ed-btn" data-open="${esc(m.id)}">Aç</button>${engine.staticHosting && m.official ? '' : `<button class="ed-btn danger" data-del="${esc(m.id)}" data-off="${m.official ? 1 : 0}">Sil</button>`}</span></li>`;
+    const body = `<h4 class="ed-sup">Resmî haritalar<small>${engine.staticHosting ? 'kilitli' : 'kilitli · ana şifreyle değişir'}</small></h4>`
       + regions.map(([r, ms]) => `<h4 class="ed-group">${esc(M.regionLabel(r || null))}<small>${ms.length} harita</small></h4>`
         + (ms.length ? `<ul class="ed-list">${ms.map(item).join('')}</ul>` : '<p class="ed-empty">Bu bölgede henüz resmî harita yok.</p>')).join('')
       + `<h4 class="ed-sup">Çalışmalarım<small>${work.length} harita · serbestçe kaydedilir</small></h4>`
@@ -2456,7 +2513,7 @@ export function createEditor(engine) {
     if (map) {
       add('Dosya', 'Kaydet', () => save(), `${MOD}S`);
       add('Dosya', 'Kopyasını kaydet…', saveAsDialog);
-      if (!map.official) add('Dosya', 'Resmî haritalara ekle…', publishDialog);
+      if (!map.official && !engine.staticHosting) add('Dosya', 'Resmî haritalara ekle…', publishDialog);
       add('Dosya', 'Bilgisayara indir (.json)', exportMap);
       add('Dosya', 'Haritayı kapat', () => confirmLeave(closeMap));
       add('Dalış', 'Dalışı dene', () => doAct('test'));
@@ -2529,7 +2586,8 @@ export function createEditor(engine) {
     const m = mapList.find((x) => x.id === id), ctx = $('#edCtx', root);
     if (!m) return;
     ctx.innerHTML = `<button data-ctx="open" data-id="${esc(id)}">Aç</button><button data-ctx="copy" data-id="${esc(id)}">Kopyasını oluştur</button>`
-      + `<button data-ctx="export" data-id="${esc(id)}">Bilgisayara indir (.json)</button><div class="ed-msep"></div><button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`;
+      + `<button data-ctx="export" data-id="${esc(id)}">Bilgisayara indir (.json)</button>`
+      + (engine.staticHosting && m.official ? '' : `<div class="ed-msep"></div><button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`);
     ctx.classList.remove('hidden');
     const r = ctx.getBoundingClientRect();
     ctx.style.left = Math.min(at.left, innerWidth - r.width - 8) + 'px';
@@ -2550,7 +2608,7 @@ export function createEditor(engine) {
         return renderWelcome();
       }
       if (a === 'del') {
-        modal(`<h3>Harita silinsin mi?</h3><p><b>${esc(src.name)}</b> ${meta?.official ? 'resmî bir harita; silmek ana şifre ister. ' : ''}Dosya <code>maps/.trash</code> klasörüne taşınır, oradan geri alınabilir.</p>
+        modal(`<h3>Harita silinsin mi?</h3><p><b>${esc(src.name)}</b> ${engine.staticHosting ? 'bu tarayıcıdan silinir.' : `${meta?.official ? 'resmî bir harita; silmek ana şifre ister. ' : ''}Dosya <code>maps/.trash</code> klasörüne taşınır, oradan geri alınabilir.`}</p>
           <div class="ed-actions"><button class="ed-go danger" data-a="del">Sil</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
           md.querySelector('[data-a="del"]').onclick = () => { close(); deleteFlow(id, !!meta?.official, renderWelcome); };
         });
@@ -2606,7 +2664,7 @@ export function createEditor(engine) {
           <p class="ew-keys"><kbd>${MOD}K</kbd> komut paleti · <kbd>?</kbd> kısayollar</p>
         </div>
         <div class="ew-maps">
-          <h2>Resmî haritalar <small>kilitli · kopyasını kaydedebilir ya da ana şifreyle düzenleyebilirsin</small></h2>
+          <h2>Resmî haritalar <small>${engine.staticHosting ? 'kilitli · kopyasını tarayıcına kaydedebilirsin' : 'kilitli · kopyasını kaydedebilir ya da ana şifreyle düzenleyebilirsin'}</small></h2>
           ${regions.map(([r, ms]) => `<section class="ew-sec"><h3>${esc(M.regionLabel(r || null))}<small>${ms.length}</small></h3>${grid(ms, 'Bu bölgede henüz resmî harita yok.')}</section>`).join('')}
           <h2>Çalışmalarım <small>${work.length}</small></h2>
           <section class="ew-sec">${grid(work, 'Kopyaladığın ya da yeni oluşturduğun haritalar burada durur.')}</section>

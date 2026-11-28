@@ -1,0 +1,10 @@
+[mcp_servers.derinlik-maps]
+command = "node"
+args = ["--input-type=module", "--eval", '''
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trimEnd();
+await import(pathToFileURL(resolve(root, 'tools/mcp/derinlik-maps.mjs')).href);
+''']

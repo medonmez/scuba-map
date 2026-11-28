@@ -1,0 +1,52 @@
+{
+ "format": "derinlik-refs",
+ "version": 1,
+ "refs": {
+  "uydu": {
+   "path": "maps/kaynak/bodrum-pacoz-uydu.jpg",
+   "width": 1716,
+   "height": 1075,
+   "t": {
+    "a": 0.2702702702702703,
+    "b": 0,
+    "tx": -219.1891891891892,
+    "tz": -167.56756756756758
+   }
+  },
+  "navionics": {
+   "path": "maps/kaynak/bodrum-pacoz-navionics.png",
+   "width": 1444,
+   "height": 806,
+   "t": {
+    "a": 0.47100777850112413,
+    "b": -0.010690047841692373,
+    "tx": -463.2969489556147,
+    "tz": -182.36868912441003
+   },
+   "rms": 5.735401391749083
+  },
+  "kroki": {
+   "path": "maps/kaynak/bodrum-pacoz-kroki.jpg",
+   "width": 1450,
+   "height": 1085,
+   "t": {
+    "a": 0.26848172400638165,
+    "b": -0.006787234074361407,
+    "tx": -270.5443894486099,
+    "tz": -186.9814761785616
+   },
+   "rms": 3.819815690871133
+  },
+  "google-earth": {
+   "path": "maps/kaynak/bodrum-pacoz-google-earth.jpg",
+   "width": 1995,
+   "height": 1070,
+   "t": {
+    "a": 0.25790806380527387,
+    "b": 0.008984715305803954,
+    "tx": -274.8303619745874,
+    "tz": -162.5217775085469
+   }
+  }
+ }
+}

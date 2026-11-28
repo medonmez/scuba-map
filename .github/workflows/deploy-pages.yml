@@ -1,0 +1,49 @@
+name: Publish Scuba Map
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: busas-maps-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Test
+        run: npm test
+
+      - name: Build the static site
+        run: npm run build:static -- "$RUNNER_TEMP/scuba-map"
+
+      - name: Publish the current main commit to Cloudflare Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$latest_sha" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping this deployment."
+            exit 0
+          fi
+
+          npx --yes wrangler@4.169.0 pages deploy "$RUNNER_TEMP/scuba-map" \
+            --project-name=busas-maps --branch=main \
+            --commit-hash="$GITHUB_SHA" --commit-dirty=false

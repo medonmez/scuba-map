@@ -154,22 +154,34 @@ function buildScene(key) {
 // Özel haritalar: maps/ klasörü (sunucu API'si) + tarayıcı yedeği
 const MAPS = new Map();
 const LS_MAPS = 'derinlik.maps';
+const staticHosting = document.documentElement.dataset.hosting === 'static';
+const publishedMaps = new Set();
 function registerMap(m) {
   MAPS.set('map:' + m.id, m);
   SITES['map:' + m.id] = MAP.mapToSite(m);
 }
 function lsMaps() { try { return JSON.parse(localStorage.getItem(LS_MAPS) || '{}'); } catch { return {}; } }
-async function apiOk() { try { const r = await fetch('/api/maps'); return r.ok ? await r.json() : null; } catch { return null; } }
+async function readMapCatalog(path) {
+  try {
+    const r = await fetch(path);
+    const catalog = r.ok ? await r.json() : null;
+    return Array.isArray(catalog) ? catalog : null;
+  } catch { return null; }
+}
+const apiOk = () => staticHosting ? null : readMapCatalog('/api/maps');
 async function listMaps() {
   const out = new Map();
   for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, region: j.region, official: !!j.official, local: true });
-  const api = await apiOk();
-  if (api) for (const m of api) out.set(m.id, m);
+  const catalog = staticHosting ? await readMapCatalog('maps/index.json') : await apiOk();
+  for (const m of catalog || []) {
+    if (staticHosting) publishedMaps.add(m.id);
+    out.set(m.id, m);
+  }
   return [...out.values()].sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
 }
 async function loadMap(id) {
-  let j = null;
-  try { const r = await fetch(`maps/${encodeURIComponent(id)}.json`); if (r.ok) j = await r.json(); } catch { /* yok */ }
+  let j = staticHosting && !publishedMaps.has(id) ? lsMaps()[id] : null;
+  if (!j) try { const r = await fetch(`maps/${encodeURIComponent(id)}.json`); if (r.ok) j = await r.json(); } catch { /* yok */ }
   if (!j) j = lsMaps()[id];
   if (!j) throw new Error('Harita bulunamadı: ' + id);
   const m = MAP.decode(j);
@@ -186,6 +198,7 @@ async function localPasswordOk(pw) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('') === MASTER_SHA256;
 }
 async function verifyPassword(pw) {
+  if (staticHosting) return false;
   try {
     const r = await fetch('/api/auth', { method: 'POST', headers: { 'X-Map-Password': cleanPw(pw) } });
     if (r.status === 200) return true;
@@ -194,9 +207,10 @@ async function verifyPassword(pw) {
   return localPasswordOk(pw);
 }
 async function saveMap(m, { password } = {}) {
+  if (staticHosting && (m.official || publishedMaps.has(m.id))) throw lockedError();
   const body = JSON.stringify(MAP.encode(m));
   let r = null;
-  try {
+  if (!staticHosting) try {
     r = await fetch(`/api/maps/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Map-Password': cleanPw(password) }, body });
   } catch { /* sunucu API'si yok */ }
   if (r?.ok) { registerMap(m); return 'server'; }
@@ -213,8 +227,9 @@ async function saveMap(m, { password } = {}) {
   return 'local';
 }
 async function deleteMap(id, { password } = {}) {
+  if (staticHosting && publishedMaps.has(id)) throw lockedError();
   let r = null;
-  try { r = await fetch(`/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Map-Password': cleanPw(password) } }); } catch { /* yok */ }
+  if (!staticHosting) try { r = await fetch(`/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Map-Password': cleanPw(password) } }); } catch { /* yok */ }
   if (r?.status === 403) throw lockedError();
   const all = lsMaps();
   if (all[id]?.official && !(r?.ok) && !(await localPasswordOk(password))) throw lockedError();
@@ -286,7 +301,7 @@ const menu = createMenu({
 // Harita editörü
 let fromEditor = false;
 const editor = createEditor({
-  camera, canvas, post, audio,
+  camera, canvas, post, audio, staticHosting,
   get scene() { return scene; },
   buildScene, registerMap, saveMap, listMaps, loadMap, getMap, deleteMap, verifyPassword, applyOptics,
   serverOk: async () => !!(await apiOk()),
@@ -348,6 +363,7 @@ async function startSite() {
   simTime = 0; airBand = null; netSmooth = 0; splash = 0; surfaceTimer = 0; blackout = 0; endReason = null; gasCheck = 0; wet = 0; fog = 0; torchOn = false;
   site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
   slateOn = !!siteRoute();
+  slateKey = '';
   stats = { track: [], trackT: 0, gasIntegralP: 0, gasStart: diver.tankP, siltPuffs: 0, earPainTime: 0, earLocked: 0, maxStress: 0, fastDesc: 0, lungWarn: 0, turnSeen: false, resSeen: false };
   const sm = MAPS.get(cfg.site);
   shore = sm?.entry ? { e: sm.entry, stand: MAP.entryStand(sm) } : null;
@@ -951,7 +967,8 @@ function updateSlate() {
   const m = siteMap(), legs = MAP.routeLegs(m), esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const total = legs.reduce((a, l) => a + l.dist, 0);
   slate.innerHTML = `<h4>Dalış planı</h4><p class="sl-sub">${esc(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
-    <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.b.d !== undefined ? `↓${l.b.d} m` : `${l.d1.toFixed(0)} m`}</span>${l.b.n ? `<em>${esc(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
+    <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.d1.toFixed(1)} m</span>${l.b.n ? `<em>${esc(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
+    <p class="sl-foot">Derinlikler, noktaların zemin derinliğidir.</p>
     <p class="sl-foot">Pusula: bileği kaldır <b>G</b> · Tablet: <b>R</b></p>`;
 }
 

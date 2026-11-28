@@ -105,7 +105,7 @@ function summary(m, gridN = 0) {
     m.entry
       ? `Kıyı girişi: x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${(-M.baseHeight(m, m.entry.x, m.entry.z)).toFixed(1)} m su)${(() => { const s = M.entryStand(m); return s ? `; hazırlık karada x ${s.x.toFixed(1)}, z ${s.z.toFixed(1)}` : '; arkasında kara yok'; })()}. Tekne kullanılmaz. Uzak süs teknesi: ${M.hasFarBoat(m) ? 'var' : 'yok'}. Yaşam: ${JSON.stringify(m.life)}`
       : `Tekne: x ${m.boat.x}, z ${m.boat.z}, baş yönü ${Math.round(((90 - m.boat.yaw * 180 / Math.PI) % 360 + 360) % 360)}° (pusula). Uzak süs teknesi: ${M.hasFarBoat(m) ? 'var' : 'yok'}. Yaşam: ${JSON.stringify(m.life)}`,
-    m.route?.pts?.length ? `Rota (${m.route.pts.length} nokta${m.route.loop ? ', kapalı' : ''}): ${M.routeLegs(m).map((l) => `${l.i}) ${Math.round(l.brg)}° ${l.dist.toFixed(0)} m${l.b.d !== undefined ? ` ↓${l.b.d}` : ''}${l.b.n ? ` "${l.b.n}"` : ''}`).join(' · ') || 'tek nokta'}` : 'Rota: yok.',
+    m.route?.pts?.length ? `Rota (${m.route.pts.length} nokta${m.route.loop ? ', kapalı' : ''}): ${M.routeLegs(m).map((l) => `${l.i}) ${Math.round(l.brg)}° ${l.dist.toFixed(0)} m · zemin ${l.d1.toFixed(1)} m${l.b.n ? ` "${l.b.n}"` : ''}`).join(' · ') || 'tek nokta'}` : 'Rota: yok.',
     v.issues.length ? `Uyarılar: ${v.issues.join(' | ')}` : 'Doğrulama: sorun yok.',
   ];
   const refs = REF.loadRefs(MAPS_DIR, m.id);
@@ -257,7 +257,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
   },
   {
     name: 'place_objects', description: `Belirli konumlara tek tek nesne koyar (ör. bir amfora alanı, belirgin bir kaya). Büyük yapılar: ${M.STRUCTURES.map((k) => `${k} (${M.OBJECTS[k].label})`).join(', ')}; rotation_deg yapının yönünü belirler (kaya duvarı/batık/tünel uzun ekseni rotation 0'da doğu-batı). İskele kazıkları ve şamandıra ipi su yüzüne kadar kendiliğinden uzanır.`,
-    inputSchema: { type: 'object', required: ['id', 'objects'], properties: { id: ID, units: UNITS, objects: { type: 'array', items: { type: 'object', required: ['type', 'x', 'z'], properties: { type: { type: 'string', enum: OBJ_TYPES }, x: { type: 'number' }, z: { type: 'number' }, rotation_deg: { type: 'number' }, scale: { type: 'number' } } } } } },
+    inputSchema: { type: 'object', required: ['id', 'objects'], properties: { id: ID, units: UNITS, objects: { type: 'array', items: { type: 'object', required: ['type', 'x', 'z'], properties: { type: { type: 'string', enum: OBJ_TYPES }, x: { type: 'number' }, z: { type: 'number' }, rotation_deg: { type: 'number' }, scale: { type: 'number' }, pitch_deg: num('Dakota: pozitif değer burnu yükseltir'), roll_deg: num('Dakota: pozitif değer yerel +z kanadını alçaltır') } } } } },
   },
   {
     name: 'clear_objects', description: 'Nesneleri siler (türe ve/veya bölgeye göre). Parametresiz çağrı tüm nesneleri siler.',
@@ -285,7 +285,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: {
       type: 'object', required: ['id', 'points'], properties: {
         id: ID, units: UNITS,
-        points: { type: 'array', items: { type: 'object', required: ['x', 'z'], properties: { x: { type: 'number' }, z: { type: 'number' }, depth: num('İsteğe bağlı hedef derinlik (m)'), note: str('Kısa not: "büyük kaya", "ipe dön"') } } },
+        points: { type: 'array', description: 'Derinlik, noktanın altındaki zeminden hesaplanır.', items: { type: 'object', required: ['x', 'z'], properties: { x: { type: 'number' }, z: { type: 'number' }, note: str('Kısa not: "büyük kaya", "ipe dön"') } } },
         loop: { type: 'boolean', description: 'Son noktadan başlangıca dönülür' }, start_at_boat: { type: 'boolean', description: 'İlk nokta olarak tekne konumunu (kıyı girişi varsa giriş noktasını) ekle (varsayılan true)' },
       },
     },
@@ -484,7 +484,13 @@ const HANDLERS = {
   place_objects(a) {
     const m = load(a.id);
     let n = 0;
-    for (const o of a.objects) { const [x, z] = P(m, a.units, [o.x, o.z]); if (M.addObject(m, o.type, x, z, ((o.rotation_deg ?? Math.random() * 360) * Math.PI) / 180, o.scale ?? 1)) n++; }
+    const radians = Math.PI / 180;
+    for (const o of a.objects) {
+      const [x, z] = P(m, a.units, [o.x, o.z]);
+      const yaw = (o.rotation_deg ?? Math.random() * 360) * radians;
+      const tilt = { pitch: o.pitch_deg * radians, roll: o.roll_deg * radians };
+      if (M.addObject(m, o.type, x, z, yaw, o.scale ?? 1, tilt)) n++;
+    }
     store(m);
     return text(`${n}/${a.objects.length} nesne yerleştirildi (harita dışındakiler atlandı).`);
   },
@@ -523,7 +529,7 @@ const HANDLERS = {
   },
   set_route(a) {
     const m = load(a.id);
-    const pts = (a.points || []).map((p) => { const [x, z] = P(m, a.units, [p.x, p.z]); return { x, z, d: p.depth, n: p.note }; });
+    const pts = (a.points || []).map((p) => { const [x, z] = P(m, a.units, [p.x, p.z]); return { x, z, n: p.note }; });
     if (pts.length && opt(a.start_at_boat, true)) pts.unshift(m.entry ? { x: m.entry.x, z: m.entry.z, n: 'Giriş' } : { x: m.boat.x, z: m.boat.z, n: 'Tekne' });
     m.route = M.cleanRoute({ pts, loop: !!a.loop });
     store(m);

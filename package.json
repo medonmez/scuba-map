@@ -6,7 +6,8 @@
   "scripts": {
     "start": "python3 tools/serve.py --open",
     "serve": "python3 tools/serve.py",
-    "test": "node tests/physics.test.mjs",
+    "build:static": "node tools/build-static.mjs",
+    "test": "node --test",
     "mcp": "node tools/mcp/derinlik-maps.mjs"
   },
   "engines": { "node": ">=18" }
