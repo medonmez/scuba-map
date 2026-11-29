@@ -125,16 +125,27 @@ export function patchMaterial(mat, opts = {}) {
 const SURF_COMMON = /* glsl */`
 varying vec3 vGW;
 varying vec3 vGN;
-vec4 sfTri(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
-vec3 sfTriN(sampler2D t, vec3 p, vec3 n, vec3 w, float k) {
-  vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0, ty = texture2D(t, p.xz).xyz * 2.0 - 1.0, tz = texture2D(t, p.xy).xyz * 2.0 - 1.0;
-  tx.xy *= k; ty.xy *= k; tz.xy *= k;
-  tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x);
-  ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
-  tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
-  return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+// Üç yönlü örnekleme: ağırlığı sıfır olan izdüşüm okunmaz (düz zeminde 3 doku okuması yerine 1).
+// sfBlend küçük ağırlıkları (<%2) sıfırlayıp yeniden normalize eder; geçiş sürekli kalır.
+vec4 sfTri(sampler2D t, vec3 p, vec3 w) {
+  vec4 c = vec4(0.0);
+  if (w.x > 0.0) c += texture2D(t, p.zy) * w.x;
+  if (w.y > 0.0) c += texture2D(t, p.xz) * w.y;
+  if (w.z > 0.0) c += texture2D(t, p.xy) * w.z;
+  return c;
 }
-vec3 sfBlend(vec3 n, float p) { vec3 b = pow(abs(n), vec3(p)); return b / dot(b, vec3(1.0)); }
+vec3 sfTriN(sampler2D t, vec3 p, vec3 n, vec3 w, float k) {
+  vec3 r = vec3(0.0);
+  if (w.x > 0.0) { vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0; tx.xy *= k; tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x); r += tx.zyx * w.x; }
+  if (w.y > 0.0) { vec3 ty = texture2D(t, p.xz).xyz * 2.0 - 1.0; ty.xy *= k; ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y); r += ty.xzy * w.y; }
+  if (w.z > 0.0) { vec3 tz = texture2D(t, p.xy).xyz * 2.0 - 1.0; tz.xy *= k; tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z); r += tz.xyz * w.z; }
+  return normalize(r);
+}
+vec3 sfBlend(vec3 n, float p) {
+  vec3 b = pow(abs(n), vec3(p)); b /= dot(b, vec3(1.0));
+  b = max(b - 0.02, 0.0);
+  return b / dot(b, vec3(1.0));
+}
 `;
 const SURF_VERTEX = /* glsl */`
   {
@@ -154,8 +165,19 @@ const GROUND_COLOR = /* glsl */`
   float gMac = uwVN(vGW.xz * 0.045) * 0.65 + uwVN(vGW.xz * 0.13 + 7.0) * 0.35;
   vec2 gRot = mat2(0.5, -0.866, 0.866, 0.5) * (vGW.xz * sfSandS * 0.71) + 0.37;
   float gSw = smoothstep(0.4, 0.6, gMac);
-  vec4 gSA = texture2D(sfSandA, gPS.zy) * gBw.x + mix(texture2D(sfSandA, gPS.xz), texture2D(sfSandA, gRot), gSw) * gBw.y + texture2D(sfSandA, gPS.xy) * gBw.z;
-  vec4 gRA = mix(sfTri(sfRockA, gPR, gBw), sfTri(sfRockA, gPR * 0.43 + 0.21, gBw), 0.35);
+  vec4 gSA = vec4(0.0);
+  if (vGRock < 0.73) {
+    if (gBw.x > 0.0) gSA += texture2D(sfSandA, gPS.zy) * gBw.x;
+    if (gBw.y > 0.0) {
+      vec4 gSy0 = gSw < 1.0 ? texture2D(sfSandA, gPS.xz) : vec4(0.0);
+      vec4 gSy1 = gSw > 0.0 ? texture2D(sfSandA, gRot) : vec4(0.0);
+      gSA += mix(gSy0, gSy1, gSw) * gBw.y;
+    }
+    if (gBw.z > 0.0) gSA += texture2D(sfSandA, gPS.xy) * gBw.z;
+  }
+  // Ağırlık karışımında kaya, vGRock < 0,21'de hiç kazanamaz; kum da vGRock > 0,73'te (doku alfası en fazla 1).
+  // Kazanamayan tarafın dokuları okunmaz: saf kum ya da saf kaya zeminde 6 doku okuması daha az.
+  vec4 gRA = vGRock > 0.21 ? mix(sfTri(sfRockA, gPR, gBw), sfTri(sfRockA, gPR * 0.43 + 0.21, gBw), 0.35) : vec4(0.0);
   float gA1 = vGRock * 1.7 + gRA.a * 0.75, gA2 = (1.0 - vGRock) * 1.7 + gSA.a * 0.55;
   float gMa = max(gA1, gA2) - 0.22;
   float gB1 = max(gA1 - gMa, 0.0), gB2 = max(gA2 - gMa, 0.0);
@@ -165,12 +187,15 @@ const GROUND_COLOR = /* glsl */`
 `;
 const GROUND_NORMAL = /* glsl */`
   {
-    vec3 gNS = texture2D(sfSandN, gPS.xz).xyz * 2.0 - 1.0;
-    vec3 gNS2 = texture2D(sfSandN, gRot).xyz * 2.0 - 1.0;
-    gNS2.xy = mat2(0.5, 0.866, -0.866, 0.5) * gNS2.xy;
-    gNS = mix(gNS, gNS2, gSw);
-    vec3 gSy = normalize(vec3(gNS.x * 1.1 + gN0.x, abs(gNS.z) * gN0.y, gNS.y * 1.1 + gN0.z));
-    vec3 gNR = sfTriN(sfRockN, gPR, gN0, gBw, 1.5);
+    vec3 gSy = gN0;
+    if (gBw.y > 0.0 && gRockW < 1.0) {
+      vec3 gNS = gSw < 1.0 ? texture2D(sfSandN, gPS.xz).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+      vec3 gNS2 = gSw > 0.0 ? texture2D(sfSandN, gRot).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+      gNS2.xy = mat2(0.5, 0.866, -0.866, 0.5) * gNS2.xy;
+      gNS = mix(gNS, gNS2, gSw);
+      gSy = normalize(vec3(gNS.x * 1.1 + gN0.x, abs(gNS.z) * gN0.y, gNS.y * 1.1 + gN0.z));
+    }
+    vec3 gNR = gRockW > 0.0 ? sfTriN(sfRockN, gPR, gN0, gBw, 1.5) : gN0;
     vec3 gNW = normalize(mix(mix(gN0, gSy, gBw.y), gNR, gRockW));
     normal = normalize((viewMatrix * vec4(gNW, 0.0)).xyz);
   }
@@ -322,7 +347,7 @@ export function createSky(sunDir) {
 
 // ----------------------------------------------------------------------------
 // Su yüzeyi
-export function createSurface(sunDir, waveScale) {
+export function createSurface(sunDir, waveScale, seg = 260) {
   const waves = WAVE_SET.map(([a, l, dx, dz, ph]) => {
     const k = (2 * Math.PI) / l;
     return { a: new THREE.Vector4(a * waveScale, k, dx, dz), b: new THREE.Vector2(Math.sqrt(G * k), ph) };
@@ -400,15 +425,16 @@ export function createSurface(sunDir, waveScale) {
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  // Kademeli su yüzeyi: merkezde (±140 m) sık dalga ızgarası, dışta ufka (±2400 m) kadar kesintisiz deniz
-  const SEG = 260;
+  // Kademeli su yüzeyi: merkezde (±140 m) sık dalga ızgarası, dışta ufka (±2400 m) kadar kesintisiz deniz.
+  // Mobilde daha seyrek ızgara (seg 160): iç bölge payı büyür, hücre ~2,2 m kalır (en kısa geometrik dalga 7,5 m).
+  const SEG = seg, IN = seg >= 260 ? 0.65 : 0.8;
   const geo = new THREE.PlaneGeometry(2, 2, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const mapCoord = (t) => {
     const s = Math.sign(t), a = Math.abs(t);
-    if (a <= 0.65) return s * (a / 0.65) * 140;
-    const u = (a - 0.65) / 0.35;
+    if (a <= IN) return s * (a / IN) * 140;
+    const u = (a - IN) / (1 - IN);
     return s * (140 + 220 * u + 2040 * u * u * u);
   };
   for (let i = 0; i < pos.count; i++) {

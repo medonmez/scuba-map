@@ -16,7 +16,7 @@ import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
 import { isMobile } from './device.js';
-import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS } from './quality.js';
+import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS, QUALITY_LABELS } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,14 +55,15 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
 
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.06, 4000);
+const FAR = 4000;
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.06, FAR);
 camera.rotation.order = 'YXZ';
 const post = new PostFX(renderer);
 const audio = new AudioEngine();
 const hud = new Hud();
 const wrist = new Wrist(camera);
 
-let scene = null, world = null, life = null, snow = null, bubbles = null, silt = null, surface = null, sun = null, torch = null;
+let scene = null, world = null, life = null, snow = null, bubbles = null, silt = null, surface = null, sun = null, torch = null, sky = null;
 let diver = null, comp = null, site = null, siteKey = null;
 let state = 'menu';            // menu | boat | dive | debrief | editor
 let paused = false;
@@ -125,6 +126,46 @@ function watchFps(now) {
   const i = QUALITY_TIERS.indexOf(prefs.mquality);
   if (fpsWin.slow >= 2 && i > 0) { fpsWin.slow = 0; setMobileQuality(QUALITY_TIERS[i - 1], true); }
 }
+// Performans sayacı (⋯ › Görüntü kalitesi › Performans sayacı, komut paleti ya da ?fps=1 / ?fps=0):
+// kare hızı, en uzun kare, kare başına üçgen ve çizim çağrısı, çizim çözünürlüğü ve kalite kademesi.
+const PERF_KEY = 'derinlik.perf';
+const perf = { on: false, el: null, t0: 0, n: 0, worst: 0, last: 0, tris: 0, calls: 0 };
+function setPerfMeter(on) {
+  perf.on = on;
+  try { localStorage.setItem(PERF_KEY, on ? '1' : '0'); } catch { /* özel pencere */ }
+  renderer.info.autoReset = !on;   // kapalıyken her render() kendi sayacını sıfırlar; açıkken kare başında sıfırlanır
+  if (on && !perf.el) {
+    perf.el = document.createElement('div');
+    perf.el.id = 'perfMeter';
+    perf.el.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top, 0px) + 58px);transform:translateX(-50%);z-index:60;'
+      + 'pointer-events:none;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8f4ff;background:rgba(6,14,22,.72);'
+      + 'padding:5px 9px;border-radius:7px;white-space:pre;text-align:center;font-variant-numeric:tabular-nums';
+    document.body.appendChild(perf.el);
+  }
+  if (perf.el) perf.el.hidden = !on;
+  perf.t0 = 0;
+  return on;
+}
+function perfTick(now) {
+  perf.tris = renderer.info.render.triangles; perf.calls = renderer.info.render.calls;
+  if (!perf.t0) { perf.t0 = now; perf.n = 0; perf.worst = 0; perf.last = now; return; }
+  perf.worst = Math.max(perf.worst, now - perf.last);
+  perf.last = now; perf.n++;
+  const span = now - perf.t0;
+  if (span < 500) return;
+  const b = renderer.getDrawingBufferSize(_v2);
+  const m = perf.tris >= 1e6 ? (perf.tris / 1e6).toFixed(2).replace('.', ',') + ' M' : Math.round(perf.tris / 1000) + ' b';
+  perf.el.textContent = `${Math.round((perf.n * 1000) / span)} fps · en uzun ${Math.round(perf.worst)} ms\n`
+    + `${m} üçgen · ${perf.calls} çizim\n${b.x}×${b.y} · ${QUALITY_LABELS[Q.tier]}${camera.far < FAR ? ` · görüş ${Math.round(camera.far)} m` : ''}`;
+  perf.t0 = now; perf.n = 0; perf.worst = 0;
+}
+{
+  const q = new URLSearchParams(location.search).get('fps');
+  let on = q !== null ? q !== '0' : false;
+  if (q === null) try { on = localStorage.getItem(PERF_KEY) === '1'; } catch { /* özel pencere */ }
+  if (on) setPerfMeter(true);
+}
+
 function applyPrefs() {
   setQuality(qualityTier(), isMobile);
   post.uniforms.uShaftSteps.value = Q.shafts;
@@ -166,7 +207,8 @@ function buildScene(key) {
   post.uniforms.uSunE.value.set(1.0, 0.98, 0.94).multiplyScalar(1.15);
   post.setWaves(site.waves);
 
-  scene.add(createSky(sunDir));
+  sky = createSky(sunDir);
+  scene.add(sky);
   sun = new THREE.DirectionalLight(0xfff3e2, 3.1);
   sun.castShadow = Q.shadow > 0;
   const n = Q.shadow || 1024;
@@ -185,7 +227,7 @@ function buildScene(key) {
 
   world = buildWorld(key, scene, MAPS.get(key) || null);
   life = buildLife(key, scene, world);
-  surface = createSurface(sunDir, site.waves);
+  surface = createSurface(sunDir, site.waves, isMobile ? 160 : 260);
   surface.mesh.userData.layer = 'surface';
   scene.add(surface.mesh);
   const deep = inscatterColor(0.5, new THREE.Vector3(0, -0.4, 1).normalize());
@@ -363,6 +405,7 @@ const editor = createEditor({
   serverOk: async () => !!(await apiOk()),
   quality: () => Q.tier,
   setQuality: (t) => setMobileQuality(t, false),
+  togglePerf: () => setPerfMeter(!perf.on),
   testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
   exitToMenu: () => { fromEditor = false; goMenu(); },
 });
@@ -919,7 +962,14 @@ function renderScene(dt) {
   post.uniforms.uFish.value = state === 'menu' ? 0.35 : state === 'editor' ? (editor.diverEye ? 0.75 : 0) : 0.75;
   const targetFov = state === 'menu' ? 62 : state === 'editor' ? (editor.diverEye ? 72 : 55) : under ? 72 : 88;
   fov += (targetFov - fov) * Math.min(1, dt * 6 + (dt === 0 ? 1 : 0));
-  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  // Su altında görüşün ötesi çizilmez: uzak düzlem, en berrak kanalda bile ışığın ~%1,5'e indiği mesafeye çekilir.
+  // Ötesindeki geometri zaten saçılma rengine karışmış olduğundan görüntü değişmez; uzak Posidonia/kaya döşemeleri
+  // ve arazi kadraj dışında kalır (mobilde kare başına üçgen sayısını birkaç kat azaltır). Su çizgisine yakınken
+  // (havayı da gören kare) ve yüzeyde tam uzaklık kalır.
+  const deep = under && camera.position.y < wl - 0.7;
+  const far = deep ? Math.min(FAR, Math.max(40, 4.2 / (Math.min(site.kAbs[0], site.kAbs[1], site.kAbs[2]) + site.scatter))) : FAR;
+  if (sky) sky.visible = !deep;   // su altında gökyüzü yalnız su yüzeyinin penceresinden görünür (yüzey kendisi çizer)
+  if (Math.abs(camera.fov - fov) > 0.01 || camera.far !== far) { camera.fov = fov; camera.far = far; camera.updateProjectionMatrix(); }
 
   // Yakın editör görünümünde ve su altında kadraj dışındaki yoğun parçaları ele; geniş görünümü toplu çiz.
   const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)
@@ -991,7 +1041,9 @@ function renderScene(dt) {
     });
   } else wrist.update(dt, { raised: false });
 
+  if (perf.on) renderer.info.reset();
   post.render(scene, camera);
+  if (perf.on) perfTick(performance.now());
 
   hud.lockHint((state === 'boat' || state === 'dive') && !locked && !paused);
   updateSlate();
