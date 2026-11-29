@@ -526,6 +526,9 @@ uniform float uSurfMode; uniform float uWaveT; uniform vec4 uWa[4]; uniform vec2
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Piksel koordinatı için sinüssüz hash: sin() büyük argümanda (ekran koordinatları) hassasiyet kaybedip
+// gren/dither'da dikey çizgiler oluşturuyordu (aydınlık kayalarda belirgin).
+float phash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
@@ -737,7 +740,7 @@ void main() {
   col *= 1.0 - vig * (0.28 + uMask * 0.14 + uNarc * 0.28);
 
   // Hafif film greni
-  col += (hash(gl_FragCoord.xy * 0.71 + fract(uTime * 7.3) * 113.0) - 0.5) * 0.03 * (0.4 + col);
+  col += (phash(gl_FragCoord.xy + fract(uTime * 7.3) * 113.0) - 0.5) * 0.03 * (0.4 + col);
 
   if (uPain > 0.0) {
     float pulse = 0.6 + 0.4 * sin(uTime * 7.0);
@@ -746,7 +749,7 @@ void main() {
   col *= 1.0 - uDark;
 
   col = toSRGB(col);
-  col += (hash(gl_FragCoord.xy + fract(uTime * 13.0)) - 0.5) / 255.0 * 1.5;
+  col += (phash(gl_FragCoord.xy + 0.5 + fract(uTime * 13.0) * 61.0) - 0.5) / 255.0 * 1.5;
   gl_FragColor = vec4(col, 1.0);
 }
 `;
