@@ -48,8 +48,8 @@ function getPatchedBegin() {
   float uwD = max(0.0, -uwWorld.y);
   vec3 uwDown = exp(-uwK * uwD);
   vec2 uwCp = uwWorld.xz + uwSunRefr.xz * (uwD / min(uwSunRefr.y, -0.2));
-  float uwC = min(uwCaus(uwCp * 1.1, uwTime * 0.6), 1.6);
   float uwCs = uwCausticStr * exp(-uwD * 0.055) * smoothstep(0.0, 0.6, uwD);
+  float uwC = uwCs > 0.002 ? min(uwCaus(uwCp * 1.1, uwTime * 0.6), 1.6) : 0.0;   // su üstünde ve çok derinde hesaplanmaz
   vec3 uwDirect = uwDown * (1.0 - 0.2 * uwCs + uwC * uwCs * 1.5);
   vec3 uwAmb = exp(-uwK * uwD * 0.92);
   ` + src.replace(DIR_LINE, '$&\n\t\tdirectLight.color *= uwDirect;');
@@ -455,6 +455,24 @@ export function createSurface(sunDir, waveScale, seg = 260) {
 
 // ----------------------------------------------------------------------------
 // Post-proses
+// 256² döşenen kafes gürültüsü (her texel bağımsız rastgele değer; tekrar ~800 m'de)
+let NOISE_TEX = null;
+function noiseTexture() {
+  if (NOISE_TEX) return NOISE_TEX;
+  const n = 256, d = new Uint8Array(n * n * 4);
+  let h = 0x9e3779b9;
+  for (let i = 0; i < n * n; i++) {
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); h ^= h >>> 16; h = (h + 0x6d2b79f5) | 0;
+    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = (h >>> 24); d[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return (NOISE_TEX = t);
+}
+
 export class PostFX {
   constructor(renderer) {
     this.renderer = renderer;
@@ -466,6 +484,7 @@ export class PostFX {
     this.uniforms = {
       tColor: { value: this.rt.texture },
       tDepth: { value: this.rt.depthTexture },
+      tNoise: { value: noiseTexture() },
       uProjInv: { value: new THREE.Matrix4() },
       uViewInv: { value: new THREE.Matrix4() },
       uCamPos: { value: new THREE.Vector3() },
@@ -540,7 +559,7 @@ export class PostFX {
 
 const POST_FRAG = /* glsl */`
 precision highp float;
-uniform sampler2D tColor; uniform sampler2D tDepth;
+uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tNoise;
 uniform mat4 uProjInv; uniform mat4 uViewInv;
 uniform vec3 uCamPos; uniform float uUnder;
 uniform vec3 uK; uniform float uB; uniform vec3 uSunRefr; uniform vec3 uSunE;
@@ -580,9 +599,15 @@ vec3 inscatter(float d, vec3 dir) {
   return 2.2 * alb * E * phase * up;   // 2.2: sığda parlak, derinde koyu su rengi (derinlik hissinin ana ipucu)
 }
 
+// Değer gürültüsü tek doku okumasıyla: kafes değerleri dokuda, yumuşak (smoothstep) ara değer koordinata işlenip
+// doğrusal süzgece bırakılır. vnoise ile aynı biçim; dört sin() karması yerine bir okuma (ışık hüzmesi döngüsünde).
+float tnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  return texture2D(tNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).r;
+}
 float shaftNoise(vec2 p) {
-  float n = vnoise(p * 0.32 + vec2(uTime * 0.05, uTime * 0.035)) * 0.65
-          + vnoise(p * 0.8 - vec2(uTime * 0.07, -uTime * 0.04)) * 0.35;
+  float n = tnoise(p * 0.32 + vec2(uTime * 0.05, uTime * 0.035)) * 0.65
+          + tnoise(p * 0.8 - vec2(uTime * 0.07, -uTime * 0.04)) * 0.35;
   return smoothstep(0.5, 0.95, n);
 }
 

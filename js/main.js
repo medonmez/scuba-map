@@ -975,6 +975,8 @@ function renderScene(dt) {
   const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)
     * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect) < world.map.size * 0.3;
   world.setTiledInstances(under || narrow);
+  world.updateLod(camera.position, under);
+  world.setTerrainChunks(under);   // su altında uzak Posidonia/kaya döşemeleri seyrek geometriyle
 
   const k = site.kAbs;
   const lum = 0.2 * Math.exp(-k[0] * camD) + 0.7 * Math.exp(-k[1] * camD) + 0.1 * Math.exp(-k[2] * camD);
