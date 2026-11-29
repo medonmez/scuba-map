@@ -125,6 +125,7 @@ export function createTouchControls(opts) {
       if (!s.show) { if (jid !== null) endJoy(); return; }
       setCls('t-boat', s.mode === 'boat');
       setCls('t-wrist', !!s.wrist);
+      setCls('t-pchint', !!s.pcHint);
       setCls('t-noroute', !s.hasRoute);
       setCls('t-eqwarn', s.eq === 'warn');
       setCls('t-eqbad', s.eq === 'bad');
