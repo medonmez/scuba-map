@@ -77,8 +77,9 @@ Amaç: Derinlik simülasyonu telefonda ve tablette dokunmatik kontrollerle, yata
 | Kulak | Sağ altta "Eşitle" (V); kulak uyarısında sarı, ağrıda kırmızı yanıp söner. |
 | Dalış bilgisayarı | "Bilgisayar" düğmesi bileği kaldırır/indirir (G kilidi). Bilek kalkıkken ‹ ▲ ▼ › düğmeleri: sayfa / satır ve ayar (ok tuşları). |
 | Bağlamsal eylem | Alt ortada büyük düğme: teknede "Suya atla" / kıyıda "Suya gir", yüzeyde bitirilebilirken "Dalışı bitir" (Enter). |
+| Çoklu dokunma | Anlık düğmeler `click` yerine `pointerup` ile çalışır: tarayıcı başka bir parmak ekrandayken `click` üretmediği için joystick basılıyken de Eşitle, fener, harita, tablet çalışır. |
 | Küçük düğmeler | Sağ üstte: zaman hızlandırma (basılı tut, T), mini harita (M), dalış tableti (R, rota varsa), fener (F), duraklat (Esc). |
-| HUD | Durum kümesi (derinlik, BC, hava, kulak) sol üstte, mini harita altında; komut balonu alt ortada, klavye harfleri gizli. Tablet sağ üstte küçültülmüş. |
+| HUD | Durum kümesi (derinlik, BC, hava, kulak) sol üstte, mini harita altında; komut balonu alt ortada, klavye harfleri gizli. Dalış tableti sağdaki düğme kümesinin solunda, tam boy; uzun rota parmakla kaydırılır, bilek kalkınca gizlenir. |
 | Menüler | Satırlara dokunulur, ‹ › düğmeleri büyük; klavye ipuçları gizli; ekipman, ayarlar ve kontrollerde "‹ Geri"; uzun paneller kaydırılır; dalış noktasında yatay kaydırma noktayı değiştirir. Kontroller ekranı dokunmatik karşılıkları anlatır. Değerlendirme kaydırılır, düğmeler altta sabit. |
 | Titreşim | Mercana çarpma, bilgisayar alarmı, kulak ağrısı başlangıcı, kulak zarı yırtılması ve hava bitmesinde (Android; iOS desteklemez). |
 | Jiroskop | Şimdilik yok (Mert'in seçimi; sonra Ayarlar'da isteğe bağlı eklenebilir). |

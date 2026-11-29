@@ -917,8 +917,15 @@ html { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0p
 .is-mobile #warp { right: auto; left: 50%; transform: translateX(-50%); top: max(14px, var(--st)); }
 .is-mobile #titleCard { left: 50%; transform: translateX(-50%); bottom: 34vh; text-align: center; }
 .is-mobile #tcName { font-size: clamp(28px, 9vh, 46px); }
-.is-mobile .slate { right: max(12px, calc(var(--sr) + 8px)); top: calc(max(10px, var(--st)) + 54px); transform: rotate(1deg) scale(.7); max-height: calc((100vh - 230px) / .7); }
-.is-mobile .slate.wrist { top: calc(max(10px, var(--st)) + 54px); transform: rotate(1deg) scale(.6); }
+/* Dalış tableti: sağdaki düğme kümesinin solunda, üst düğmelerle alttaki eylem düğmesi arasında; uzun rotada parmakla kaydırılır */
+.is-mobile .slate { --tb: clamp(58px, 17vh, 70px); right: calc(max(18px, calc(var(--sr) + 10px)) + 3 * var(--tb) + 38px); top: calc(max(10px, var(--st)) + 56px); bottom: calc(max(14px, var(--sb)) + 62px);
+  width: 236px; max-height: none; transform: rotate(.6deg); transform-origin: center; padding: 9px 12px 8px; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
+.is-mobile .slate.wrist { display: none; }   /* bilek kalkıkken bilgisayarı ve SPG'yi kapatmasın; bilek inince geri gelir */
+.is-mobile .slate li { grid-template-columns: 16px 58px 40px 1fr; font-size: 14px; }
+.is-mobile .slate .sl-sub { margin-bottom: 6px; }
+.is-mobile .slate .sl-foot:last-child { display: none; }
+@media (max-width: 760px) { .is-mobile .slate { right: max(12px, calc(var(--sr) + 8px)); bottom: calc(max(14px, var(--sb)) + 2 * var(--tb) + 30px); } }
 
 #touch { position: fixed; inset: 0; z-index: 8; pointer-events: none; user-select: none; -webkit-user-select: none; font-family: var(--cond); }
 #touch.hidden { display: none; }

@@ -81,9 +81,18 @@ export function createTouchControls(opts) {
   });
   el.querySelectorAll('[data-a]').forEach((b) => {
     if (b.dataset.hold) return;
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('on'); });
-    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => b.classList.remove('on'));
-    b.addEventListener('click', (e) => { e.preventDefault(); opts.action(b.dataset.a); });
+    // Tarayıcı, başka bir parmak (joystick, bakış) ekrandayken 'click' üretmez: eylem parmak kalkınca
+    // pointerup ile çalışır, böylece yüzerken de Eşitle, fener, harita kullanılabilir.
+    let pid = null;
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); pid = e.pointerId; cap(b, e); b.classList.add('on'); });
+    b.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== pid) return;
+      pid = null; b.classList.remove('on');
+      const r = b.getBoundingClientRect(), m = 12;   // parmak düğmeden kaydırılarak çekildiyse sayılmaz
+      if (e.clientX >= r.left - m && e.clientX <= r.right + m && e.clientY >= r.top - m && e.clientY <= r.bottom + m) opts.action(b.dataset.a);
+    });
+    b.addEventListener('pointercancel', () => { pid = null; b.classList.remove('on'); });
+    b.addEventListener('click', (e) => { e.preventDefault(); if (e.detail === 0) opts.action(b.dataset.a); });   // klavye / erişilebilirlik
   });
 
   // Bakış: kontrol olmayan her yerde (tuval) sürükle. Birden çok parmak olabilir; ilki bakar.
