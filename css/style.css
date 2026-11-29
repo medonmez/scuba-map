@@ -874,6 +874,7 @@ html { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0p
 .is-mobile .mlist.big .mi { padding: 9px 0 9px 26px; font-size: clamp(19px, 5.4vh, 26px); }
 .is-mobile .to-editor { left: auto; right: max(16px, calc(var(--sr) + 12px)); top: max(12px, var(--st)); padding: 8px 14px 8px 12px; }
 .is-mobile .to-editor b { font-size: 16px; }
+.is-mobile .to-editor small { display: none; }
 .is-mobile .corner-back { left: max(20px, calc(var(--sl) + 12px)); top: max(14px, var(--st)); padding: 8px 10px 8px 0; }
 .is-mobile .regions { top: max(8px, var(--st)); }
 .is-mobile .regions button { padding: 8px 12px; font-size: 13px; letter-spacing: .16em; }
