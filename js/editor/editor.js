@@ -3044,7 +3044,7 @@ export function createEditor(engine) {
         [fin('one'), 'El aracında', 'Haritayı kaydır'],
         [fin('pinch'), 'İki parmağı aç / kapat', 'Yakınlaş / uzaklaş'],
         [fin('twist'), 'İki parmağı çevir', 'Döndür'],
-        [fin('tilt'), 'İki parmak birlikte yukarı / aşağı · araçtayken sağdaki Eğim çubuğu', 'Eğ'],
+        [fin('tilt'), 'İki parmak birlikte yukarı / aşağı · ya da sağdaki Eğim çubuğu', 'Eğ'],
       ]],
       ['Araçlar', [
         [`<span class="ed-ob-chip">${ico(ALL_TOOLS[0].icon)}</span>`, 'Sol üstteki düğme araçları, sağ üstteki ayarları açar', 'Araç seç'],

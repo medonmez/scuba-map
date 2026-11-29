@@ -848,6 +848,9 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .ed-minishow svg { width: 20px; height: 20px; }
 .is-mobile #editor.ed-mini-off:not(.ed-nomap) .ed-minishow { display: grid; }
 .is-mobile #editor.ed-flying .ed-mini { left: calc(var(--ed-left) + 10px); top: calc(var(--ed-top) + 60px); bottom: auto; width: 120px; height: 120px; }
+/* Alçak yatay ekranlarda (ör. tarayıcıdaki iPhone) mini harita joystick'in üstüne binmesin: üstteki pusuladan
+   joystick'e (alt boşluk 16 + 128 px, 10 px ara) kalan yere sığacak kadar küçülür, en az 64 px */
+.is-mobile #editor.ed-flying .ed-mini { height: clamp(64px, calc(100% - var(--ed-top) - 60px - var(--ed-bot) - 154px), 120px); width: auto; aspect-ratio: 1; }
 .is-mobile #editor.ed-flying .ed-minishow { top: calc(var(--ed-top) + 60px); bottom: auto; }
 /* su altı bakışı: hızlı yüz düğmesi ve anlık derinlik */
 .ed-joy-side .ed-joy-fast { width: 58px; height: 46px; border-radius: 23px; }
