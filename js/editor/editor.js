@@ -2179,7 +2179,7 @@ export function createEditor(engine) {
 
   // ------------------------------------------------------------------ dokunma
   // El aracında 1 parmak haritayı kaydırır; her zaman 2 parmak kaydırır + sıkıştırınca yakınlaşır + çevirince döner;
-  // El'de iki parmağı birlikte dikey kaydırmak eğimdir (araçtayken eğim için sağdaki Eğim çubuğu).
+  // iki parmağı birlikte dikey kaydırmak her araçta eğimdir (sağdaki Eğim çubuğu da aynı işi yapar).
   // Araçta 1 parmak aracı kullanır: dokunuş kısa bir beklemeden sonra araca iletilir, bu sürede ikinci parmak
   // gelirse kamera jestine döner (yanlışlıkla boya/yerleştirme olmaz). Düzle, iğne ve rotada uzun basma = Alt+tık.
   // Uçuş / su altı bakışında 1 parmak etrafa bakar, 2 parmak ileri-geri; yüzme joystick'le.
@@ -2290,7 +2290,7 @@ export function createEditor(engine) {
       flyClamp();
       return;
     }
-    if (tg.mode === 'tilt' && tool === 'pan') tiltBy(-d.dy * 0.006);
+    if (tg.mode === 'tilt') tiltBy(-d.dy * 0.006);
     else mapGesture(prev, cur, d);
   }
   function onTouchUp(e) {
