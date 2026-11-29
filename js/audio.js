@@ -41,6 +41,10 @@ export class AudioEngine {
     // Dünya sesleri — su altında boğuk
     this.worldLP = ctx.createBiquadFilter(); this.worldLP.type = 'lowpass'; this.worldLP.frequency.value = 18000;
     this.world = ctx.createGain(); this.worldLP.connect(this.world); this.world.connect(this.master);
+    // Dalış bilgisayarı bipleri: bilekte, kulağa yakın; dünya seslerinin 900 Hz boğuk süzgecinden geçmez.
+    // Su altında hafif boğulur (tiz kenar yumuşar) ama su uğultusunun üstünde kalacak kadar yükselir.
+    this.pcLP = ctx.createBiquadFilter(); this.pcLP.type = 'lowpass'; this.pcLP.frequency.value = 16000;
+    this.pcBus = ctx.createGain(); this.pcBus.gain.value = 1; this.pcLP.connect(this.pcBus); this.pcBus.connect(this.master);
 
     // Su altı ortam uğultusu
     this.uwAmb = this._loop(this.brown, 'lowpass', 260, 0.0, this.worldLP);
@@ -146,7 +150,7 @@ export class AudioEngine {
       const t = ctx.currentTime + w;
       const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = kind === 'crit' ? 3800 : 3100;
       const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.045, t + 0.005); g.gain.setValueAtTime(0.045, t + len); g.gain.linearRampToValueAtTime(0, t + len + 0.01);
-      o.connect(g); g.connect(this.worldLP); o.start(t); o.stop(t + len + 0.03);
+      o.connect(g); g.connect(this.pcLP); o.start(t); o.stop(t + len + 0.03);
     }
   }
 
@@ -186,6 +190,8 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     const k = 0.25;
     this.worldLP.frequency.setTargetAtTime(under ? 900 - earPain * 600 : 18000, t, 0.08);
+    this.pcLP.frequency.setTargetAtTime(under ? 5200 : 16000, t, 0.08);
+    this.pcBus.gain.setTargetAtTime(under ? 1.8 : 1, t, 0.08);
     this.headLP.frequency.setTargetAtTime(earPain > 0.05 ? 16000 - earPain * 14000 : 16000, t, 0.1);
     this.uwAmb.g.gain.setTargetAtTime(under ? 0.32 : 0, t, k);
     this.reefAmb.g.gain.setTargetAtTime(under ? 0.06 : 0, t, k);
