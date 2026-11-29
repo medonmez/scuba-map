@@ -475,7 +475,7 @@ async function startSite() {
   diver = new Diver({ site, suit: cfg.suit, tank: cfg.tank, gas: cfg.gas, weight: cfg.weight, pc: cfg.pc, assist: prefs.assist });
   comp = new DiveComputer(cfg.pc);
   wrist.setGear(cfg.suit !== '3mm');
-  wrist.page = 0; wrist.setupRow = 0; wristLock = false; pcSeen = false;
+  wrist.page = 0; wrist.setupRow = 0; wristLock = false; pcSeen = false; pcLook = 0;
   simTime = 0; airBand = null; netSmooth = 0; splash = 0; surfaceTimer = 0; blackout = 0; endReason = null; gasCheck = 0; wet = 0; fog = 0; torchOn = false;
   site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
   slateOn = !!siteRoute();
@@ -503,6 +503,11 @@ function applyPc() {
 
 async function enterWater() {
   if (state !== 'boat' || entering) return;
+  if (!pcSeen) {   // zorunlu: önce dalış bilgisayarı
+    hud.banner('pcfirst' + performance.now(), 'Önce dalış bilgisayarını kontrol et', 'warn', 2.4);
+    audio.beep('double');
+    return;
+  }
   wristLock = false;
   if (shore) {
     // Kıyıdan giriş: plajdan yürüyüp girilmiş sayılır; dalgıç giriş noktasında yüzeyde başlar
@@ -552,7 +557,7 @@ function lockPointer() {
 const keys = new Set();
 let mouseDX = 0, mouseDY = 0, locked = false;
 // G: basılı tut = geçici, kısa dokun = kilitle/aç
-let wristLock = false, gDown = 0, gWasLocked = false, pcSeen = false;
+let wristLock = false, gDown = 0, gWasLocked = false, pcSeen = false, pcLook = 0, pcLookT = 0;
 const wristUp = () => (state === 'boat' || state === 'dive') && !paused && wrist.raise > 0.5;
 function wristInput(code) {
   const setup = state === 'boat';
@@ -649,10 +654,10 @@ function updateTouch() {
     const ed = diver.ears.diff(diver.Pamb);
     eq = ed > EAR.pain ? 'bad' : ed > EAR.prompt ? 'warn' : '';
   }
-  const action = state === 'boat' ? { text: shore ? 'Suya gir' : 'Suya atla', level: cfg.pc.o2 !== tankO2() ? 'warn' : '' }
+  const action = state === 'boat' ? (!pcSeen ? null : { text: shore ? 'Suya gir' : 'Suya atla', level: cfg.pc.o2 !== tankO2() ? 'warn' : '' })
     : canFinish() ? { text: 'Dalışı bitir', level: '' } : null;
   touch.update({
-    show: true, mode: state, wrist: wristUp(), eq, action,
+    show: true, mode: state, wrist: wristUp(), eq, action, pcHint: state === 'boat' && !pcSeen && !wristUp(),
     torch: torchOn, slate: slateOn && !!siteRoute(), mini: prefs.minimap, hasRoute: !!siteRoute(),
   });
 }
@@ -731,10 +736,16 @@ function frame(now) {
     simulate(dt * warp);
   } else {
     simTime += dt;
-    if (wrist.raise > 0.5) pcSeen = true;
+    // Suya girmeden dalış bilgisayarına en az ~1,5 sn bakmak zorunlu (ayarları kontrol)
+    {
+      const t = performance.now();   // gerçek süre (dt kare başına 50 ms ile sınırlı; yavaş cihazda uzamasın)
+      if (wrist.raise > 0.9 && !paused) { pcLook += Math.min(0.25, (t - pcLookT) / 1000); if (pcLook >= 1.5) pcSeen = true; }
+      pcLookT = t;
+    }
     if (wrist.raise > 0.5) hud.prompt({ key: '↑↓', text: 'Seç', key2: '←→', text2: 'Ayarla', level: 'info' });
     else if (cfg.pc.o2 !== tankO2()) hud.prompt({ key: 'G', text: `Bilgisayar O₂ %${cfg.pc.o2} · tüp %${tankO2()}`, key2: 'Enter', text2: 'Suya gir', level: 'warn' });
-    else hud.prompt({ key: 'G', text: pcSeen ? 'Bilgisayar' : 'Bilgisayarı ayarla', key2: 'Enter', text2: 'Suya gir', level: 'info' });
+    else if (!pcSeen) hud.prompt({ key: 'G', text: 'Suya girmeden bilgisayarı kontrol et', level: 'warn' });
+    else hud.prompt({ key: 'G', text: 'Bilgisayar', key2: 'Enter', text2: 'Suya gir', level: 'info' });
     hud.status(null);
   }
   world.update(simTime, site.waves);

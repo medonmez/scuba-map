@@ -76,7 +76,7 @@ Amaç: Derinlik simülasyonu telefonda ve tablette dokunmatik kontrollerle, yata
 | Yüzerlilik | Sağ altta basılı tutulan "BC Şişir" ve "BC Boşalt" (Q / E). Yüksel/alçal kısayolu yok, fizik gerçekçi kalır (Mert'in seçimi). |
 | Kulak | Sağ altta "Eşitle" (V); kulak uyarısında sarı, ağrıda kırmızı yanıp söner. |
 | Dalış bilgisayarı | "Bilgisayar" düğmesi bileği kaldırır/indirir (G kilidi). Bilek kalkıkken ‹ ▲ ▼ › düğmeleri: sayfa / satır ve ayar (ok tuşları). |
-| Bağlamsal eylem | Alt ortada büyük düğme: teknede "Suya atla" / kıyıda "Suya gir", yüzeyde bitirilebilirken "Dalışı bitir" (Enter). |
+| Bağlamsal eylem | Alt ortada büyük düğme: teknede "Suya atla" / kıyıda "Suya gir", yüzeyde bitirilebilirken "Dalışı bitir" (Enter). Suya girmeden dalış bilgisayarına en az 1,5 sn bakmak zorunlu (masaüstünde de); o zamana kadar düğme yok ve Bilgisayar düğmesi yanıp söner. |
 | Çoklu dokunma | Anlık düğmeler `click` yerine `pointerup` ile çalışır: tarayıcı başka bir parmak ekrandayken `click` üretmediği için joystick basılıyken de Eşitle, fener, harita, tablet çalışır. |
 | Küçük düğmeler | Sağ üstte: zaman hızlandırma (basılı tut, T), mini harita (M), dalış tableti (R, rota varsa), fener (F), duraklat (Esc). |
 | HUD | Durum kümesi (derinlik, BC, hava, kulak) sol üstte, mini harita altında; komut balonu alt ortada, klavye harfleri gizli. Dalış tableti sağdaki düğme kümesinin solunda, tam boy; uzun rota parmakla kaydırılır, bilek kalkınca gizlenir. |
