@@ -132,7 +132,9 @@ const GRASS_LOD = [10, 24];
 // Su üstünde (editörün genel görünümü, tekne) sis yok: daha uzak eşikler ve yaprak sayısı hiç azalmaz (yalnız şerit parçası).
 const GRASS_LOD_AIR = [25, Infinity];
 const ROCK_LOD_AIR = [45];
-const TERRAIN_CHUNK = 32;   // su altı arazi parçası (hücre; ~30-40 m)
+const TERRAIN_CHUNK = 32;
+const SHELL_TILE = 24;      // Posidonia halısı döşemesi (hücre)
+const SHELL_DENSITY = 22;   // halı yaprak hücresi sıklığı (1/m); gölgelendiricideki shDens   // su altı arazi parçası (hücre; ~30-40 m)
 const ROCK_LOD = [16];
 // Büyük yapılar: dik durur, birden çok çarpışma küresi (yerel [x, y, z, r], ölçek 1) ve en alçak taban noktasına oturur
 const STRUCT_SPHERES = (() => {
@@ -578,35 +580,48 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // Posidonia halısı: çayırlı hücrelerden zemin kopyası; 16 katman, yoğunluk katmanı yaprak sıklığını belirler
   const SHELLS = Q.shells;   // görüntü kalitesine göre (js/quality.js)
-  const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shell: { height: 0.55, density: 22 } });   // öne itme: alt katman zeminle çakışıp titremez
-  let shellMesh = null;
+  const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shell: { height: 0.55, density: SHELL_DENSITY } });   // öne itme: alt katman zeminle çakışıp titremez
+  // Halı döşemelere bölünür: uzak döşemede (yaprak hücresi piksel altı) gölgelendiricinin uzak dalı yalnız en alt katmanı
+  // (shLayer ≤ 0,07) çizer, üsttekiler atılır. Bu döşemelerde o katmanlar hiç çizilmez (instance sayısı kısılır): görüntü aynı,
+  // katman başına tüm halı alanının taranıp atılması kalkar. Bkz. updateLod.
+  let shellTiles = [];
+  const SHELL_FAR_LAYERS = Array.from({ length: SHELLS }, (_, k) => (k + 1) / SHELLS).filter((v) => v <= 0.07).length;
   const buildShells = () => {
-    if (shellMesh) { group.remove(shellMesh); shellMesh.geometry.dispose(); shellMesh.dispose(); shellMesh = null; }
+    for (const t of shellTiles) { group.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.dispose(); }
+    shellTiles = [];
     if (!map) return;
-    const tnn = tg.attributes.normal, remap = new Int32Array(N * N).fill(-1);
-    const pos = [], nor = [], gr = [], idx = [];
-    const vid = (k) => {
-      if (remap[k] < 0) { remap[k] = gr.length; pos.push(tp.getX(k), tp.getY(k), tp.getZ(k)); nor.push(tnn.getX(k), tnn.getY(k), tnn.getZ(k)); gr.push(GR[k]); }
-      return remap[k];
-    };
+    const tnn = tg.attributes.normal;
+    const layerAttr = new THREE.InstancedBufferAttribute(Float32Array.from({ length: SHELLS }, (_, k) => (k + 1) / SHELLS), 1);
+    const tiles = new Map();
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
       if (Math.max(GR[a], GR[b], GR[c], GR[d]) < 0.04) continue;
-      idx.push(vid(a), vid(c), vid(b), vid(b), vid(c), vid(d));
+      const key = Math.floor(i / SHELL_TILE) + ',' + Math.floor(j / SHELL_TILE);
+      let t = tiles.get(key);
+      if (!t) tiles.set(key, (t = { remap: new Map(), pos: [], nor: [], gr: [], idx: [] }));
+      const vid = (k) => {
+        let v = t.remap.get(k);
+        if (v === undefined) { v = t.gr.length; t.remap.set(k, v); t.pos.push(tp.getX(k), tp.getY(k), tp.getZ(k)); t.nor.push(tnn.getX(k), tnn.getY(k), tnn.getZ(k)); t.gr.push(GR[k]); }
+        return v;
+      };
+      t.idx.push(vid(a), vid(c), vid(b), vid(b), vid(c), vid(d));
     }
-    if (!idx.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('shGr', new THREE.Float32BufferAttribute(gr, 1));
-    g.setAttribute('shLayer', new THREE.InstancedBufferAttribute(Float32Array.from({ length: SHELLS }, (_, k) => (k + 1) / SHELLS), 1));
-    g.setIndex(idx);
-    g.computeBoundingSphere();
-    g.boundingSphere.radius += 1;
-    shellMesh = new THREE.InstancedMesh(g, shellGrassMat, SHELLS);
-    shellMesh.userData.layer = 'grass';
-    shellMesh.receiveShadow = true;
-    group.add(shellMesh);
+    for (const t of tiles.values()) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(t.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(t.nor, 3));
+      g.setAttribute('shGr', new THREE.Float32BufferAttribute(t.gr, 1));
+      g.setAttribute('shLayer', layerAttr);
+      g.setIndex(t.idx);
+      g.computeBoundingSphere();
+      g.boundingSphere.radius += 1;
+      g.computeBoundingBox();
+      const mesh = new THREE.InstancedMesh(g, shellGrassMat, SHELLS);
+      mesh.userData.layer = 'grass';
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      shellTiles.push({ mesh, box: g.boundingBox.clone().expandByScalar(1) });
+    }
   };
   buildShells();
 
@@ -829,7 +844,14 @@ export function buildWorld(siteKey, scene, map = null) {
     setTiledInstances(enabled) { tiledInstances.visible = enabled; wideInstances.visible = !enabled; },
     /** Uzaklığa göre detay: döşemenin (ya da genel görünümde tüm grubun) en yakın noktası eşiklerin ötesindeyse
      *  seyrek geometri. Su altında sis nedeniyle yakın eşikler, su üstünde uzak eşikler. */
-    updateLod(pos, under) {
+    updateLod(pos, under, pxAngle = 0) {
+      // Halı: döşemenin en yakın noktasında bile piksel başına > 0,45 yaprak hücresi düşüyorsa gölgelendirici uzak dala geçer
+      // ve yalnız en alt katman(lar)ı çizer. Güvenli pay: dik yamaçta xz türevi en az ~0,7 kat, ekran köşesinde piksel açısı
+      // ~0,55 kat küçülür; 0,45 / (0,7 × 0,55) ≈ 1,2.
+      for (const t of shellTiles) {
+        const far = pxAngle > 0 && SHELL_DENSITY * t.box.distanceToPoint(pos) * pxAngle > 1.2;
+        t.mesh.count = far ? SHELL_FAR_LAYERS : SHELLS;
+      }
       for (const t of lodTiles) {
         if (!t.mesh.parent?.visible) continue;
         const near = under ? t.near : t.air, d = t.box.distanceToPoint(pos);

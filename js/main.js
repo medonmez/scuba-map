@@ -975,7 +975,8 @@ function renderScene(dt) {
   const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)
     * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect) < world.map.size * 0.3;
   world.setTiledInstances(under || narrow);
-  world.updateLod(camera.position, under);
+  // Piksel başına açı (radyan): halının uzak döşemelerinde katman kısmak için
+  world.updateLod(camera.position, under, 2 * Math.tan(camera.fov * Math.PI / 360) / renderer.getDrawingBufferSize(_v2).y);
   world.setTerrainChunks(under);   // su altında uzak Posidonia/kaya döşemeleri seyrek geometriyle
 
   const k = site.kAbs;
