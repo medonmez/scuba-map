@@ -2442,9 +2442,9 @@ export function createEditor(engine) {
   function doAct(act, b = null) {
     const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
     if (!map && MAP_ACTS.has(act)) return;
-    if (isMobile && (act === 'test' || act === 'menu')) return;   // mobilde simülasyon yok
+    if (isMobile && act === 'test') return;   // mobilde simülasyona yalnız ana ekrandan girilir
     switch (act) {
-      case 'menu': return engine.exitToMenu();
+      case 'menu': if (isMobile) enterFullscreen(); return engine.exitToMenu();
       case 'drawerTools': return toggleDrawer('tools');
       case 'drawerPanel': return toggleDrawer('panel');
       case 'panelPin': return togglePanelPin();
@@ -2866,7 +2866,7 @@ export function createEditor(engine) {
     add('Dosya', 'Yeni harita…', () => confirmLeave(newDialog));
     add('Dosya', 'Haritalar…', () => confirmLeave(openDialog));
     add('Dosya', 'Bilgisayardan yükle (.json)…', () => $('#edFile', root).click());
-    if (!map && !isMobile) add('Dalış', 'Simülasyona git', () => engine.exitToMenu());
+    if (!map) add('Dalış', 'Simülasyona git', () => doAct('menu'));
     add('Yardım', 'Klavye kısayolları', shortcutsDialog, '?');
     if (map) add('Yardım', 'Gezinme rehberi', () => showOnboarding(true));
     for (const m of mapList) if (m.id !== map?.id) add('Harita', m.name, () => openById(m.id), m.official ? M.regionLabel(m.region) : 'Çalışmalarım');
@@ -2994,6 +2994,7 @@ export function createEditor(engine) {
       <div class="ew-cols">
         <div class="ew-side">
           <h2>Başlat</h2>
+          ${isMobile ? `<button class="ew-act ew-sim" data-act="menu">${ico(ICON.diver)}<span><b>Simülasyona git</b><small>${GAME_NAME} dalış simülasyonu · yatay ekranda</small></span></button>` : ''}
           <button class="ew-act" data-act="new">${ico(ICON.plus)}<span><b>Yeni harita</b><small>Boş ya da şablondan</small></span></button>
           <button class="ew-act" data-act="import">${ico(ICON.upload)}<span><b>Bilgisayardan yükle</b><small>.json dosyası, sürükle-bırak da olur</small></span></button>
           <h2>Son açılanlar</h2>
