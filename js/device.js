@@ -1,4 +1,4 @@
-// Cihaz türü. Telefon ve tablet (klavye bağlı iPad dahil) mobil sayılır: simülasyon yok, dokunmaya
+// Cihaz türü. Telefon ve tablet (klavye bağlı iPad dahil) mobil sayılır: simülasyon dokunmatik ve yalnız yatay, dokunmaya
 // uyarlanmış editör. Masaüstünde denemek için adrese ?mobil ekle (oturum boyunca kalır, ?mobil=0 kapatır).
 const ua = navigator.userAgent;
 export const isIPad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

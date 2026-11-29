@@ -84,7 +84,9 @@ export function createMenu(opts) {
   const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause'];
   let cur = null, back = null, list = null, siteMode = 'start';
 
-  const nav = (html) => { $('navHints').innerHTML = html; };
+  const M = !!opts.mobile;   // dokunmatik: klavye ipuçları gizli, satırlara dokunulur
+  const nav = (html) => { $('navHints').innerHTML = M ? '' : html; };
+  if (M) $('toEditor').querySelector('b').textContent = 'Ana Ekrana Dön';
   const K = (k) => `<span class="key">${k}</span>`;
 
   function show(name) {
@@ -170,7 +172,7 @@ export function createMenu(opts) {
       },
       { label: SITES[cfg.site]?.shore ? 'Kıyıya İn' : 'Tekneye Çık', action: () => { opts.save(); opts.onStart(); } },
     ], sfx);
-    list.focus(5, true);
+    list.focus(list.items.length - 1, true);   // son satır: Tekneye çık / Kıyıya in
     $('gearSite').textContent = SITES[cfg.site].name;
     nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('←')}${K('→')} Değiştir &nbsp; ${K('Enter')} Onayla &nbsp; ${K('Esc')} Geri`);
   }
@@ -183,13 +185,14 @@ export function createMenu(opts) {
     const bar = (v, n = 10) => `<span class="pips">${'<i class="on"></i>'.repeat(v)}${'<i></i>'.repeat(n - v)}</span>`;
     const changed = () => { opts.onPrefs(); opts.save(); };
     list = new List($('settingsList'), [
-      { label: 'Fare hassasiyeti', choice: true, display: () => bar(prefs.sens), change: (d) => { prefs.sens = Math.max(1, Math.min(10, prefs.sens + d)); changed(); } },
+      { label: M ? 'Bakış hassasiyeti' : 'Fare hassasiyeti', choice: true, display: () => bar(prefs.sens), change: (d) => { prefs.sens = Math.max(1, Math.min(10, prefs.sens + d)); changed(); } },
       { label: 'Dikey eksen', choice: true, display: () => (prefs.invertY ? 'Ters' : 'Normal'), change: () => { prefs.invertY = !prefs.invertY; changed(); } },
       { label: 'Ses', choice: true, display: () => bar(prefs.volume), change: (d) => { prefs.volume = Math.max(0, Math.min(10, prefs.volume + d)); changed(); } },
       { label: 'Yüzerlilik yardımı', choice: true, display: () => onOff(prefs.assist), change: () => { prefs.assist = !prefs.assist; changed(); } },
       { label: 'Mini harita', choice: true, display: () => onOff(prefs.minimap), change: () => { prefs.minimap = !prefs.minimap; changed(); } },
       { label: 'İpuçları', choice: true, display: () => onOff(prefs.hints), change: () => { prefs.hints = !prefs.hints; changed(); } },
-      { label: 'Görüntü kalitesi', choice: true, display: () => ({ low: 'Düşük', med: 'Orta', high: 'Yüksek' })[prefs.quality], change: (d) => { prefs.quality = cycle(['low', 'med', 'high'], prefs.quality, d); changed(); } },
+      M ? { label: 'Görüntü kalitesi', choice: true, display: () => ({ low: 'Düşük', med: 'Orta', high: 'Yüksek' })[prefs.mquality], change: (d) => { opts.setMobileQuality(cycle(['low', 'med', 'high'], prefs.mquality, d)); } }
+        : { label: 'Görüntü kalitesi', choice: true, display: () => ({ low: 'Düşük', med: 'Orta', high: 'Yüksek' })[prefs.quality], change: (d) => { prefs.quality = cycle(['low', 'med', 'high'], prefs.quality, d); changed(); } },
       { label: 'Geri', action: () => back() },
     ], sfx);
     nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('←')}${K('→')} Değiştir &nbsp; ${K('Esc')} Geri`);
@@ -221,6 +224,18 @@ export function createMenu(opts) {
   $('sitePrev').onclick = () => stepSite(-1);
   $('siteNext').onclick = () => stepSite(1);
   $('siteGo').onclick = confirmSite;
+  // Dokunmatik: dalış noktası ekranında yatay kaydırma noktayı değiştirir
+  {
+    let sx = null, sy = 0;
+    const el = $('s-sites');
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button')) { sx = e.clientX; sy = e.clientY; } });
+    el.addEventListener('pointerup', (e) => {
+      if (sx === null) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      sx = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) stepSite(dx < 0 ? 1 : -1);
+    });
+  }
   $('toEditor').onclick = () => { sfx('back'); opts.onEditor(); };
   document.querySelectorAll('[data-back]').forEach((b) => (b.onclick = () => { sfx('back'); back?.(); }));
 
