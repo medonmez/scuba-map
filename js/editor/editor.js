@@ -460,6 +460,8 @@ export function createEditor(engine) {
             <button role="menuitem" data-quality="high"><b>Yüksek</b><small>Tam çözünürlük, gölgeler, sık Posidonia</small></button>
             <button role="menuitem" data-quality="med"><b>Orta</b><small>Önerilen: akıcı ve net</small></button>
             <button role="menuitem" data-quality="low"><b>Düşük</b><small>Eski cihazlar ve pil tasarrufu: gölge yok</small></button>
+            <div class="ed-msep">Ölçüm</div>
+            <button role="menuitem" data-perf="1"><b>Performans sayacı</b><small>Kare hızı, üçgen ve çizim sayısı · aç/kapat</small></button>
           </div>
         </div>
         <button class="ed-ico ed-barhide ed-mapbar ed-monly" data-act="barHide" title="Çubuğu gizle: harita tam ekran" aria-label="Üst çubuğu gizle">${ico(ICON.chevUp)}</button>
@@ -2414,6 +2416,7 @@ export function createEditor(engine) {
     if (b.dataset.ctx) return ctxAction(b.dataset.ctx, b.dataset.id);
     if (b.dataset.layer) return toggleLayer(b.dataset.layer);
     if (b.dataset.cstep !== undefined) return setContourStep(+b.dataset.cstep);
+    if (b.dataset.perf) { closeMenu(); return toast(engine.togglePerf() ? 'Performans sayacı açık' : 'Performans sayacı kapalı'); }
     if (b.dataset.quality) { closeMenu(); engine.setQuality(b.dataset.quality); return toast(`Görüntü kalitesi: ${b.querySelector('b').textContent}`); }
     if (b.dataset.hist !== undefined) return jumpHistory(+b.dataset.hist);
     if (b.dataset.openmap) return openById(b.dataset.openmap);
@@ -2856,6 +2859,7 @@ export function createEditor(engine) {
       add('Kamera', 'Üstten bak', topView, 'T'); add('Kamera', 'Haritayı ortala', () => frameCamera(), 'F');
       add('Kamera', 'Uçuş modu', toggleFly, 'G'); add('Kamera', 'Su altı bakışı', () => (diverPrev ? exitDiver() : enterDiver()), 'H');
       add('Kamera', 'Mini harita aç/kapat', () => doAct('mini'), 'N');
+      add('Görünüm', 'Performans sayacı aç/kapat', () => toast(engine.togglePerf() ? 'Performans sayacı açık' : 'Performans sayacı kapalı'));
       add('Düzen', 'Geri al', () => doUndo(false), `${MOD}Z`); add('Düzen', 'Yinele', () => doUndo(true), `${MOD}⇧Z`);
       for (const [k, l] of LAYERS) add('Katman', `${l}: ${layers[k] ? 'gizle' : 'göster'}`, () => toggleLayer(k));
     }

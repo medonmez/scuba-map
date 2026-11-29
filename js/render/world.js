@@ -118,10 +118,10 @@ for (const k of ['wallrock', 'arch', 'tunnel']) PALETTES[k] = PALETTES.rock;
 const COLLIDE = { branching: [0.55, 0.4], table: [0.9, 0.4], brain: [0.55, 0.15], fan: [0.5, 0.6], sponge: [0.4, 0.45], soft: [0.35, 0.25], rock: [0.85, 0.1], boulder: [0.85, 0.1], slab: [1.0, 0.05], amphora: [0.3, 0.2], pinna: [0.15, 0.3], anchor: [0.55, 0.12], column: [0.5, 0.22], ribs: [1.0, 0.3] };
 const STONE = new Set(['rock', 'boulder', 'slab']);
 const ROCKY = new Set(['rock', 'boulder', 'slab', 'wallrock', 'arch', 'tunnel']);
-const ROCK_TILE_SIZE = 56;
-const GRASS_TILE_SIZE = 48;
-const ROCK_TILE_MIN_TRIANGLES = 150000;
-const GRASS_TILE_MIN_TRIANGLES = 250000;
+const ROCK_TILE_SIZE = 24;
+const GRASS_TILE_SIZE = 24;
+const ROCK_TILE_MIN_TRIANGLES = 40000;
+const GRASS_TILE_MIN_TRIANGLES = 40000;
 const GRASS_SWAY = 0.32;
 // Büyük yapılar: dik durur, birden çok çarpışma küresi (yerel [x, y, z, r], ölçek 1) ve en alçak taban noktasına oturur
 const STRUCT_SPHERES = (() => {
