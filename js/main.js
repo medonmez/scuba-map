@@ -1236,7 +1236,8 @@ function renderScene(dt) {
   }
   sun.target.updateMatrixWorld();
   const torchActive = torchOn && (state === 'dive' || state === 'boat');
-  torch.intensity = torchActive ? (night ? 95 : 60) : 0;
+  // Yakın alan çekirdeğiyle (water.js UW_LIGHT_CORE) birlikte: 0,5 m'de ~10, 3 m'de ~4,6, 6 m'de ~2,6 ışınım (eskiden 226 / 24 / 10); yakındaki canlı beyaza patlamaz, rengi ve deseni görünür
+  torch.intensity = torchActive ? (night ? 30 : 20) : 0;
   post.uniforms.uTorch.value = torchActive && under ? (night ? 1.35 : 0.7) : 0;
 
   snow.uniforms.uCam.value.copy(camera.position);
@@ -1252,6 +1253,10 @@ function renderScene(dt) {
   bubbles.uniforms.uPx.value = pxScale;
   bubbles.uniforms.uTime.value = t;
   silt.uniforms.uPx.value = pxScale;
+  // Kalkan tortu kendi ışığını yaymaz: gece karanlıkta neredeyse görünmez, yalnız fener konisinde parlar
+  silt.uniforms.uAmb.value = night ? 0.07 : 1;
+  silt.uniforms.uTorch.value = torchActive && under ? (night ? 1 : 0.45) : 0;
+  silt.uniforms.uCamDir.value.copy(_v3);
   if (biolum) {
     biolum.uniforms.uPx.value = pxScale;
     biolum.uniforms.uTorch.value = torchActive ? 1 : 0;

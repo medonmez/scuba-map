@@ -433,6 +433,30 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .ed-tg i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c8cbd0; transition: transform .12s; }
 .ed-tg.on i { background: var(--e-acc); }
 .ed-tg.on i::after { transform: translateX(12px); background: #fff; }
+/* Canlılar aracı: tür satırları */
+.ed-sp { margin: 2px -6px; padding: 2px 6px 4px; border-radius: 6px; }
+.ed-sp + .ed-sp { border-top: 1px solid var(--e-line); }
+.ed-sp.dim .ed-sp-nm b { color: var(--e-tx2); }
+.ed-sp .ed-tg { height: auto; min-height: 32px; text-align: left; gap: 8px; }
+.ed-sp .ed-chips { margin: 2px 0 4px; }
+.ed-sp-nm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.ed-sp-nm b { font-weight: 500; }
+.ed-sp-nm small { flex-basis: 100%; font-size: 10.5px; font-style: italic; color: var(--e-tx3); }
+.ed-sp-nm em { font: 500 9.5px var(--ui); font-style: normal; padding: 1px 5px; border-radius: 3px; text-transform: uppercase; letter-spacing: .03em; }
+.ed-sp-inv { color: #ffc98a; background: rgba(226,162,63,.16); }
+.ed-sp-ngt { color: #b9c6ff; background: rgba(120,140,255,.16); }
+.ed-sp-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font: 400 12.5px var(--ui); color: var(--e-tx); }
+.ed-sp-sum { flex-shrink: 0; font: 500 10.5px var(--ui); color: var(--e-tx3); }
+.ed-sp-sum.on { color: var(--e-acctx); }
+.ed-sp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; font: 400 11.5px var(--ui); color: var(--e-tx2); }
+.ed-sp-row b { color: var(--e-tx); font-weight: 600; }
+.ed-sp-step { display: inline-flex; align-items: center; gap: 6px; }
+.ed-sp-step b { min-width: 14px; text-align: center; }
+.ed-sp-step .ed-btn { width: 28px; justify-content: center; padding: 0; font-size: 14px; }
+.ed-sp-step .ed-btn:disabled { opacity: .35; }
+.ed-sp-locs { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 2px; }
+.ed-sp-locs button { padding: 3px 7px; border-radius: 4px; background: var(--e-bg2); font: 400 10.5px var(--mono, var(--ui)); color: var(--e-tx2); }
+.ed-sp-locs button:hover { background: var(--e-bg3); color: var(--e-tx); }
 .ed-wide { width: 100%; height: 28px; margin: 8px 0 2px; border-radius: 5px; background: var(--e-bg2); font: 500 12.5px var(--ui); color: var(--e-tx); }
 .ed-wide:hover { background: var(--e-bg3); }
 .ed-wide.ed-go { background: #192d35; color: #ebf7fa; display: flex; align-items: center; justify-content: center; gap: 10px; box-shadow: inset 0 0 0 1px rgba(95,224,240,.38); }

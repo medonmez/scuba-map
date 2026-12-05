@@ -1,6 +1,7 @@
 // Editör sağ ayar paneli, ölçüm ve kesit grafiği, katmanlar/geçmiş pencereleri, komut paleti ve kısayollar.
 import * as M from '../maps/core.js';
 import { isMobile } from '../device.js';
+import { SCHOOL_SPECIES, RESIDENTS, SCHOOL_LEVELS, RESIDENT_MAX, suggestSpecies, cleanSpeciesSel } from '../render/species.js';
 import {
   $, esc, clamp, trLow, MOD, ICON, ico, TOOLS, ALL_TOOLS, toolDef,
   SCULPT, PAINT, ANCHOR_TOOLS, MIX_LABELS, LAYERS, CONTOUR_PRESETS,
@@ -16,6 +17,52 @@ export function createPanels(ctx) {
     const cur = setType && sel.size ? new Set([...sel].map((o) => o.t)) : null;
     return `<div class="ed-objs">${Object.entries(groups).map(([g, items]) => `<span>${g}</span>${items.map(([k, l]) =>
       `<button ${setType ? 'data-settype' : 'data-obj'}="${k}" class="${(cur ? cur.has(k) : ctx.brush.objType === k) ? 'on' : ''}">${l}</button>`).join('')}`).join('')}</div>`;
+  }
+
+  // Canlılar aracı: genel ayarlar + sürü türleri (seviye) + yerleşik türler (otomatik adet + elle konanlar)
+  function lifePanel(map) {
+    const L = map.life, manual = !!L.species;
+    const sug = suggestSpecies(map);
+    const cur = manual ? cleanSpeciesSel(L.species) : sug;
+    const placed = {};
+    map.objects.forEach((o, i) => { if (RESIDENTS[o.t]) (placed[o.t] ||= []).push([o, i]); });
+    const name = (sp, extra = '') => `<span class="ed-sp-nm"><b>${esc(sp.name)}</b>${sp.invasive ? '<em class="ed-sp-inv">istilacı</em>' : ''}${sp.active === 'night' ? '<em class="ed-sp-ngt">gece</em>' : ''}<small>${esc(sp.latin)}${extra}</small></span>`;
+    const dimTitle = 'Bu bölge ve mevsimde pek görülmez; yine de açabilirsin';
+
+    let h = sec('Genel')
+      + `<div class="ed-lbl">Ekosistem profili</div>` + chips('ecosystem', [['auto', 'Otomatik', 'Haritanın bölgesine göre'], ['kas', 'Kaş', 'Akdeniz · sıcak su & yoğun istilacı'], ['bodrum', 'Bodrum', 'Ege · resif, batık ve pelajik'], ['ibrice', 'İbrice', 'Saros · Kuzey Ege, böcek & kalamar']], L.ecosystem || 'auto', 2)
+      + sl('fish', 'Sürü yoğunluğu', 0, 3, 0.1, L.fish, 'Tüm sürülerin balık sayısı çarpanı')
+      + sl('biolum', 'Gece biyolüminesans', 0, 2, 0.1, L.biolum ?? 1, 'Gece dalışında fener kapalıyken parlayan plankton yoğunluğu')
+      + (manual
+        ? note('<b>Elle düzenlendi.</b> Yalnız aşağıda açık olan türler gelir; bölge ya da tarih değişse de liste değişmez.', 'ok')
+          + `<button class="ed-wide" data-act="lifeReset">Öneriye dön</button>`
+        : note('<b>Otomatik.</b> Liste bölge ve mevsime göre öneriliyor (tarih ve su sıcaklığı <b>Su</b> aracından). Bir türü değiştirdiğin anda harita kendi listesini saklar.'));
+
+    const schools = Object.values(SCHOOL_SPECIES);
+    h += sec(`Sürüler · ${schools.filter((sp) => cur[sp.id] > 0).length}/${schools.length}`);
+    for (const sp of schools) {
+      const v = cur[sp.id], on = v > 0;
+      h += `<div class="ed-sp${sug[sp.id] ? '' : ' dim'}"${sug[sp.id] ? '' : ` title="${dimTitle}"`}>`
+        + toggle(`sptg:${sp.id}`, name(sp), on)
+        + (on ? chips(`splv:${sp.id}`, SCHOOL_LEVELS.slice(1).map((l) => [l.v, l.label]), v, 3) : '')
+        + `</div>`;
+    }
+
+    const res = Object.values(RESIDENTS);
+    h += sec(`Yerleşikler · ${res.filter((sp) => cur[sp.id] > 0 || placed[sp.id]).length}/${res.length}`);
+    for (const sp of res) {
+      const v = cur[sp.id], pl = placed[sp.id] || [];
+      h += `<div class="ed-sp${sug[sp.id] || pl.length ? '' : ' dim'}"${sug[sp.id] || pl.length ? '' : ` title="${dimTitle}"`}>`
+        + `<div class="ed-sp-hd">${name(sp)}<span class="ed-sp-sum${v + pl.length ? ' on' : ''}">${v + pl.length ? `${v + pl.length} birey` : 'yok'}</span></div>`
+        + `<div class="ed-sp-row"><span>Otomatik birey</span><span class="ed-sp-step">`
+        + `<button class="ed-btn" data-act="lifeStep" data-id="${sp.id}" data-d="-1" ${v > 0 ? '' : 'disabled'} aria-label="Azalt">−</button><b>${v}</b>`
+        + `<button class="ed-btn" data-act="lifeStep" data-id="${sp.id}" data-d="1" ${v < RESIDENT_MAX ? '' : 'disabled'} aria-label="Artır">+</button></span></div>`
+        + `<div class="ed-sp-row"><span>Elle konan: <b>${pl.length}</b></span><button class="ed-btn" data-act="lifePlace" data-id="${sp.id}" title="Yerleştir aracını bu türle aç">Yerleştir</button></div>`
+        + (pl.length ? `<div class="ed-sp-locs">${pl.map(([o, i]) => `<button data-act="lifeFocus" data-oi="${i}" title="Kamerayı bu bireye götür ve seç">x ${o.x.toFixed(0)} · z ${o.z.toFixed(0)} · ${(-M.baseHeight(map, o.x, o.z)).toFixed(0)} m</button>`).join('')}</div>` : '')
+        + `</div>`;
+    }
+    h += note('Elle konan bireyler tür kapalı olsa da dalışta görünür. Otomatik bireyler türün sevdiği zemin ve derinlikte rastgele yer alır.');
+    return h;
   }
 
   function panelHtml() {
@@ -200,15 +247,12 @@ export function createPanels(ctx) {
         <p class="ed-note">Dosya: <code>maps/${esc(map.id)}.json</code></p>`
         + sec('Zemin görünümü') + `<div class="ed-lbl">Kaya tonu</div>` + chips('rockTone', Object.entries(M.ROCK_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.rockTone)
         + sl('detail', 'Zemin ayrıntısı', 0, 2, 0.1, map.terrain.detail, 'Kum dalgacıkları ve kaya pürüzü')
-        + sec('Canlılar')
-        + `<div class="ed-lbl">Ekosistem profili</div>` + chips('ecosystem', [['auto', 'Otomatik', 'Haritanın bölgesine göre tür seçer'], ['kas', 'Kaş', 'Akdeniz · sıcak su & yoğun istilacı'], ['bodrum', 'Bodrum', 'Ege · resif, batık ve pelajik'], ['ibrice', 'İbrice', 'Saros · Kuzey Ege, böcek & kalamar']], map.life.ecosystem || 'auto', 2)
-        + sl('fish', 'Balık yoğunluğu', 0, 3, 0.1, map.life.fish)
-        + toggle('invasives', 'İstilacı türler (aslan, balon, sokar)', map.life.invasives !== false)
-        + toggle('turtle', 'Kaplumbağa (Caretta caretta)', map.life.turtle)
-        + sl('biolum', 'Gece biyolüminesans', 0, 2, 0.1, map.life.biolum ?? 1, 'Gece dalışında fener kapalıyken parlayan plankton yoğunluğu')
+        + sec('Sahne süsü')
         + toggle('farBoat', 'Uzakta demirli tekne (süs)', M.hasFarBoat(map))
         + sec('Özet') + `<dl class="ed-stats"><dt>Derinlik</dt><dd>${st.minDepth} – ${st.maxDepth} m</dd><dt>Ortalama</dt><dd>${st.meanDepth} m</dd><dt>Kaya</dt><dd>%${st.rockPct}</dd><dt>Posidonia</dt><dd>%${st.seagrassPct}</dd><dt>Nesne</dt><dd>${st.objectTotal}</dd></dl>`
         + (v.issues.length ? `<ul class="ed-issues">${v.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : note('Harita oynanabilir görünüyor.', 'ok'));
+    } else if (tool === 'life') {
+      h += lifePanel(map);
     } else if (tool === 'measure') {
       h += `<div id="edMeasure"></div>`;
     } else if (tool === 'ref') {

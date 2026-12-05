@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
+import * as SP from '../render/species.js';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
 import { isMobile, isPhone, enterFullscreen } from '../device.js';
 import {
@@ -475,9 +476,13 @@ export function createEditor(engine) {
     else if (k === 'detail') { map.terrain.detail = v; clearTimeout(waterTimer); waterTimer = setTimeout(() => world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]), 250); }
     else if (k === 'rockTone') { map.terrain.rockTone = v; rebuild(); }
     else if (k === 'fish') { map.life.fish = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
-    else if (k === 'turtle') { map.life.turtle = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250); }
-    else if (k === 'ecosystem') { map.life.ecosystem = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250); }
-    else if (k === 'invasives') { map.life.invasives = !!v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250); }
+    else if (k === 'ecosystem') { map.life.ecosystem = v; lifeChanged(); }
+    else if (k.startsWith('sptg:') || k.startsWith('splv:')) {
+      const id = k.slice(5), sp = lifeSel();
+      if (k.startsWith('splv:')) sp[id] = +v;
+      else sp[id] = v ? Math.max(1, SP.suggestSpecies(map)[id] || (SP.RESIDENTS[id] ? 1 : 2)) : 0;
+      lifeChanged();
+    }
     else if (k === 'biolum') map.life.biolum = v;
     else if (k === 'farBoat') { map.farBoat = !!v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
     else if (k === 'kind' || k === 'description') map[k] = v;
@@ -488,6 +493,21 @@ export function createEditor(engine) {
       if (sunChanged || ['sunElev', 'sunAz', 'waves', 'particles'].includes(k)) { clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 450); }
     }
     setMeta();
+  }
+
+  // ------------------------------------------------------------------ canlılar
+  // İlk elle değişiklikte öneri listesi haritaya kopyalanır; eski turtle/invasives bayrakları listeye geçmiş olur.
+  function lifeSel() {
+    if (!map.life.species) {
+      map.life.species = SP.suggestSpecies(map);
+      delete map.life.turtle; delete map.life.invasives;
+    }
+    return map.life.species;
+  }
+  function lifeChanged() {
+    dirty = true; setMeta();
+    if (tool === 'life') renderPanel();
+    clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250);
   }
 
   // ------------------------------------------------------------------ sahne
@@ -1630,6 +1650,15 @@ export function createEditor(engine) {
       case 'flyExit': return diverPrev ? exitDiver() : exitFly();
       case 'mApply': case 'mUndoPt': case 'mCancel': return mobileEdit(act);
       case 'palette': return openPalette();
+      case 'lifeReset': delete map.life.species; delete map.life.turtle; delete map.life.invasives; toast('Canlı listesi bölge ve mevsim önerisine döndü'); return lifeChanged();
+      case 'lifeStep': { const id = b.dataset.id, s = lifeSel(); s[id] = clamp((s[id] || 0) + +b.dataset.d, 0, SP.RESIDENT_MAX); return lifeChanged(); }
+      case 'lifePlace': brush.objType = b.dataset.id; savePrefs(); setTool('place'); return toast(`${M.OBJECTS[b.dataset.id]?.label || 'Canlı'}: haritaya tıklayarak yerleştir`);
+      case 'lifeFocus': {
+        const o = map.objects[+b.dataset.oi];
+        if (!o) return;
+        setTool('select'); sel = new Set([o]); focusOn(o.x, o.z, 14); renderPanel();
+        return;
+      }
       case 'draftRestore': return restoreDraft();
       case 'draftDrop': return clearDraft().then(renderWelcome);
       case 'keys': return shortcutsDialog();

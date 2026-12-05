@@ -79,7 +79,7 @@ class School {
       const juv = sp.id === 'papaz' && i % 6 === 0;
       this.scale[i] = sp.size * (juv ? 0.62 + rnd() * 0.18 : 0.82 + rnd() * 0.36);
       const v = 0.9 + rnd() * 0.18;
-      if (juv) this.mesh.setColorAt(i, c.setRGB(0.45 * v, 0.95 * v, 1.85 * v));
+      if (juv) this.mesh.setColorAt(i, c.setRGB(0.5 * v, 0.95 * v, 1.4 * v));   // >1.4 fener altında beyaza patlar
       else this.mesh.setColorAt(i, c.setRGB(v, v, v));
     }
     this.m4 = new THREE.Matrix4();
@@ -575,26 +575,21 @@ export function buildLife(siteKey, scene, world) {
     for (const r of residents) r.dispose();
     residents = [];
     const lrnd = mulberry32(411 + (map.seed || 1));
-    let hasPlacedTurtle = false;
     for (const o of map.objects) {
       const sp = RESIDENTS[o.t];
       if (!sp) continue;
-      if (sp.id === 'caretta') hasPlacedTurtle = true;
       residents.push(new ResidentActor(residentsGroup, sp, { x: o.x, z: o.z, rot: o.r || 0, scale: o.s || 1, placed: true }, H, lrnd));
     }
-    // Haritada eksik kalan tipik bölge türlerinden 1-2 doğal bölgeci canlı
-    for (const ar of plan.autoResidents) {
+    // Otomatik bireyler: elle seçilen listedeki adet ya da bölgeye yakışan tipik türler (Caretta dahil)
+    // (plan her seferinde yeniden üretilir: editörde elle konan canlılar değişmiş olabilir)
+    for (const ar of buildEcosystemPlan(map).autoResidents) {
       const sp = RESIDENTS[ar.species];
       if (!sp) continue;
       for (let k = 0; k < ar.count; k++) {
         const [x, z] = pickPoint(ar.habitat, ar.depth);
-        residents.push(new ResidentActor(residentsGroup, sp, { x, z, rot: lrnd() * Math.PI * 2, scale: 0.85 + lrnd() * 0.35, placed: false }, H, lrnd));
+        const scale = sp.id === 'caretta' ? 0.9 + lrnd() * 0.2 : 0.85 + lrnd() * 0.35;
+        residents.push(new ResidentActor(residentsGroup, sp, { x, z, rot: lrnd() * Math.PI * 2, scale, placed: false }, H, lrnd));
       }
-    }
-    // Kaplumbağa: harita ayarında açıksa ve elle yerleştirilmediyse 1 Caretta caretta
-    if (map.life?.turtle && !hasPlacedTurtle) {
-      const [x, z] = pickPoint('open', [3, 25]);
-      residents.push(new ResidentActor(residentsGroup, RESIDENTS.caretta, { x, z, rot: lrnd() * Math.PI * 2, scale: 1.0, placed: false }, H, lrnd));
     }
     residentsGroup.visible = residentsVisible;
   };
@@ -930,16 +925,26 @@ export class Silt {
     this.sizeAttr = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
     this.alphaAttr = new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.posAttr); g.setAttribute('size', this.sizeAttr); g.setAttribute('alpha', this.alphaAttr);
-    this.uniforms = { uPx: { value: 600 }, uColor: { value: new THREE.Color(0.25, 0.25, 0.2) } };
+    // uAmb: ortam ışığı çarpanı (gündüz 1, gece ~0) · uTorch/uCamDir: fener konisi (kar parçacıklarıyla aynı koni)
+    this.uniforms = {
+      uPx: { value: 600 }, uColor: { value: new THREE.Color(0.25, 0.25, 0.2) },
+      uAmb: { value: 1 }, uTorch: { value: 0 }, uCamDir: { value: new THREE.Vector3(0, 0, -1) },
+    };
     const m = new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       vertexShader: /* glsl */`
-        attribute float size; attribute float alpha; uniform float uPx; varying float vA;
+        attribute float size; attribute float alpha; uniform float uPx; uniform float uTorch; uniform vec3 uCamDir;
+        varying float vA; varying float vT;
         void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-          float d = max(-mv.z, 0.1); gl_PointSize = clamp(size * uPx / d, 0.0, 400.0); vA = alpha * smoothstep(25.0, 5.0, d); }`,
+          float d = max(-mv.z, 0.1); gl_PointSize = clamp(size * uPx / d, 0.0, 400.0); vA = alpha * smoothstep(25.0, 5.0, d);
+          vec3 rel = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
+          float c = dot(normalize(rel), uCamDir);
+          vT = uTorch * smoothstep(0.88, 0.97, c) * smoothstep(14.0, 1.5, length(rel)); }`,
       fragmentShader: /* glsl */`
-        uniform vec3 uColor; varying float vA;
-        void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.0, r); a *= a * vA; gl_FragColor = vec4(uColor, a); }`,
+        uniform vec3 uColor; uniform float uAmb; varying float vA; varying float vT;
+        void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.0, r); a *= a * vA;
+          vec3 col = uColor * uAmb + vec3(0.62, 0.6, 0.54) * vT;
+          gl_FragColor = vec4(col, a * clamp(uAmb + vT * 1.4, 0.18, 1.0)); }`,
     });
     this.points = new THREE.Points(g, m);
     this.points.frustumCulled = false;

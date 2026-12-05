@@ -279,12 +279,42 @@ export function resolveEcosystem(map) {
   return { region, month, warmth, season: warmth >= 0.55 ? 'warm' : 'cool', invasives, biolum };
 }
 
-/** Verilen harita için bölgeye ve mevsime göre sürü + otomatik yerleşik canlı planını üretir. */
-export function buildEcosystemPlan(map) {
-  const eco = resolveEcosystem(map);
-  const dens = map?.life?.fish ?? 1;
-  if (dens <= 0) return { eco, schools: [], autoResidents: [] };
+// ---------------------------------------------------------------------------
+// Tür seçimi (map.life.species): editördeki Canlılar aracının elle düzenlenen listesi.
+// Yoksa harita tamamen otomatiktir (bölge + mevsim önerisi). Varsa yalnız listedeki türler gelir:
+//   sürü türleri  → 0 kapalı, 1 az, 2 normal, 3 çok (SCHOOL_LEVELS çarpanı)
+//   yerleşikler   → haritaya elle konanlara ek olarak üretilen otomatik birey sayısı (0–RESIDENT_MAX)
+export const SCHOOL_LEVELS = [
+  { v: 0, label: 'Yok', mul: 0 },
+  { v: 1, label: 'Az', mul: 0.5 },
+  { v: 2, label: 'Normal', mul: 1 },
+  { v: 3, label: 'Çok', mul: 1.8 },
+];
+export const RESIDENT_MAX = 5;
 
+/** map.life.species'i temizler: bilinen türler, tam sayı seviyeler. Geçersizse null (otomatik). */
+export function cleanSpeciesSel(sel) {
+  if (!sel || typeof sel !== 'object' || Array.isArray(sel)) return null;
+  const out = {};
+  for (const id of Object.keys(SCHOOL_SPECIES)) {
+    const v = Math.round(Number(sel[id]));
+    out[id] = Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 0;
+  }
+  for (const id of RESIDENT_IDS) {
+    const v = Math.round(Number(sel[id]));
+    out[id] = Number.isFinite(v) ? Math.max(0, Math.min(RESIDENT_MAX, v)) : 0;
+  }
+  return out;
+}
+
+function placedCounts(map) {
+  const c = {};
+  for (const o of map?.objects || []) if (RESIDENTS[o.t]) c[o.t] = (c[o.t] || 0) + 1;
+  return c;
+}
+
+// Otomatik (öneri) plan: bölge + mevsim ağırlığı; eski haritaların turtle/invasives bayrakları da burada okunur.
+function autoPlan(map, eco, dens) {
   const schools = [];
   for (const sp of Object.values(SCHOOL_SPECIES)) {
     if (sp.invasive && !eco.invasives) continue;
@@ -294,11 +324,64 @@ export function buildEcosystemPlan(map) {
     const seasonW = 1 - Math.abs(eco.warmth - sp.warmBias) * (sp.invasive ? 0.65 : 0.35);
     const weight = regW * Math.max(0.25, seasonW);
     if (weight < 0.24) continue;
+    schools.push({ sp, weight });
+  }
+
+  // Haritada elle yerleştirilmiş türler eksikse bölgeye yakışan 1-2 doğal bölgeci canlı
+  const placed = placedCounts(map);
+  const residents = [];
+  for (const r of Object.values(RESIDENTS)) {
+    if (r.id === 'caretta') {
+      // Kaplumbağa: eski haritalarda life.turtle:false ile kapatılabilir; elle konmuşsa tekrar etmez
+      if (map?.life?.turtle !== false && !placed.caretta) residents.push({ sp: r, count: 1 });
+      continue;
+    }
+    if (r.invasive && !eco.invasives) continue;
+    if (placed[r.id]) continue;
+    const regW = r.regions[eco.region] ?? 0.4;
+    if (regW < 0.45) continue;
+    const seasonW = 1 - Math.abs(eco.warmth - r.warmBias) * (r.invasive ? 0.6 : 0.25);
+    if (regW * seasonW < 0.4) continue;
+    residents.push({ sp: r, count: regW >= 0.9 && dens >= 1 ? 2 : 1 });
+  }
+  return { schools, residents };
+}
+
+/** Bölge + mevsim önerisini Canlılar aracının seviye listesine çevirir (map.life.species biçiminde). */
+export function suggestSpecies(map) {
+  const eco = resolveEcosystem(map);
+  const { schools, residents } = autoPlan(map, eco, map?.life?.fish ?? 1);
+  const out = cleanSpeciesSel({});
+  for (const s of schools) out[s.sp.id] = s.weight >= 0.6 ? 2 : 1;
+  for (const r of residents) out[r.sp.id] = r.count;
+  return out;
+}
+
+/** Verilen harita için bölgeye ve mevsime göre (ya da elle seçilen listeye göre) sürü + otomatik yerleşik canlı planını üretir. */
+export function buildEcosystemPlan(map) {
+  const eco = resolveEcosystem(map);
+  const dens = map?.life?.fish ?? 1;
+  const sel = cleanSpeciesSel(map?.life?.species);
+  eco.manual = !!sel;
+
+  let schoolItems, residentItems;
+  if (sel) {
+    schoolItems = Object.values(SCHOOL_SPECIES)
+      .filter((sp) => sel[sp.id] > 0)
+      .map((sp) => ({ sp, weight: SCHOOL_LEVELS[sel[sp.id]].mul }));
+    residentItems = Object.values(RESIDENTS)
+      .filter((r) => sel[r.id] > 0)
+      .map((r) => ({ sp: r, count: sel[r.id] }));
+  } else {
+    const a = autoPlan(map, eco, dens);
+    schoolItems = a.schools; residentItems = a.residents;
+  }
+
+  const schools = dens <= 0 ? [] : schoolItems.map(({ sp, weight }) => {
     const base = sp.school;
-    const count = Math.max(1, Math.round(base.count * dens * weight));
-    schools.push({
+    return {
       species: sp.id,
-      count,
+      count: Math.max(1, Math.round(base.count * dens * weight)),
       above: base.above,
       spread: base.spread,
       range: base.range,
@@ -308,29 +391,8 @@ export function buildEcosystemPlan(map) {
       depth: sp.depth,
       active: sp.active,
       weight: +weight.toFixed(2),
-    });
-  }
-
-  // Haritada elle yerleştirilmiş türleri say: eksikse bölgeye yakışan 1'er doğal bölgeci canlı üret
-  const placedCounts = {};
-  for (const o of map?.objects || []) if (RESIDENTS[o.t]) placedCounts[o.t] = (placedCounts[o.t] || 0) + 1;
-
-  const autoResidents = [];
-  for (const r of Object.values(RESIDENTS)) {
-    if (r.id === 'caretta') continue; // kaplumbağa ayrıca life.turtle ile kontrol edilir
-    if (r.invasive && !eco.invasives) continue;
-    if (placedCounts[r.id]) continue;
-    const regW = r.regions[eco.region] ?? 0.4;
-    if (regW < 0.45) continue;
-    const seasonW = 1 - Math.abs(eco.warmth - r.warmBias) * (r.invasive ? 0.6 : 0.25);
-    if (regW * seasonW < 0.4) continue;
-    autoResidents.push({
-      species: r.id,
-      count: regW >= 0.9 && dens >= 1 ? 2 : 1,
-      habitat: r.habitat,
-      depth: r.depth,
-    });
-  }
-
+    };
+  });
+  const autoResidents = residentItems.map(({ sp, count }) => ({ species: sp.id, count, habitat: sp.habitat, depth: sp.depth }));
   return { eco, schools, autoResidents };
 }

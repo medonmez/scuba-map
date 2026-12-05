@@ -41,6 +41,14 @@
 - **Tropik:** `coral_mix` ya da `reef_mix`, kayaya 3–5/100 m².
 - Toplam nesne sayısını 15 000'in altında tut. Tipik bir dalış noktası için 800–2000 yeterli.
 
+## Canlılar (`set_life`)
+
+- Editördeki **Canlılar** aracının (Sahne grubu, `Z`) karşılığıdır. Parametresiz `set_life id:"…"` mevcut listeyi ve bölge/mevsim önerisini gösterir.
+- **Varsayılan otomatiktir:** türler bölgeye (`ecosystem` ya da haritanın `region`'ı) ve mevsime (`set_water sun_date` + su sıcaklığı) göre seçilir. Gerçek nokta için önce bölge ve tarihi doğru ver, öneri çoğu zaman yeterlidir.
+- **Elle liste:** `species:{"papaz":3, "balon":0}` ilk seferde öneriyi kopyalar, verilenleri üstüne yazar. Sürü türleri seviye alır (0 yok, 1 az, 2 normal, 3 çok). Yerleşikler (`orfoz`, `muren`, `ahtapot`, `aslan`, `iskorpit`, `vatoz`, `bocek`, `caretta`) haritaya elle konanlara **ek** otomatik birey sayısı alır (0–5). `reset:true` öneriye döner.
+- Bilinen bir yuva varsa (ör. "orfoz şu kayanın altında") yerleşiği `place_objects` ile o konuma koy; elle konan birey tür kapalı olsa da görünür. Otomatik bireyler türün sevdiği zemin ve derinlikte rastgele yer alır.
+- `fish` (0–3) tüm sürülerin balık sayısı çarpanı, `biolum` (0–2) gece plankton parıltısıdır. Eski `turtle` / `invasives` bayrakları kalktı: Caretta ve istilacılar artık listede tür olarak açılıp kapanır.
+
 ## Su (`set_water`) ve bilgi (`set_info`)
 
 - **Akdeniz yazı:** `mediterranean`, görüş 25–40 m, yüzey 24–27 °C, dip 17–22 °C, termoklin 12–20 m.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../js/maps/core.js';
-import { SCHOOL_SPECIES, RESIDENTS, RESIDENT_IDS, resolveEcosystem, buildEcosystemPlan } from '../js/render/species.js';
+import { SCHOOL_SPECIES, RESIDENTS, RESIDENT_IDS, resolveEcosystem, buildEcosystemPlan, suggestSpecies, cleanSpeciesSel, SCHOOL_LEVELS } from '../js/render/species.js';
 
 test('tüm yerleşik deniz canlıları harita çekirdeğinde kayıtlıdır ve kodlanıp çözülür', () => {
   assert.equal(RESIDENT_IDS.length, 8);
@@ -64,7 +64,53 @@ test('eski haritalar yeni life alanları olmadan da varsayılanlarla açılır',
   assert.equal(dec.life.fish, 1.2);
   assert.equal(dec.life.turtle, false);
   assert.equal(dec.life.ecosystem, 'auto');
-  assert.equal(dec.life.invasives, true);
+  assert.equal(resolveEcosystem(dec).invasives, true);
   assert.equal(dec.life.biolum, 1);
+  assert.equal(dec.life.species, undefined);
   assert.equal(resolveEcosystem(dec).region, 'bodrum');
+  assert.ok(!buildEcosystemPlan(dec).autoResidents.some((r) => r.species === 'caretta'), 'turtle:false eski haritada Caretta otomatik gelmemeli');
+});
+
+test('yeni haritada Caretta otomatik önerilir, elle konmuşsa tekrarlanmaz', () => {
+  const m = M.createMap({ name: 'Kaplumbağa', region: 'kas', populate: false });
+  assert.ok(buildEcosystemPlan(m).autoResidents.some((r) => r.species === 'caretta' && r.count === 1));
+  M.addObject(m, 'caretta', 0, 10, 0, 1);
+  assert.ok(!buildEcosystemPlan(m).autoResidents.some((r) => r.species === 'caretta'));
+});
+
+test('öneri listesi otomatik planla aynı türleri içerir', () => {
+  for (const region of ['kas', 'bodrum', 'ibrice']) {
+    const m = M.createMap({ name: region, region, populate: false });
+    const sug = suggestSpecies(m), plan = buildEcosystemPlan(m);
+    const autoSchools = new Set(plan.schools.map((s) => s.species));
+    for (const id of Object.keys(SCHOOL_SPECIES)) assert.equal(sug[id] > 0, autoSchools.has(id), `${region}/${id}`);
+    for (const r of plan.autoResidents) assert.equal(sug[r.species], r.count);
+    assert.equal(plan.eco.manual, false);
+  }
+});
+
+test('elle tür listesi: seviyeler, kapalı türler ve yerleşik adetleri uygulanır', () => {
+  const m = M.createMap({ name: 'Elle', region: 'ibrice', populate: false });
+  m.life.fish = 1;
+  m.life.species = { ...suggestSpecies(m), papaz: 3, karagoz: 1, kupa: 0, balon: 2, orfoz: 3, caretta: 0 };
+  M.addObject(m, 'muren', 4, 4, 0, 1);
+  const plan = buildEcosystemPlan(m);
+  const by = Object.fromEntries(plan.schools.map((s) => [s.species, s]));
+  assert.equal(plan.eco.manual, true);
+  assert.equal(by.papaz.count, Math.round(SCHOOL_SPECIES.papaz.school.count * SCHOOL_LEVELS[3].mul));
+  assert.equal(by.karagoz.count, Math.round(SCHOOL_SPECIES.karagoz.school.count * SCHOOL_LEVELS[1].mul));
+  assert.ok(!by.kupa, 'kapatılan kupa gelmemeli');
+  assert.ok(by.balon, 'İbrice\'de önerilmeyen balon elle açılınca gelmeli');
+  assert.equal(plan.autoResidents.find((r) => r.species === 'orfoz')?.count, 3);
+  assert.ok(!plan.autoResidents.some((r) => r.species === 'caretta'));
+
+  // Kodla-çöz: liste korunur, eski bayraklar silinir, geçersiz değerler temizlenir
+  const raw = M.encode(m);
+  raw.life.turtle = false; raw.life.invasives = false; raw.life.species.papaz = 9; raw.life.species['<x>'] = 1;
+  const dec = M.decode(raw);
+  assert.equal(dec.life.turtle, undefined);
+  assert.equal(dec.life.invasives, undefined);
+  assert.equal(dec.life.species['<x>'], undefined);
+  assert.equal(cleanSpeciesSel(dec.life.species).papaz, 3);
+  assert.equal(buildEcosystemPlan(dec).schools.find((s) => s.species === 'balon') !== undefined, true);
 });

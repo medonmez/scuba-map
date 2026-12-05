@@ -262,7 +262,7 @@ export function createMap({ id, name, size = 200, res, depth = 14, template = 'f
     format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region), official: !!official,
     size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
     heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
-    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, turtle: true, ecosystem: 'auto', invasives: true, biolum: 1 }, route: null,
+    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, ecosystem: 'auto', biolum: 1 }, route: null,
     updated: new Date().toISOString(),
   };
   const nz = new Noise2D(m.seed);
@@ -1025,6 +1025,23 @@ export function encode(m) {
   };
 }
 
+// life: { fish, ecosystem, biolum, species? }. species yoksa canlılar bölge + mevsime göre otomatik seçilir;
+// varsa editördeki Canlılar aracının elle listesidir (tür id → seviye/adet, 0–5 tam sayı).
+// turtle / invasives eski haritalardan gelen bayraklardır: yalnız otomatik modda okunur, elle listeye geçince silinir.
+export function cleanLife(l) {
+  const out = { fish: 1, ecosystem: 'auto', biolum: 1, ...(l && typeof l === 'object' ? l : {}) };
+  if (out.species && typeof out.species === 'object' && !Array.isArray(out.species)) {
+    const sp = {};
+    for (const [k, v] of Object.entries(out.species)) {
+      const n = Math.round(Number(v));
+      if (/^[a-z_]{2,24}$/.test(k) && Number.isFinite(n)) sp[k] = clamp(n, 0, 5);
+    }
+    out.species = sp;
+    delete out.turtle; delete out.invasives;
+  } else delete out.species;
+  return out;
+}
+
 export function decode(j) {
   if (!j || j.format !== FORMAT) throw new Error('Geçersiz harita dosyası (format alanı "derinlik-map" olmalı).');
   if (j.version > VERSION) throw new Error(`Harita sürümü ${j.version} desteklenmiyor.`);
@@ -1041,7 +1058,7 @@ export function decode(j) {
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s, pitch, roll]) => setObjectTilt({ t, x, z, r, s }, pitch, roll)),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
-    boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ecosystem: 'auto', invasives: true, biolum: 1, ...(j.life || {}) }, updated: j.updated,
+    boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: cleanLife(j.life), updated: j.updated,
     route: cleanRoute(j.route), entry: cleanEntry(j.entry), farBoat: typeof j.farBoat === 'boolean' ? j.farBoat : undefined,
   };
 }

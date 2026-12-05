@@ -45,9 +45,13 @@ const PROMPTS = [
 // yeni alanlar (rota, yapılar...) korunur. Yeni araç tanımları için yine de istemciyi yeniden başlatmak gerekir.
 const CORE = path.join(ROOT, 'js/maps/core.js');
 let M = await import(pathToFileURL(CORE).href), coreStamp = fs.statSync(CORE).mtimeMs;
+const SPECIES = path.join(ROOT, 'js/render/species.js');
+let SP = await import(pathToFileURL(SPECIES).href), speciesStamp = fs.statSync(SPECIES).mtimeMs;
 async function freshCore() {
   const t = fs.statSync(CORE).mtimeMs;
   if (t !== coreStamp) { M = await import(pathToFileURL(CORE).href + '?v=' + t); coreStamp = t; }
+  const ts = fs.statSync(SPECIES).mtimeMs;
+  if (ts !== speciesStamp) { SP = await import(pathToFileURL(SPECIES).href + '?v=' + ts); speciesStamp = ts; }
 }
 
 // ------------------------------------------------------------------ dosya işlemleri
@@ -305,8 +309,20 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
-    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), canlı ayarları (fish 0..3, turtle, ecosystem auto|kas|bodrum|ibrice, invasives, biolum 0..2), uzakta demirli süs teknesi (far_boat).',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' }, ecosystem: { type: 'string', enum: ['auto', 'kas', 'bodrum', 'ibrice'], description: 'Bölgesel canlı ekosistemi (varsayılan auto: haritanın bölgesine göre)' }, invasives: { type: 'boolean', description: 'İstilacı Lessepsiyen türler (aslan, balon, sokar, külah) açık mı' }, biolum: { type: 'number', description: 'Gece biyolüminesans yoğunluğu (0..2)' }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
+    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), uzakta demirli süs teknesi (far_boat). Canlı ayarları için set_life.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
+  },
+  {
+    name: 'set_life',
+    description: 'Canlı ayarları (editördeki Canlılar aracı). Parametresiz çağrı mevcut listeyi ve bölge/mevsim önerisini gösterir. species verilmezse harita otomatiktir (bölge + mevsim önerisi). species verilince harita elle listeye geçer: ilk seferde öneri kopyalanır, verilen türler üstüne yazılır. Sürü türleri seviye alır (0 yok, 1 az, 2 normal, 3 çok); yerleşikler (orfoz, muren, ahtapot, aslan, iskorpit, vatoz, bocek, caretta) haritaya elle konanlara EK otomatik birey sayısı alır (0–5). Elle konan yerleşikler (place_objects) her zaman görünür. reset:true öneriye döndürür.',
+    inputSchema: { type: 'object', required: ['id'], properties: {
+      id: ID,
+      ecosystem: { type: 'string', enum: ['auto', 'kas', 'bodrum', 'ibrice'], description: 'Öneri profili (varsayılan auto: haritanın bölgesine göre)' },
+      fish: num('Sürü yoğunluğu çarpanı (0..3, varsayılan 1)'),
+      biolum: num('Gece biyolüminesans yoğunluğu (0..2)'),
+      species: { type: 'object', description: 'Tür id → seviye/adet, ör. {"papaz":3, "balon":0, "caretta":1}. Geçerli id\'ler parametresiz çağrıda listelenir.', additionalProperties: { type: 'integer', minimum: 0, maximum: 5 } },
+      reset: { type: 'boolean', description: 'Elle listeyi sil, bölge/mevsim önerisine dön' },
+    } },
   },
   {
     name: 'render_preview',
@@ -567,6 +583,37 @@ const HANDLERS = {
     const st = M.entryStand(m);
     return text(`Kıyı girişi x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${d.toFixed(1)} m su). ` + (st ? `Hazırlık noktası karada x ${st.x.toFixed(1)}, z ${st.z.toFixed(1)} (girişe ${st.dist.toFixed(0)} m).` : 'Arkasında 40 m içinde kara yok; hazırlık suda yapılır.') + '\n' + summary(m));
   },
+  set_life(a) {
+    const m = load(a.id);
+    const L = m.life;
+    let changed = false;
+    if (a.ecosystem !== undefined) { if (!SP.ECOSYSTEMS[a.ecosystem]) throw new Error(`Bilinmeyen ekosistem: ${a.ecosystem}`); L.ecosystem = a.ecosystem; changed = true; }
+    if (a.fish !== undefined) { L.fish = Math.max(0, Math.min(3, +a.fish)); changed = true; }
+    if (a.biolum !== undefined) { L.biolum = Math.max(0, Math.min(2, +a.biolum)); changed = true; }
+    if (a.reset) { delete L.species; delete L.turtle; delete L.invasives; changed = true; }
+    if (a.species && Object.keys(a.species).length) {
+      const bad = Object.keys(a.species).filter((k) => !SP.ALL_SPECIES[k]);
+      if (bad.length) throw new Error(`Bilinmeyen tür: ${bad.join(', ')}. Sürü: ${Object.keys(SP.SCHOOL_SPECIES).join(', ')}. Yerleşik: ${SP.RESIDENT_IDS.join(', ')}`);
+      if (!L.species) { L.species = SP.suggestSpecies(m); delete L.turtle; delete L.invasives; }
+      Object.assign(L.species, a.species);
+      L.species = SP.cleanSpeciesSel(L.species);
+      changed = true;
+    }
+    if (changed) store(m);
+    const sug = SP.suggestSpecies(m), cur = L.species ? SP.cleanSpeciesSel(L.species) : sug;
+    const lv = (v) => SP.SCHOOL_LEVELS[v]?.label || v;
+    const placed = {};
+    for (const o of m.objects) if (SP.RESIDENTS[o.t]) placed[o.t] = (placed[o.t] || 0) + 1;
+    const eco = SP.resolveEcosystem(m);
+    const lines = [
+      `Mod: ${L.species ? 'elle liste' : 'otomatik (bölge + mevsim önerisi)'} · profil ${L.ecosystem || 'auto'} → ${eco.region}, mevsim ${eco.season} (sıcaklık katsayısı ${eco.warmth}) · sürü yoğunluğu ${L.fish ?? 1} · biyolüminesans ${L.biolum ?? 1}`,
+      'Sürüler (seviye; öneri):',
+      ...Object.values(SP.SCHOOL_SPECIES).map((sp) => `  ${sp.id} (${sp.name}${sp.invasive ? ', istilacı' : ''}): ${lv(cur[sp.id])}${cur[sp.id] !== sug[sp.id] ? ` — öneri ${lv(sug[sp.id])}` : ''}`),
+      'Yerleşikler (otomatik adet + elle konan; öneri):',
+      ...Object.values(SP.RESIDENTS).map((sp) => `  ${sp.id} (${sp.name}${sp.invasive ? ', istilacı' : ''}): ${cur[sp.id]} otomatik + ${placed[sp.id] || 0} elle${cur[sp.id] !== sug[sp.id] ? ` — öneri ${sug[sp.id]}` : ''}`),
+    ];
+    return text(lines.join('\n'));
+  },
   set_info(a) {
     const m = load(a.id);
     for (const k of ['name', 'kind', 'description']) if (a[k] !== undefined) m[k] = String(a[k]).slice(0, k === 'description' ? 400 : 48);
@@ -581,11 +628,6 @@ const HANDLERS = {
     }
     if (a.detail !== undefined) m.terrain.detail = a.detail;
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
-    if (a.fish !== undefined) m.life.fish = a.fish;
-    if (a.turtle !== undefined) m.life.turtle = a.turtle;
-    if (a.ecosystem !== undefined) m.life.ecosystem = a.ecosystem;
-    if (a.invasives !== undefined) m.life.invasives = !!a.invasives;
-    if (a.biolum !== undefined) m.life.biolum = a.biolum;
     if (a.far_boat !== undefined) m.farBoat = !!a.far_boat;
     if (a.official !== undefined) m.official = !!a.official;
     store(m);

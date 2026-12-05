@@ -89,7 +89,8 @@ export const TOOLS = [
     { id: 'boat', label: 'Başlangıç', key: 'B', icon: 'M3 15h18l-3 4H6zM7 15V9h7l3 6M10 9V5', desc: 'Dalışın başladığı yer: tekne ya da kıyı girişi. Tıkla: taşı, sürükle: yön.' },
     { id: 'route', label: 'Dalış rotası', key: 'J', icon: 'M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.5 15.5 10 12l3 2 4.5-6', desc: 'Navigasyon prova rotası: tıklayarak dönüm noktaları koy. Her ayak için pusula yönü ve mesafe hesaplanır. Dalışta rota görünmez; dalgıç tabletten (R) okur ve dalış sonunda izlediği yol rotayla karşılaştırılıp puanlanır.' },
     { id: 'water', label: 'Su', key: 'U', icon: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z', desc: 'Su tipi, görüş, akıntı, dalga ve Türkiye saatine göre güneş konumu.' },
-    { id: 'info', label: 'Harita', key: 'I', icon: 'M4 5l5-2 6 2 5-2v16l-5 2-6-2-5 2zM9 3v16M15 5v16', desc: 'Harita bilgileri, zemin görünümü, canlılar ve oynanabilirlik denetimi.' },
+    { id: 'life', label: 'Canlılar', key: 'Z', icon: 'M2.5 12c3-4.5 7.5-5.5 12-3l4.5-3.5v13L14.5 15c-4.5 2.5-9 1.5-12-3zM8 11h.01', desc: 'Dalışta görülecek sürüleri ve yerleşik canlıları seç. Liste bölge ve mevsime göre önerilir; bir türü açıp kapattığında ya da miktarını değiştirdiğinde harita kendi listesini saklar.' },
+    { id: 'info', label: 'Harita', key: 'I', icon: 'M4 5l5-2 6 2 5-2v16l-5 2-6-2-5 2zM9 3v16M15 5v16', desc: 'Harita bilgileri, zemin görünümü ve oynanabilirlik denetimi.' },
   ] },
   { group: 'Yardımcı', items: [
     { id: 'measure', label: 'Ölç', key: 'M', icon: 'M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2', desc: 'İki nokta arasında sürükle: mesafe, pusula yönü, derinlik farkı, eğim ve zemin kesiti.' },
@@ -104,13 +105,13 @@ export const PAINT = ['p-rock', 'p-sand', 'p-grass', 'p-nograss'];
 export const BRUSH_TOOLS = [...SCULPT, ...PAINT, 'scatter', 'erase', 'ramp'];
 export const ANCHOR_TOOLS = ['pin', 'contour'];
 export const LINE_TOOLS = ['contour', 'carve', 'line'];
-export const PANEL_ONLY = ['water', 'info', 'ref'];
+export const PANEL_ONLY = ['water', 'info', 'ref', 'life'];
 export const MIX_LABELS = { coral_mix: 'Mercan karışık', reef_mix: 'Resif karışık', med_mix: 'Akdeniz kayalığı', med_life: 'Akdeniz canlıları', kas_fauna: 'Kaş canlıları', bodrum_fauna: 'Bodrum canlıları', saros_fauna: 'Saros canlıları', rubble: 'Kaya döküntüsü' };
 export const CONTOUR_PRESETS = [1, 2, 3, 5, 10];
 export const LAYERS = [
   ['objects', 'Nesneler', 'Kayalar, mercanlar, yapılar'],
   ['grass', 'Posidonia', 'Çayır halısı ve tutamları'],
-  ['life', 'Balıklar', 'Sürüler ve kaplumbağa'],
+  ['life', 'Balıklar', 'Sürüler ve yerleşik canlılar'],
   ['surface', 'Su yüzeyi', 'Dalgalı yüzey'],
   ['route', 'Dalış rotası', 'Rota çizgisi ve noktaları'],
   ['contours', 'Derinlik rakamları', 'Kontur çizgileri üstünde metre etiketleri'],

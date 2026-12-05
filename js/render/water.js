@@ -39,6 +39,20 @@ float uwCaus(vec2 p, float t) {
 
 const DIR_LINE = /getDirectionalLightInfo\(\s*directionalLight\s*,\s*directLight\s*\);/;
 let patchedBegin = null;
+// Fener / nokta ışıkları için sonlu kaynak çekirdeği: 1/(d^decay + UW_LIGHT_CORE).
+// Saf 1/d^decay yakında sonsuza gider; feneri 0,5 m'deki balığa tutunca renkler beyaza patlıyordu.
+// Çekirdek yakın alanı sınırlar (d→0'da en fazla 1/UW_LIGHT_CORE); şiddet main.js'de buna göre ayarlı.
+export const UW_LIGHT_CORE = 2.5;
+let patchedPars = null;
+function getPatchedPars() {
+  if (patchedPars) return patchedPars;
+  const src = THREE.ShaderChunk.lights_pars_begin;
+  const FALL = 'float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );';
+  if (!src.includes(FALL)) console.warn('Işık parçası beklenen biçimde değil; fener yakın alan sınırı devre dışı.');
+  patchedPars = src.replace(FALL, `float distanceFalloff = 1.0 / ( pow( lightDistance, decayExponent ) + ${UW_LIGHT_CORE.toFixed(2)} );`);
+  return patchedPars;
+}
+
 function getPatchedBegin() {
   if (patchedBegin) return patchedBegin;
   const src = THREE.ShaderChunk.lights_fragment_begin;
@@ -72,6 +86,7 @@ export function patchMaterial(mat, opts = {}) {
     if (surf) patchSurface(shader, opts);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + UW_COMMON + (surf ? SURF_COMMON : ''))
+      .replace('#include <lights_pars_begin>', getPatchedPars())
       .replace('#include <lights_fragment_begin>', getPatchedBegin())
       .replace('#include <lights_fragment_end>', '#if defined( RE_IndirectDiffuse )\n irradiance *= uwAmb;\n#endif\n#include <lights_fragment_end>');
     if (opts.detail) {
