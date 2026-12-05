@@ -17,8 +17,10 @@ import { createEditor } from './editor/editor.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
 import { isMobile } from './device.js';
 import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS } from './quality.js';
+import { storage } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
+const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // ---------------------------------------------------------------------------
 // Kalıcı ayarlar
@@ -201,16 +203,14 @@ function buildScene(key) {
 }
 
 // ---------------------------------------------------------------------------
-// Özel haritalar: maps/ klasörü (sunucu API'si) + tarayıcı yedeği
+// Özel haritalar: maps/ klasörü (sunucu API'si) + tarayıcı yedeği (IndexedDB)
 const MAPS = new Map();
-const LS_MAPS = 'derinlik.maps';
 const staticHosting = document.documentElement.dataset.hosting === 'static';
 const publishedMaps = new Set();
 function registerMap(m) {
   MAPS.set('map:' + m.id, m);
   SITES['map:' + m.id] = MAP.mapToSite(m);
 }
-function lsMaps() { try { return JSON.parse(localStorage.getItem(LS_MAPS) || '{}'); } catch { return {}; } }
 async function readMapCatalog(path) {
   try {
     const r = await fetch(path);
@@ -221,7 +221,7 @@ async function readMapCatalog(path) {
 const apiOk = () => staticHosting ? null : readMapCatalog('/api/maps');
 async function listMaps() {
   const out = new Map();
-  for (const [id, j] of Object.entries(lsMaps())) out.set(id, { id, name: j.name, kind: j.kind, size: j.size, updated: j.updated, region: j.region, official: !!j.official, local: true });
+  for (const m of await storage.listLocalMaps()) out.set(m.id, { ...m, local: true });
   const catalog = staticHosting ? await readMapCatalog('maps/index.json') : await apiOk();
   for (const m of catalog || []) {
     if (staticHosting) publishedMaps.add(m.id);
@@ -230,9 +230,9 @@ async function listMaps() {
   return [...out.values()].sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
 }
 async function loadMap(id) {
-  let j = staticHosting && !publishedMaps.has(id) ? lsMaps()[id] : null;
+  let j = staticHosting && !publishedMaps.has(id) ? await storage.getLocalMap(id) : null;
   if (!j) try { const r = await fetch(`maps/${encodeURIComponent(id)}.json`); if (r.ok) j = await r.json(); } catch { /* yok */ }
-  if (!j) j = lsMaps()[id];
+  if (!j) j = await storage.getLocalMap(id);
   if (!j) throw new Error('Harita bulunamadı: ' + id);
   const m = MAP.decode(j);
   registerMap(m);
@@ -258,43 +258,64 @@ async function verifyPassword(pw) {
 }
 async function saveMap(m, { password } = {}) {
   if (staticHosting && (m.official || publishedMaps.has(m.id))) throw lockedError();
-  const body = JSON.stringify(MAP.encode(m));
+  const encoded = MAP.encode(m);
+  m.updated = encoded.updated;
+  const body = JSON.stringify(encoded);
   let r = null;
   if (!staticHosting) try {
     r = await fetch(`/api/maps/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Map-Password': cleanPw(password) }, body });
   } catch { /* sunucu API'si yok */ }
-  if (r?.ok) { registerMap(m); return 'server'; }
+  if (r?.ok) { registerMap(m); cacheThumb(m); return 'server'; }
   if (r?.status === 403) throw lockedError();
   if (r && r.status >= 400 && r.status !== 404 && r.status !== 405 && r.status !== 501) {
     throw new Error((await r.json().catch(() => null))?.error || `sunucu hatası ${r.status}`);
   }
-  // Tarayıcı yedeği
-  const all = lsMaps();
-  if ((m.official || all[m.id]?.official) && !(await localPasswordOk(password))) throw lockedError();
-  all[m.id] = JSON.parse(body);
-  localStorage.setItem(LS_MAPS, JSON.stringify(all));
+  // Tarayıcı yedeği (IndexedDB, yoksa localStorage)
+  const existing = await storage.getLocalMap(m.id);
+  if ((m.official || existing?.official) && !(await localPasswordOk(password))) throw lockedError();
+  await storage.putLocalMap(m.id, encoded, { site: MAP.mapSummary(m) });
   registerMap(m);
+  cacheThumb(m);
   return 'local';
+}
+function renderThumbDataUrl(m) {
+  const img = MAP.previewRGBA(m, { size: 256, mode: 'depth', contourStep: 2, grid: 50, objects: true, route: true, boat: true });
+  const cv = document.createElement('canvas');
+  cv.width = img.width; cv.height = img.height;
+  cv.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
+  return cv.toDataURL('image/png');
+}
+function cacheThumb(m) {
+  try { storage.putThumb(m.id, renderThumbDataUrl(m), m.updated || null).catch(() => {}); } catch { /* yok say */ }
 }
 async function deleteMap(id, { password } = {}) {
   if (staticHosting && publishedMaps.has(id)) throw lockedError();
   let r = null;
   if (!staticHosting) try { r = await fetch(`/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Map-Password': cleanPw(password) } }); } catch { /* yok */ }
   if (r?.status === 403) throw lockedError();
-  const all = lsMaps();
-  if (all[id]?.official && !(r?.ok) && !(await localPasswordOk(password))) throw lockedError();
-  delete all[id]; try { localStorage.setItem(LS_MAPS, JSON.stringify(all)); } catch { /* özel pencere */ }
+  const existing = await storage.getLocalMap(id);
+  if (existing?.official && !(r?.ok) && !(await localPasswordOk(password))) throw lockedError();
+  await storage.deleteLocalMap(id);
   MAPS.delete('map:' + id); delete SITES['map:' + id];
   if (cfg.site === 'map:' + id) cfg.site = firstSite();
 }
 async function getMap(id) { return MAPS.get('map:' + id) || loadMap(id); }
+async function ensureMap(key) {
+  if (!key) return null;
+  const id = key.startsWith('map:') ? key.slice(4) : key;
+  return MAPS.get('map:' + id) || loadMap(id);
+}
 // Varsayılan dalış noktası: önce resmî haritalar, sonra diğerleri
 function firstSite() {
   const keys = Object.keys(SITES);
-  return keys.find((k) => MAPS.get(k)?.official) || keys[0] || null;
+  return keys.find((k) => SITES[k]?.official) || keys[0] || null;
 }
-async function loadAllMaps() {
-  for (const m of await listMaps()) { try { await loadMap(m.id); } catch { /* bozuk dosya */ } }
+// Açılışta yalnız hafif katalog okunur; tam harita JSON'ları ve 3D sahne gerektiğinde (lazy) yüklenir
+async function loadCatalog() {
+  for (const m of await listMaps()) {
+    const key = 'map:' + m.id;
+    if (!MAPS.has(key)) SITES[key] = MAP.catalogEntryToSite(m);
+  }
   if (!Object.keys(SITES).length) registerMap(MAP.createMap({ id: 'bos-kumluk', name: 'Boş Kumluk', template: 'flat' }));
   cfg.site = SITES[wantedSite] ? wantedSite : SITES[cfg.site] ? cfg.site : firstSite();
 }
@@ -331,8 +352,10 @@ let previewTimer = 0;
 function previewSite(k) {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(async () => {
-    if (k !== cfg.site || k === siteKey) return;
+    if (k !== cfg.site || (k === siteKey && MAPS.has(k))) return;
     await fadeOut();
+    try { await ensureMap(k); } catch { fadeIn(); return; }
+    if (k !== cfg.site || state !== 'menu') { fadeIn(); return; }
     buildScene(k);
     fadeIn();
   }, 220);
@@ -384,7 +407,7 @@ async function openEditor(m) {
 async function goMenu() {
   if (fromEditor) return openEditor();
   await fadeOut();
-  await mapsReady;
+  await catalogReady;
   editor.close();
   audio.mute(false);
   paused = false;
@@ -395,7 +418,10 @@ async function goMenu() {
   hud.reset();
   diver = null; comp = null;
   state = 'menu';
-  if (siteKey !== cfg.site) buildScene(cfg.site);
+  if (cfg.site && (siteKey !== cfg.site || !MAPS.has(cfg.site))) {
+    try { await ensureMap(cfg.site); } catch { /* bozuk dosya */ }
+    if (MAPS.has(cfg.site)) buildScene(cfg.site);
+  }
   menu.title();
   fadeIn();
 }
@@ -410,10 +436,12 @@ let shore = null, entering = false;
 
 async function startSite() {
   await fadeOut();
+  await catalogReady;
   menu.close();
   editor.close();
   audio.mute(false);
   $('debrief').classList.add('hidden');
+  await ensureMap(cfg.site);
   buildScene(cfg.site);
   diver = new Diver({ site, suit: cfg.suit, tank: cfg.tank, gas: cfg.gas, weight: cfg.weight, pc: cfg.pc, assist: prefs.assist });
   comp = new DiveComputer(cfg.pc);
@@ -1041,10 +1069,10 @@ function updateSlate() {
   const key = siteKey + JSON.stringify(R);
   if (key === slateKey) return;
   slateKey = key;
-  const m = siteMap(), legs = MAP.routeLegs(m), esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const m = siteMap(), legs = MAP.routeLegs(m);
   const total = legs.reduce((a, l) => a + l.dist, 0);
-  slate.innerHTML = `<h4>Dalış planı</h4><p class="sl-sub">${esc(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
-    <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.d1.toFixed(1)} m</span>${l.b.n ? `<em>${esc(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
+  slate.innerHTML = `<h4>Dalış planı</h4><p class="sl-sub">${escHtml(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
+    <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.d1.toFixed(1)} m</span>${l.b.n ? `<em>${escHtml(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
     <p class="sl-foot">Derinlikler, noktaların zemin derinliğidir.</p>
     <p class="sl-foot">Pusula: bileği kaldır <b>G</b> · Tablet: <b>R</b></p>`;
 }
@@ -1200,7 +1228,7 @@ function showDebrief(reason) {
   const stat = (l, val) => `<div class="stat"><span>${l}</span><b>${val}</b></div>`;
   $('dStats').innerHTML = stat('Süre', mm(c.diveTime)) + stat('Maks', `${c.maxDepth.toFixed(1)} m`) + stat('Ort', `${c.avgDepth.toFixed(1)} m`)
     + stat('Basınç', `${Math.round(stats.gasStart)}→${Math.round(d.tankP)}`) + stat('Gaz', `${Math.round(used)} L`) + stat('SAC', `${sacReal.toFixed(1)}`);
-  const li = (arr) => arr.map(([kind, txt]) => `<li class="${kind}">${txt}</li>`).join('');
+  const li = (arr) => arr.map(([kind, txt]) => `<li class="${escHtml(kind)}">${escHtml(txt)}</li>`).join('');
   $('dSafety').innerHTML = li(safety); $('dBuoy').innerHTML = li(buoy); $('dGas').innerHTML = li(gas);
   drawProfile(c.profile, c.maxDepth);
   $('dNavWrap').classList.toggle('hidden', !nav);
@@ -1260,9 +1288,9 @@ applyPrefs();
 state = 'editor';
 audio.mute(true);
 editor.open(null);
-// Sahne ilk dalış noktası haritası yüklenince kurulur (başlangıç ekranı sahne çizmez)
-// Mobilde simülasyon menüsü yok: arka plan sahnesi kurulmaz, ilk harita açılınca kurulur
-const mapsReady = loadAllMaps().then(() => { if (!scene && cfg.site && !isMobile) buildScene(cfg.site); });
+// Açılışta yalnız hafif katalog okunur (0 harita JSON'ı, 0 3D sahne kurulumu).
+// Harita ve 3D sahne kullanıcı bir harita açtığında ya da simülasyona girdiğinde kurulur.
+const catalogReady = loadCatalog();
 requestAnimationFrame(frame);
 setTimeout(fadeIn, 150);
 

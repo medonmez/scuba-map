@@ -939,6 +939,47 @@ export function mapToSite(m) {
   };
 }
 
+/** Katalog ve simülasyon menüsü için hafif dalış noktası özeti (harita JSON'ı indirmeden listeleme) */
+export function mapSummary(m) {
+  const s = mapToSite(m);
+  return {
+    name: s.name, kind: s.kind, blurb: s.blurb, depthRange: s.depthRange,
+    visibility: s.visibility, temp: s.temp, current: s.current,
+    suggestedSuit: s.suggestedSuit, region: s.region, official: s.official,
+    shore: s.shore, custom: true, mapId: m.id,
+  };
+}
+
+/** Katalog girdisinden (tam harita yüklenmeden önce) SITES menü özeti oluşturur */
+export function catalogEntryToSite(entry) {
+  if (entry?.site && typeof entry.site === 'object') {
+    return {
+      custom: true, mapId: entry.id, current: [0, 0], suggestedSuit: '5mm',
+      visibility: WATER_DEFAULTS.visibility, temp: WATER_DEFAULTS.temp, depthRange: '—',
+      ...entry.site,
+      name: entry.site.name || entry.name || entry.id,
+      kind: entry.site.kind || entry.kind || 'Özel',
+      region: entry.site.region || (entry.official ? (cleanRegion(entry.region) || 'diger') : 'calisma'),
+      official: !!entry.official,
+    };
+  }
+  return {
+    name: entry?.name || entry?.id || 'Harita',
+    kind: entry?.kind || 'Özel',
+    blurb: 'Harita editöründe yapılmış özel dalış noktası.',
+    depthRange: '—',
+    visibility: WATER_DEFAULTS.visibility,
+    temp: WATER_DEFAULTS.temp,
+    current: [0, 0],
+    suggestedSuit: '5mm',
+    custom: true,
+    mapId: entry?.id || null,
+    region: entry?.official ? (cleanRegion(entry.region) || 'diger') : 'calisma',
+    official: !!entry?.official,
+    shore: false,
+  };
+}
+
 // ------------------------------------------------------------------ kodlama
 function b64FromBytes(bytes) {
   let s = '';

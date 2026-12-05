@@ -11,7 +11,7 @@
 # Resmî haritalar ("official": true) korumalıdır: üzerine yazmak, silmek ya da bir haritayı
 # resmî yapmak X-Map-Password başlığında ana şifreyi ister. Şifre kodda düz metin olarak durmaz
 # (SHA-256 özeti); DERINLIK_MAP_PASSWORD ortam değişkeniyle değiştirilebilir.
-import argparse, functools, hashlib, http.server, json, os, re, socket, sys, threading, time, webbrowser
+import argparse, base64, functools, hashlib, http.server, json, math, os, re, socket, struct, sys, threading, time, urllib.parse, webbrowser
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 maps_dir = os.path.join(root, 'maps')
@@ -36,11 +36,61 @@ def read_map(path):
         return None
 
 
+def site_summary(j):
+    w = j.get('water') or {}
+    vis = round(float(w.get('visibility', 25)))
+    temp = float(w.get('temp', 23))
+    cur = w.get('current') or {}
+    spd = float(cur.get('speed', 0))
+    hdg = math.radians(float(cur.get('heading', 90)))
+    cur_vec = [spd * math.sin(hdg), -spd * math.cos(hdg)]
+    suit = '3mm' if temp >= 25 else ('5mm' if temp >= 19 else '7mm')
+    depth_range = '—'
+    try:
+        hb = base64.b64decode(j.get('heights') or '')
+        if len(hb) >= 2:
+            vals = struct.unpack('<%dh' % (len(hb) // 2), hb)
+            min_d = max(0, round(-max(vals) / 100.0))
+            max_d = round(-min(vals) / 100.0)
+            depth_range = '%d – %d m' % (min_d, max_d)
+    except Exception:
+        pass
+    official = bool(j.get('official'))
+    region = (j.get('region') or 'diger') if official else 'calisma'
+    return {
+        'name': j.get('name') or j.get('id'),
+        'kind': j.get('kind') or 'Özel',
+        'blurb': j.get('description') or 'Harita editöründe yapılmış özel dalış noktası.',
+        'depthRange': depth_range,
+        'visibility': vis,
+        'temp': temp,
+        'current': cur_vec,
+        'suggestedSuit': suit,
+        'region': region,
+        'official': official,
+        'shore': bool(j.get('entry')),
+        'custom': True,
+        'mapId': j.get('id'),
+    }
+
+
+def is_blocked_path(raw_path):
+    path = urllib.parse.unquote((raw_path or '').split('?', 1)[0])
+    parts = [p for p in path.split('/') if p]
+    if any(p.startswith('.') or p == '..' for p in parts):
+        return True
+    if len(parts) >= 2 and parts[0] == 'maps' and parts[1] == 'kaynak':
+        return True
+    return False
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.js': 'text/javascript', '.mjs': 'text/javascript'}
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
         super().end_headers()
 
     def log_message(self, fmt, *args):
@@ -66,6 +116,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _authed(self):
         return password_ok(self.headers.get('X-Map-Password'))
 
+    def do_HEAD(self):
+        if is_blocked_path(self.path):
+            self.send_error(404)
+            return
+        return super().do_HEAD()
+
     def do_GET(self):
         if self.path.split('?')[0] == '/api/maps':
             out = []
@@ -76,8 +132,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if not j or j.get('format') != 'derinlik-map':
                     continue
                 out.append({'id': j.get('id'), 'name': j.get('name'), 'kind': j.get('kind'), 'size': j.get('size'),
-                            'updated': j.get('updated'), 'region': j.get('region'), 'official': bool(j.get('official'))})
+                            'updated': j.get('updated'), 'region': j.get('region'), 'official': bool(j.get('official')),
+                            'site': site_summary(j)})
             return self._json(200, out)
+        if is_blocked_path(self.path):
+            self.send_error(404)
+            return
         return super().do_GET()
 
     def do_POST(self):

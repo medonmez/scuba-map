@@ -48,4 +48,4 @@ Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü
 - **`sculpt flatten` iki yöne çalışır.** Kayaları da düzler. Kayalar arasını sığlaştırmak için `level_terrain mode:"raise"` kullan.
 - **Eski sunucu.** Araç listesi (yeni araçlar, nesne türleri) istemci yeniden başlatılana kadar eski kalır. Çekirdek (`core.js`) değişikliklerini sunucu kendiliğinden yükler, ama istemcide görünmeyen bir aracı çağıramazsın. Böyle bir durumda kullanıcıya istemciyi yeniden başlatmasını söyle.
 - **Geri alma yok.** Araçların geri alması yoktur. Büyük bir değişiklikten önce harita dosyasının yedeğini almayı öner.
-- **Oyunda kontrol.** Bitince haritayı editörde açtır: başlangıç ekranındaki kart ya da **Dosya → Haritalar**. Sonra H tuşuyla dalgıç gözü, J ile rota kontrolü yapılır.
+- **Oyunda kontrol.** Bitince haritayı editörde açtır: başlangıç ekranındaki kart ya da **Dosya → Haritalar**. Sonra H tuşuyla dalgıç gözü, J ile rota kontrolü yapılır. Resmî harita `main` dalına gönderildiğinde statik paket 256×256 kart önizlemesini (`maps/thumbs/<id>.png`) ve delta PWA önbellek özetini kendiliğinden üretir.

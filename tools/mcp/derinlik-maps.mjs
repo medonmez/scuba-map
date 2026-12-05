@@ -55,6 +55,12 @@ const fileOf = (id) => {
   if (!M.ID_RE.test(id || '')) throw new Error(`Geçersiz harita kimliği "${id}". Küçük harf, rakam, - ve _ (ör. "kas-limani").`);
   return path.join(MAPS_DIR, `${id}.json`);
 };
+const safeSavePath = (raw) => {
+  const resolved = path.resolve(ROOT, raw);
+  const rel = path.relative(ROOT, resolved);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('save_path proje klasörü içinde olmalı.');
+  return resolved;
+};
 function load(id) {
   const f = fileOf(id);
   if (!fs.existsSync(f)) throw new Error(`Harita bulunamadı: ${id}. list_maps ile mevcutları gör ya da create_map ile oluştur.`);
@@ -379,8 +385,8 @@ const opt = (v, d) => (v === undefined || v === null ? d : v);
 const HANDLERS = {
   list_maps() {
     const out = [];
-    for (const f of fs.readdirSync(MAPS_DIR)) {
-      if (!f.endsWith('.json')) continue;
+    for (const f of fs.readdirSync(MAPS_DIR).sort()) {
+      if (!f.endsWith('.json') || f.endsWith('.refs.json')) continue;
       try { const j = JSON.parse(fs.readFileSync(path.join(MAPS_DIR, f), 'utf8')); if (j.format === M.FORMAT) out.push({ r: !j.official ? 'calisma' : M.REGIONS[j.region] ? j.region : '', t: `  ${j.id} — ${j.name} (${j.kind}, ${j.size} m${j.official ? ', resmî' : `, bölge ${M.regionLabel(j.region)}`}, ${j.updated || ''})` }); } catch { /* bozuk */ }
     }
     if (!out.length) return text('Henüz harita yok. create_map ile başla.');
@@ -488,7 +494,10 @@ const HANDLERS = {
     for (const o of a.objects) {
       const [x, z] = P(m, a.units, [o.x, o.z]);
       const yaw = (o.rotation_deg ?? Math.random() * 360) * radians;
-      const tilt = { pitch: o.pitch_deg * radians, roll: o.roll_deg * radians };
+      const tilt = {
+        pitch: Number.isFinite(o.pitch_deg) ? o.pitch_deg * radians : 0,
+        roll: Number.isFinite(o.roll_deg) ? o.roll_deg * radians : 0,
+      };
       if (M.addObject(m, o.type, x, z, yaw, o.scale ?? 1, tilt)) n++;
     }
     store(m);
@@ -564,6 +573,11 @@ const HANDLERS = {
     if (a.region !== undefined) {
       if (a.region && !M.REGIONS[a.region]) throw new Error(`Bilinmeyen bölge: ${a.region}. Geçerli: ${Object.keys(M.REGIONS).join(', ')}`);
       m.region = a.region || null;
+      if (m.water?.sunDate || m.water?.sunTime) {
+        const sol = M.solarPositionTurkey(m.water.sunDate || '2026-07-15', m.water.sunTime || '11:30', m.region);
+        m.water.sunElev = sol.elev;
+        m.water.sunAz = sol.az;
+      }
     }
     if (a.detail !== undefined) m.terrain.detail = a.detail;
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
@@ -604,7 +618,7 @@ const HANDLERS = {
       note = side ? `Sağda "${a.compare.ref}" haritanın koordinatlarına oturtulmuş hali (20 m ızgara). ` : `"${a.compare.ref}" %${Math.round(op * 100)} saydamlıkla üstte. `;
     }
     const png = encodePNG(W, H, data);
-    if (a.save_path) fs.writeFileSync(path.isAbsolute(a.save_path) ? a.save_path : path.join(ROOT, a.save_path), png);
+    if (a.save_path) fs.writeFileSync(safeSavePath(a.save_path), png);
     return {
       content: [
         { type: 'image', data: png.toString('base64'), mimeType: 'image/png' },

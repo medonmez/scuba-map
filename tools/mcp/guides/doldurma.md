@@ -29,6 +29,7 @@
   - `arch`: kaya kemeri.
   - `tunnel`: içinden geçilen tünel ya da mağara.
   - `wreck`: ~12 m tekne batığı.
+  - `dakota_wing`, `dakota_tail`, `dakota_engine`: C-47 Dakota uçak batığı parçaları (`pitch_deg` burnu yükseltir, `roll_deg` yana yatırır).
   - `pier`: iskele kazıkları.
   - `mooring`: şamandıra bloğu.
   - `platform`: eğitim platformu.

@@ -3,6 +3,7 @@ import { SITES, SUITS, TANKS, GASES, CONSERVATISM, recommendedWeight } from '../
 import { REGIONS, regionLabel } from '../maps/core.js';
 
 const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // Özel haritalar çalışma anında SITES'a eklenir; liste her seferinde okunur
 const allSiteKeys = () => Object.keys(SITES);
 // Bölgeler: tanımlı dalış bölgeleri, sonra çalışmalar ve bölgesiz haritalar
@@ -122,7 +123,7 @@ export function createMenu(opts) {
     const s = SITES[cfg.site], reg = regionOf(cfg.site);
     $('siteRegions').innerHTML = regionTabs().map((r) => {
       const n = siteKeys(r).length;
-      return `<button data-r="${r}" class="${r === reg ? 'on' : ''}" ${n ? '' : 'disabled title="Henüz harita yok"'}>${regionLabel(r)}<small>${n}</small></button>`;
+      return `<button data-r="${esc(r)}" class="${r === reg ? 'on' : ''}" ${n ? '' : 'disabled title="Henüz harita yok"'}>${esc(regionLabel(r))}<small>${n}</small></button>`;
     }).join('');
     $('siteRegions').querySelectorAll('button[data-r]').forEach((b) => (b.onclick = () => pickRegion(b.dataset.r)));
     const idx = siteKeys().indexOf(cfg.site);
@@ -130,8 +131,8 @@ export function createMenu(opts) {
     $('siteName').textContent = s.name;
     $('siteStats').innerHTML = [
       ['depth', s.depthRange], ['eye', `${s.visibility} m`], ['temp', `${s.temp}°C`], ['flow', Math.hypot(...s.current) > 0.08 ? 'Akıntı' : 'Sakin'],
-    ].map(([ic, v]) => `<span><svg class="ic"><use href="#i-${ic}"/></svg>${v}</span>`).join('');
-    $('siteDots').innerHTML = siteKeys().map((k, i) => `<i class="${i === idx ? 'on' : ''}" data-k="${k}"></i>`).join('');
+    ].map(([ic, v]) => `<span><svg class="ic"><use href="#i-${ic}"/></svg>${esc(v)}</span>`).join('');
+    $('siteDots').innerHTML = siteKeys().map((k, i) => `<i class="${i === idx ? 'on' : ''}" data-k="${esc(k)}"></i>`).join('');
     $('siteDots').querySelectorAll('i').forEach((d) => (d.onclick = () => pickSite(d.dataset.k)));
     $('siteIndex').textContent = `${String(idx + 1).padStart(2, '0')} / ${String(siteKeys().length).padStart(2, '0')}`;
   }
