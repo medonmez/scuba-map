@@ -636,7 +636,7 @@ class ResidentActor {
 // Habitat eşlemeli nokta seçici + Ekosistem kurucusu
 export function buildLife(siteKey, scene, world) {
   const rnd = mulberry32(99 + siteKey.length * 37 + (world.map?.seed || 0));
-  const H = world.heightAt;
+  const H = world.surfaceAt || world.heightAt;   // kaya tepeleri dahil: balık ve dip canlıları kayanın içine girmez
   const R = world.rockAt;
   const map = world.map;
   const plan = buildEcosystemPlan(map);

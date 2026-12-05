@@ -70,7 +70,7 @@ export function createPanels(ctx) {
     const anchors = ctx.getAnchors(), draft = ctx.getDraft(), sel = ctx.sel, clip = ctx.getClip();
     const wpSel = ctx.getWpSel(), cropCfg = ctx.cropCfg, layers = ctx.layers;
     const t = toolDef(tool);
-    let h = `<header class="ed-ph">${ico(t.icon)}<h3>${t.label}</h3><kbd>${t.key}</kbd></header><p class="ed-desc">${t.desc}</p>`;
+    let h = `<header class="ed-ph">${ico(t.icon)}<h3>${t.label}</h3>${t.key ? `<kbd>${t.key}</kbd>` : ''}</header><p class="ed-desc">${t.desc}</p>`;
     const brushBlock = () => sec('Fırça') + sl('radius', 'Boyut', 1, 40, 1, brush.radius, 'Fırça yarıçapı · [ ] ya da Shift+tekerlek')
       + sl('strength', 'Güç', 0.05, 1, 0.05, brush.strength, 'Ne kadar hızlı etki eder')
       + sl('falloff', 'Kenar yumuşaklığı', 0, 1, 0.05, brush.falloff, '0: sert kenar, 100: kenara doğru yumuşak geçiş');
@@ -84,6 +84,10 @@ export function createPanels(ctx) {
       }
       if (tool === 'smooth') h += note('Büyük fırça geniş tepeleri, küçük fırça ince basamakları yumuşatır.');
       if (tool === 'noise') h += note('Kumluk için düşük güç, kayalık için yüksek güç ve küçük fırça dene.');
+      if (tool === 'p-sandtype') {
+        h += sec('Kum türü') + chips('sandType', [...M.SAND_IDS.map((id, k) => [k + 1, M.SAND_TONES[id].replace(/ \(.*\)/, ''), M.SAND_TONES[id]]), [0, 'Varsayılan', `Haritanın varsayılan kumuna dön (${M.SAND_TONES[M.sandIdOf(map, 0)]})`]], brush.sandType, 3);
+        h += note('Kenarlar doğal, düzensiz boyanır; üst üste geçtikçe dolar. Haritanın varsayılan kumu <b>Harita › Zemin görünümü › Kum tonu</b> ile seçilir.');
+      }
     } else if (tool === 'ramp') {
       h += sec('Şerit') + sl('radius', 'Yarı genişlik', 1, 40, 1, brush.radius, 'Eğimin çizgiden her iki yana genişliği')
         + sl('falloff', 'Kenar yumuşaklığı', 0, 1, 0.05, brush.falloff) + sl('rampStrength', 'Güç', 0.1, 1, 0.05, brush.rampStrength, '100: tam uygular, düşük değer mevcut zeminle karıştırır');
@@ -246,6 +250,7 @@ export function createPanels(ctx) {
         <label class="ed-field"><span>Açıklama</span><textarea data-k="description" rows="4" maxlength="400" placeholder="Dalış noktaları listesinde görünür">${esc(map.description)}</textarea></label>
         <p class="ed-note">Dosya: <code>maps/${esc(map.id)}.json</code></p>`
         + sec('Zemin görünümü') + `<div class="ed-lbl">Kaya tonu</div>` + chips('rockTone', Object.entries(M.ROCK_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.rockTone)
+          + `<div class="ed-lbl">Kum tonu</div>` + chips('sandTone', Object.entries(M.SAND_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.sandTone || 'default')
         + sl('detail', 'Zemin ayrıntısı', 0, 2, 0.1, map.terrain.detail, 'Kum dalgacıkları ve kaya pürüzü')
         + sec('Sahne süsü')
         + toggle('farBoat', 'Uzakta demirli tekne (süs)', M.hasFarBoat(map))
@@ -361,14 +366,16 @@ export function createPanels(ctx) {
     const { a, b } = ctx.getMeasure(), map = ctx.getMap();
     const dx = b.x - a.x, dz = b.z - a.z, dist = Math.hypot(dx, dz);
     const brg = ((Math.atan2(dx, -dz) * 180 / Math.PI) % 360 + 360) % 360;
-    const prof = M.profile(map, a.x, a.z, b.x, b.z, 96);
+    const raw = M.profile(map, a.x, a.z, b.x, b.z, 96);
+    // Çizim ve en dik eğim yumuşatılmış kesitten (kaya kenarları 80°'lik sahte sıçrama yapmasın); uçlar ve en derin ham
+    const prof = M.smoothProfile(raw, Math.min(4, dist / 24));
     let maxS = 0, deep = -Infinity;
     for (let k = 1; k < prof.length; k++) {
       const ds = prof[k].s - prof[k - 1].s;
       if (ds > 0) maxS = Math.max(maxS, Math.atan(Math.abs(prof[k].depth - prof[k - 1].depth) / ds) * 180 / Math.PI);
     }
-    for (const p of prof) deep = Math.max(deep, p.depth);
-    const d0 = prof[0].depth, d1 = prof[prof.length - 1].depth;
+    for (const p of raw) deep = Math.max(deep, p.depth);
+    const d0 = raw[0].depth, d1 = raw[raw.length - 1].depth;
     return { dist, brg, prof, d0, d1, avg: dist > 0.01 ? Math.atan(Math.abs(d1 - d0) / dist) * 180 / Math.PI : 0, maxS, deep };
   }
 

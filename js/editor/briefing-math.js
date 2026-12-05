@@ -76,14 +76,17 @@ export function buildBriefingTrack(map) {
   // Rota boyunca kesintisiz derinlik profili (~180 nokta)
   const profile = [];
   const sampleCount = clamp(Math.round(totalDist / 1.5), 48, 240);
+  const SH = M.surfaceSampler(map);   // kaya tepeleri dahil
   for (let k = 0; k <= sampleCount; k++) {
     const s = (k / sampleCount) * totalDist;
     const pos = pointAtDist(segments, s);
-    profile.push({ s, x: pos.x, z: pos.z, depth: Math.max(0, -M.baseHeight(map, pos.x, pos.z)) });
+    profile.push({ s, x: pos.x, z: pos.z, depth: Math.max(0, -SH(pos.x, pos.z)) });
   }
 
   let maxDepth = 0;
   for (const p of profile) if (p.depth > maxDepth) maxDepth = p.depth;
+  // Çizilecek kesit yumuşatılır (kaya tepeleri tırtık yapmasın); en derin nokta ham kesitten
+  const smoothed = M.smoothProfile(profile, 5);
 
   return {
     legs,
@@ -93,7 +96,7 @@ export function buildBriefingTrack(map) {
     estMinutes,
     maxDepth,
     loop: !!R.loop,
-    profile,
+    profile: smoothed,
   };
 }
 
@@ -134,11 +137,11 @@ export function sampleBriefingPose(track, dist, map) {
   const horiz = Math.hypot(dx, dz);
   const yaw = horiz > 1e-4 ? Math.atan2(-dx, -dz) : 0;
 
-  const ground = M.baseHeight(map, cur.x, cur.z);
+  const ground = M.surfaceHeight(map, cur.x, cur.z);   // kayanın içinden geçmesin
   const depth = Math.max(0, -ground);
   // Su altı gözü: zeminin ~2.2 m üstünde, yüzeyin en az 0.7 m altında (sığda zemine çarpmaz)
   const eyeY = ground > -1.1 ? Math.min(-0.45, ground + 0.65) : Math.min(-0.8, ground + 2.2);
-  const lookGround = M.baseHeight(map, target.x, target.z);
+  const lookGround = M.surfaceHeight(map, target.x, target.z);
   const lookY = lookGround > -1.1 ? Math.min(-0.5, lookGround + 0.5) : Math.min(-0.9, lookGround + 1.4);
   const pitch = clamp(Math.atan2(lookY - eyeY, Math.max(3, horiz)), -0.58, 0.32);
 

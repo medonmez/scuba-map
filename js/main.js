@@ -634,6 +634,7 @@ async function enterWater() {
     diver.yaw = -h; diver.pitch = -0.1;
     diver.inWater = false;
     state = 'dive'; entering = false;
+    slateOn = false;   // dalışta tablet kapalı başlar; köşedeki "Plan · R" sekmesi açar
     fadeIn();
     return;
   }
@@ -644,6 +645,7 @@ async function enterWater() {
   diver.yaw = deckYaw; diver.pitch = Math.max(-0.4, deckPitch);
   diver.inWater = false;
   state = 'dive';
+  slateOn = false;   // dalışta tablet kapalı başlar; köşedeki "Plan · R" sekmesi açar
 }
 
 function pause() {
@@ -926,7 +928,7 @@ function handleEvents() {
       case 'lungWarn': stats.lungWarn++; break;
       case 'lungInjury': hud.banner('lungi', 'Akciğer yaralanması', 'bad', 5); blackout = 0.01; endReason = 'lung'; break;
       case 'coral': audio.thud(true); vibrate(60); hud.banner('coral' + diver.coralContacts, 'Mercana çarptın', 'bad'); break;
-      case 'contact': audio.thud(false); if (world.sandyAt(diver.pos.x, diver.pos.z)) { stats.siltPuffs += 2; for (let k = 0; k < 6; k++) silt.emit(diver.pos.x, world.heightAt(diver.pos.x, diver.pos.z) + 0.1, diver.pos.z, 2); } break;
+      case 'contact': audio.thud(false); if (world.sandyAt(diver.pos.x, diver.pos.z)) { stats.siltPuffs += 2; for (let k = 0; k < 6; k++) silt.emit(diver.pos.x, world.surfaceAt(diver.pos.x, diver.pos.z) + 0.1, diver.pos.z, 2); } break;
       case 'bcVent': if (Math.random() < 0.15) emitDump(3); break;
       case 'ear_pop': audio.earPop(); break;
       case 'ear_vent': audio.earSqueak(); break;
@@ -1011,12 +1013,17 @@ function postSim(dt, input) {
 
   siltNear = Math.max(0, siltNear - dt);
   if (d.finPos && world.sandyAt(d.finPos.x, d.finPos.z)) {
-    const gap = d.finPos.y - world.heightAt(d.finPos.x, d.finPos.z);
+    const gap = d.finPos.y - world.surfaceAt(d.finPos.x, d.finPos.z);
     if (gap < 0.8 && d.kickPower > 0.15) {
       siltAcc += dt * 12 * d.kickPower * (1 - gap / 0.8);
-      while (siltAcc > 1) { siltAcc -= 1; silt.emit(d.finPos.x, world.heightAt(d.finPos.x, d.finPos.z) + 0.05, d.finPos.z, 1); stats.siltPuffs += 0.2; }
+      while (siltAcc > 1) { siltAcc -= 1; silt.emit(d.finPos.x, world.surfaceAt(d.finPos.x, d.finPos.z) + 0.05, d.finPos.z, 1); stats.siltPuffs += 0.2; }
       siltNear = 3;
     }
+  }
+  // Tortu rengi altındaki kumun türüne uyar (beyaz mercan kumu açık, çamurlu kum koyu bulut kaldırır)
+  if (world.sandColorAt) {
+    const sc = world.sandColorAt(d.pos.x, d.pos.z), u = silt.uniforms.uColor.value, k = Math.min(1, dt * 2);
+    u.r += (sc[0] * 0.49 - u.r) * k; u.g += (sc[1] * 0.49 - u.g) * k; u.b += (sc[2] * 0.49 - u.b) * k;
   }
   silt.update(dt, env.current, camera.position);
   const night = isNight();
@@ -1117,7 +1124,7 @@ function canFinish() {
 // Kamera
 const attract = { y: null, look: new THREE.Vector3() };
 function attractCamera(t, dt) {
-  const H = world.heightAt;
+  const H = world.surfaceAt;
   let x, y, z, lx, ly, lz;
   {
     const a = t * 0.025;
@@ -1378,19 +1385,21 @@ const siteMap = () => MAPS.get(siteKey) || null;
 const siteRoute = () => siteMap()?.route?.pts?.length > 1 ? siteMap().route : null;
 let slateKey = '';
 function updateSlate() {
-  const R = siteRoute(), show = !!R && slateOn && (state === 'boat' || state === 'dive') && !paused;
-  slate.classList.toggle('hidden', !show);
+  const R = siteRoute(), live = !!R && (state === 'boat' || state === 'dive') && !paused, show = live && slateOn;
+  // Kapalıyken rota varsa köşede küçük bir sekme kalır (tablet R ile açılır)
+  slate.classList.toggle('hidden', !live);
+  slate.classList.toggle('closed', live && !slateOn);
   slate.classList.toggle('wrist', show && wrist.raise > 0.3);   // bilek kalkıkken küçülüp yukarı çıkar: SPG'yi kapatmasın
-  if (!show) return;
-  const key = siteKey + JSON.stringify(R);
+  if (!live) return;
+  const key = siteKey + JSON.stringify(R) + (show ? 1 : 0);
   if (key === slateKey) return;
   slateKey = key;
   const m = siteMap(), legs = MAP.routeLegs(m);
   const total = legs.reduce((a, l) => a + l.dist, 0);
-  slate.innerHTML = `<h4>Dalış planı</h4><p class="sl-sub">${escHtml(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
+  if (!show) { slate.innerHTML = `<span class="sl-tab">Dalış planı <kbd>R</kbd></span>`; return; }
+  slate.innerHTML = `<h4>Dalış planı <kbd>R</kbd></h4><p class="sl-sub">${escHtml(m.name)} · ${total.toFixed(0)} m · ${legs.length} ayak</p>
     <ol>${legs.map((l) => `<li><b>${l.i}</b><span class="brg">${Math.round(l.brg).toString().padStart(3, '0')}°<small>${MAP.compassName(l.brg)}</small></span><span>${l.dist.toFixed(0)} m</span><span>${l.d1.toFixed(1)} m</span>${l.b.n ? `<em>${escHtml(l.b.n)}</em>` : ''}</li>`).join('')}</ol>
-    <p class="sl-foot">Derinlikler, noktaların zemin derinliğidir.</p>
-    <p class="sl-foot">Pusula: bileği kaldır <b>G</b> · Tablet: <b>R</b></p>`;
+    <p class="sl-foot">Derinlik: noktanın zemini · Pusula <b>G</b></p>`;
 }
 
 // Mini harita (M): kuzey yukarı, tüm harita; dalgıç konumu ve bakış yönü. Rota çizilmez (navigasyon tabletten).
@@ -1473,8 +1482,10 @@ function navAssessment() {
     else items.push(['bad', `${i + 1}. nokta${name}: bulunamadı, en yakın ${Number.isFinite(w.min) ? w.min.toFixed(0) : '—'} m.`]);
   });
   items.push([sc.meanDev < 5 ? 'ok' : sc.meanDev < 12 ? 'warn' : 'bad', `Rotadan ortalama sapma ${sc.meanDev.toFixed(1)} m, en fazla ${sc.maxDev.toFixed(0)} m.`]);
-  const end = stats.track[stats.track.length - 1], b = m.entry || m.boat, eb = Math.hypot(end.x - b.x, end.z - b.z);
-  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye ${m.entry ? 'giriş noktasının' : 'teknenin'} ${eb.toFixed(0)} m uzağında çıktın.`]);
+  // Açık uçlu rota (kapalı değil) başlangıçtan uzakta bitiyorsa çıkış oraya planlanmıştır (tekne dalgıcı orada alır)
+  const end = stats.track[stats.track.length - 1], b0 = m.entry || m.boat, last = R.pts[R.pts.length - 1];
+  const pickup = !R.loop && Math.hypot(last.x - b0.x, last.z - b0.z) > 15, b = pickup ? last : b0, eb = Math.hypot(end.x - b.x, end.z - b.z);
+  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye ${pickup ? 'planlanan çıkış noktasının' : m.entry ? 'giriş noktasının' : 'teknenin'} ${eb.toFixed(0)} m uzağında çıktın.`]);
   const s = Math.max(0, sc.score - (eb > 40 ? 10 : 0));
   return { items, score: s, sc, m };
 }

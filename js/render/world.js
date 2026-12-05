@@ -5,22 +5,17 @@ import { merge, mat, branch, lumpySphere } from '../util/geom.js';
 import { patchMaterial } from './water.js';
 import { Q } from '../quality.js';
 import { waveHeight } from '../config.js';
-import { heightFn, baseHeight, layerAt, hasFarBoat, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
+import { heightFn, baseHeight, layerAt, hasFarBoat, sandColorAt, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
 import { surface } from './surfaces.js';
 import { propGeometries } from './props.js';
 import { DAKOTA_COLLIDERS, DAKOTA_WING_BOXES, dakotaGeometries } from './dakota.js';
 import { RESIDENTS } from './species.js';
 import { speciesGeometry } from './fauna-geo.js';
 import { speciesMaterial } from './life.js';
+import { hq, buildSolidIndex, SOLID_TYPES } from '../maps/rocks.js';
 
 // ---------------------------------------------------------------------------
 // Prosedürel mercan geometrileri (yerel birim boyut)
-/** Tamsayı üçlüsünden 32 bit karma (nesne başına sabit tohum) */
-function hq(a, b, c) {
-  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul((b | 0) + 0x165667b1, 0x85ebca6b) ^ Math.imul((c | 0) + 0x9e3779b9, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-  return (h ^ (h >>> 15)) >>> 0;
-}
 function coralGeometries(rnd) {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const tipColor = (lo, hi, h0, h1) => (p, i) => { const t = smoothstep(h0, h1, p.getY(i)); return [lerp(lo[0], hi[0], t), lerp(lo[1], hi[1], t), lerp(lo[2], hi[2], t)]; };
@@ -198,12 +193,14 @@ export function buildWorld(siteKey, scene, map = null) {
   // --- Arazi ızgarası ---
   const N = SEG + 1, half = SIZE / 2, cell = SIZE / SEG;
   const H = new Float32Array(N * N), BH = new Float32Array(N * N), CD = new Float32Array(N * N), CDTmp = new Float32Array(N * N);
-  const R = new Float32Array(N * N), GR = new Float32Array(N * N);
+  const R = new Float32Array(N * N), GR = new Float32Array(N * N), SC = new Float32Array(N * N * 3);   // SC: kum rengi (kum türü katmanı)
   const fillField = (i0, j0, i1, j1) => {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const f = field(-half + i * cell, -half + j * cell);
       const k = j * N + i;
       H[k] = f.h; BH[k] = -(f.bh ?? f.h); R[k] = f.rock; GR[k] = f.grass || 0;
+      const mh = map.size / 2, sc = sandColorAt(map, clamp(-half + i * cell, -mh, mh), clamp(-half + j * cell, -mh, mh));
+      SC[k * 3] = sc[0]; SC[k * 3 + 1] = sc[1]; SC[k * 3 + 2] = sc[2];
     }
   };
   // Kontur derinliği: kaya gürültüsünden arındırılmış temel derinliğe 2 geçişli yumuşatma (kısmi güncellemede dikişsiz)
@@ -233,6 +230,11 @@ export function buildWorld(siteKey, scene, map = null) {
   };
   const heightAt = (x, z) => sample(H, x, z);
   const rockAt = (x, z) => sample(R, x, z);
+  // Kaya üst yüzeyi (rocks.js): kaya/iri kaya/plaka/kaya duvarı içi dolu sayılır. fillObjects her kurulumda yeniler.
+  let solid = { topAt: () => -Infinity };
+  const solidTopAt = (x, z) => solid.topAt(x, z);
+  /** Görünen yüzey: zemin ya da üstündeki kayanın tepesi (canlılar, dalgıç, editör ölçümleri) */
+  const surfaceAt = (x, z) => Math.max(heightAt(x, z), solid.topAt(x, z));
 
   const tg = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   tg.rotateX(-Math.PI / 2);
@@ -242,7 +244,6 @@ export function buildWorld(siteKey, scene, map = null) {
   tg.setAttribute('gCol2', new THREE.BufferAttribute(tc2, 3));    // kaya sürümü
   tg.setAttribute('gRock', new THREE.BufferAttribute(trk, 1));    // kaya ağırlığı (gölgelendiricide doku yüksekliğiyle karışır)
   tg.setAttribute('aContourD', new THREE.BufferAttribute(CD, 1)); // editör derinlik görünümü için yumuşatılmış kontur derinliği
-  const sand = [0.86, 0.8, 0.66];
   const tone = map?.terrain?.rockTone;
   const rockC = tone === 'light' ? [0.62, 0.6, 0.55] : tone === 'algae' ? [0.4, 0.43, 0.31] : tone === 'dark' ? [0.3, 0.28, 0.27] : [0.46, 0.4, 0.33];
   const ROCK_PAL = tone === 'light' ? [[0.74, 0.71, 0.64], [0.68, 0.66, 0.6], [0.78, 0.74, 0.66]] : tone === 'algae' ? [[0.5, 0.52, 0.4], [0.44, 0.48, 0.36], [0.55, 0.55, 0.44]] : tone === 'dark' ? [[0.3, 0.28, 0.27], [0.25, 0.24, 0.24], [0.34, 0.31, 0.29]] : null;
@@ -257,6 +258,7 @@ export function buildWorld(siteKey, scene, map = null) {
     tp.setY(k, h);
     const n1 = nz.fbm(x * 0.15, z * 0.15, 2), n2 = nz.noise(x * 0.6 + 3, z * 0.6);
     const vv = 0.9 + n2 * 0.14;
+    const sand = [SC[k * 3], SC[k * 3 + 1], SC[k * 3 + 2]];
     const mk = (rr, out) => {
       let c = [lerp(sand[0], rockC[0], rr), lerp(sand[1], rockC[1], rr), lerp(sand[2], rockC[2], rr)];
       // kabuklu algler / kireçli kırmızı yosun lekeleri
@@ -268,7 +270,7 @@ export function buildWorld(siteKey, scene, map = null) {
       if (gr > 0.02) c = c.map((v, q) => lerp(v, meadow[q], clamp(gr * 1.2, 0, 0.85)));   // çayır altı koyu
       if (h > -0.4) {
         // Kara: ıslak kumsal → kuru kum → maki (yeşil); kayalık kıyıda gri kaya
-        const beach = h < 0.6 ? [0.66, 0.58, 0.44] : [0.86, 0.79, 0.62];
+        const beach = h < 0.6 ? sand.map((v) => v * 0.77) : sand.map((v) => v * 0.99);   // ıslak/kuru kumsal kum türünün tonunda
         const scrub = [0.3, 0.36, 0.18].map((v) => v * (0.85 + n1 * 0.3));
         let lc = beach.map((v, q) => lerp(v, [0.55, 0.53, 0.5][q], clamp(rr * 1.2, 0, 0.9)));
         lc = lc.map((v, q) => lerp(v, scrub[q], smoothstep(1.4, 3.0, h + n2 * 0.8) * (0.75 + 0.25 * n1)));
@@ -400,6 +402,7 @@ export function buildWorld(siteKey, scene, map = null) {
   const wreckAngles = new THREE.Euler(), wreckPoint = new THREE.Vector3();
   const dakotaRotationOrder = 'YZX'; // Yana yatış burun yönünü değiştirmesin.
   const fillObjects = () => {
+    solid = buildSolidIndex(map.objects, map.seed, heightAt);
     map.objects.forEach((o, oi) => {
       const type = o.t;
       const dakota = DAKOTA_COLLIDERS[type];
@@ -445,7 +448,7 @@ export function buildWorld(siteKey, scene, map = null) {
           return;
         }
         placements[type].push({ ...base, y });
-        for (const [lx, ly, lz, rr] of sph) { const [wx, wz] = W(lx, lz); addSphere(wx, y + ly * o.s, wz, rr * o.s, type === 'wreck' || type === 'platform' ? 'coral' : 'rock'); }
+        if (!SOLID_TYPES.has(type)) for (const [lx, ly, lz, rr] of sph) { const [wx, wz] = W(lx, lz); addSphere(wx, y + ly * o.s, wz, rr * o.s, type === 'wreck' || type === 'platform' ? 'coral' : 'rock'); }   // kaya duvarı: yüzey sorgusu
         if (type === 'mooring') {
           const top = y + 0.86 * o.s;
           if (top < -0.5) { placements.mrope.push({ x: o.x, y: top, z: o.z, s: 1, sy: -top, ry: 0, rx: 0, rz: 0, q, oi }); placements.mbuoy.push({ x: o.x, y: 0.05, z: o.z, s: 1, ry: 0, rx: 0, rz: 0, q, oi }); }
@@ -454,15 +457,17 @@ export function buildWorld(siteKey, scene, map = null) {
       }
       if (RESIDENTS[type]) {
         const sp = RESIDENTS[type];
-        const y = Math.min(-0.5, heightAt(o.x, o.z) + sp.groundOff * o.s);
+        const y = Math.min(-0.5, surfaceAt(o.x, o.z) + sp.groundOff * o.s);   // kayanın üstündeyse tepesine oturur
         placements[type].push({ x: o.x, y, z: o.z, s: o.s * sp.size, ry: o.r, rx: 0, rz: 0, q, oi, creature: true });
         return;
       }
-      const y = heightAt(o.x, o.z) - 0.05 * o.s;
+      // Kayalar zemine oturur; mercan, sünger, kirpi vb. altındaki kayanın tepesine (kayanın içinde kaybolmaz)
+      const solidType = SOLID_TYPES.has(type);
+      const y = (solidType ? heightAt(o.x, o.z) : surfaceAt(o.x, o.z)) - 0.05 * o.s;
       const rx = type === 'amphora' ? 1.35 + (r() - 0.5) * 0.3 : (r() - 0.5) * 0.15;
       placements[type].push({ x: o.x, y, z: o.z, s: o.s, ry: o.r, rx, rz: (r() - 0.5) * 0.15, q, oi });
       const cc = COLLIDE[type];
-      if (cc) addSphere(o.x, y + cc[1] * o.s, o.z, cc[0] * o.s, STONE.has(type) ? 'rock' : 'coral');
+      if (cc && !solidType) addSphere(o.x, y + cc[1] * o.s, o.z, cc[0] * o.s, 'coral');   // kayalar küre değil yüzey sorgusuyla çarpışır
     });
   };
   const fillCustom = () => {
@@ -748,15 +753,29 @@ export function buildWorld(siteKey, scene, map = null) {
   const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3();
   const collide = (p, r) => {
     const out = [];
-    const h = heightAt(p.x, p.z);
+    // Zemin ya da kaya tepesi (üstten temas): yüzeyin eğiminden normal
+    const h = surfaceAt(p.x, p.z);
     if (p.y - r < h + 2.5) {
       const e = 0.35;
-      const gx = (heightAt(p.x + e, p.z) - heightAt(p.x - e, p.z)) / (2 * e);
-      const gz = (heightAt(p.x, p.z + e) - heightAt(p.x, p.z - e)) / (2 * e);
+      const gx = (surfaceAt(p.x + e, p.z) - surfaceAt(p.x - e, p.z)) / (2 * e);
+      const gz = (surfaceAt(p.x, p.z + e) - surfaceAt(p.x, p.z - e)) / (2 * e);
       const inv = 1 / Math.hypot(gx, 1, gz);
       const n = { x: -gx * inv, y: inv, z: -gz * inv };
       const dist = (p.y - h) * n.y;
-      if (dist < r) out.push({ n, pen: Math.min(r - dist, 0.5), kind: rockAt(p.x, p.z) > 0.5 ? 'rock' : 'sand' });
+      const onRock = solid.topAt(p.x, p.z) > heightAt(p.x, p.z) + 0.05;
+      if (dist < r) out.push({ n, pen: Math.min(r - dist, 0.5), kind: onRock || rockAt(p.x, p.z) > 0.5 ? 'rock' : 'sand' });
+    }
+    // Kaya yanları: gövdenin çevresinde 8 yönde kaya tepesi gövdenin alt yarısından yüksekse yandan it (tek toplu temas)
+    {
+      let sx = 0, sz = 0, pen = 0;
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4, ux = Math.cos(a), uz = Math.sin(a);
+        if (!(solid.topAt(p.x + ux * r, p.z + uz * r) > p.y - r * 0.4)) continue;
+        sx -= ux; sz -= uz;
+        pen = Math.max(pen, solid.topAt(p.x + ux * r * 0.5, p.z + uz * r * 0.5) > p.y - r * 0.4 ? r * 0.5 : r * 0.18);
+      }
+      const L = Math.hypot(sx, sz);
+      if (L > 1e-3) out.push({ n: { x: sx / L, y: 0, z: sz / L }, pen, kind: 'rock' });
     }
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -822,7 +841,7 @@ export function buildWorld(siteKey, scene, map = null) {
     }
   };
 
-  const sandyAt = (x, z) => rockAt(x, z) < 0.5;
+  const sandyAt = (x, z) => rockAt(x, z) < 0.5 && !(solid.topAt(x, z) > heightAt(x, z) + 0.05);   // kaya tepesinde tortu kalkmaz
 
   // --- Editör için canlı güncelleme (yalnız özel haritalar) ---
   const tn = tg.attributes.normal;
@@ -886,7 +905,7 @@ export function buildWorld(siteKey, scene, map = null) {
   };
 
   return {
-    group, heightAt, rockAt, collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
+    group, heightAt, rockAt, surfaceAt, solidTopAt, sandColorAt: (x, z) => sandColorAt(map, clamp(x, -map.size / 2, map.size / 2), clamp(z, -map.size / 2, map.size / 2)), collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
     /** Su altında parçalı arazi (görüş sınırıyla elenir); kapalıyken editörün tek parça arazisi. */
     setTerrainChunks(on) {
       if (chunkGroup.visible === on) return;

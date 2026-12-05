@@ -55,6 +55,8 @@
 - **Kaş / Ege:** `aegean`, görüş 35–45 m. `set_info rock_tone:"light"` (açık kireçtaşı).
 - **Kuzey Ege / Saros (İbrice):** `saros` (mavi-yeşil), görüş 18–25 m, yüzey 20–23 °C, dip 15–17 °C. `rock_tone:"algae"` (yosunlu, yeşilimsi kaya). Kumluk sığda su açık camgöbeği, kayalıkta yeşile döner.
 - **Kayalık zemin:** Kaya nesnelerinin yoğun olduğu bant çoğu zaman kaya zemindir. Nesneleri koymak yetmez; o bandın dış hattını (nesnelerin çevresine ~9 m pay) `paint_layer rock` ile boya, kumlu giriş gibi bölgeleri dışarıda bırak. Emin değilsen hangi bölümün kum, hangisinin kaya olduğunu sor.
+- **Kum rengi:** Haritanın varsayılan kumunu `set_info sand_tone` ile seç: `default` (Ege, sarımsı), `white` (mercan/Maldiv kumu, tropik), `dark` (çamurlu; liman, derin çukur, nehir ağzı), `volcanic` (gri-siyah). Bölgesel farklar için `paint_sand` (bölge ve/veya derinlik aralığı, kenar `noise` ile karışır; `type:"map"` boyamayı siler). Örn. sığ kumsal açık, 30 m altı koyu: `paint_sand type:"dark" min_depth:30`. Tortu bulutu altındaki kumun rengini alır. `render_preview mode:"layers"` kum türünü gösterir.
+- **Kaya yüzeyi:** Kaya nesneleri (`rock`, `boulder`, `slab`, `wallrock`) katıdır: rota derinlikleri, profil ve editör ölçümü kayanın tepesinden ölçülür, canlılar ve mercanlar kayanın üstüne oturur. Rota noktasını büyük bir kayanın üstüne koyarsan derinlik sığ görünür.
 - **Kıyı ya da liman:** `coastal` / `murky`, görüş 6–15 m.
 - **Tropik:** `tropical`, görüş 25–40 m, 26–29 °C.
 - **Güneş (Türkiye · TSİ):** `sun_date` (`YYYY-AA-GG`, ör. `2026-07-15`) ve `sun_time` (`SS:DD`, ör. `11:30`) vererek haritanın bölgesine göre güneş yüksekliğini ve pusula yönünü otomatik hesaplatabilirsin (istersen elle `sun_elev`/`sun_az` de geçerlidir).

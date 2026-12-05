@@ -75,6 +75,7 @@ export const TOOLS = [
   { group: 'Zemin örtüsü', items: [
     { id: 'p-rock', label: 'Kaya zemin', key: '7', icon: 'M4 18l5-9 4 5 3-3 4 7z', desc: 'Kayalık zemin boyar. Kaya alanında çayır büyümez; mercan karışımları kayaya yerleşir.' },
     { id: 'p-sand', label: 'Kum', key: '8', icon: 'M4 16c2-1 4 1 6 0s4-1 6 0 3 1 4 0M4 11c2-1 4 1 6 0s4-1 6 0 3 1 4 0', desc: 'Kayayı siler, kumlu zemine çevirir.' },
+    { id: 'p-sandtype', label: 'Kum türü', key: '', icon: 'M4 17c2-1 4 1 6 0s4-1 6 0 3 1 4 0M7 11h.01M12 8h.01M16 11h.01M10 13h.01M14 14h.01', desc: 'Kumun rengini/türünü boyar: beyaz mercan kumu, sarımsı Ege kumu, koyu çamurlu kum, volkanik kum. Kayaya ve çayıra dokunmaz; kalkan tortu da kumun renginde olur.' },
     { id: 'p-grass', label: 'Posidonia', key: '9', icon: 'M8 20c0-6-2-10-4-13M12 20c0-7 0-11 1-15M16 20c0-5 2-9 4-12', desc: 'Posidonia çayırı boyar. Kumlu zeminde 3–35 m arası doğal görünür; üst üste boyamak yoğunlaştırır.' },
     { id: 'p-nograss', label: 'Çayır sil', key: '0', icon: 'M8 20c0-6-2-10-4-13M16 20c0-5 2-9 4-12M4 4l16 16', desc: 'Posidonia çayırını siler.' },
   ] },
@@ -101,7 +102,7 @@ export const TOOLS = [
 export const ALL_TOOLS = TOOLS.flatMap((g) => g.items);
 export const toolDef = (id) => ALL_TOOLS.find((t) => t.id === id) || ALL_TOOLS[0];
 export const SCULPT = ['raise', 'lower', 'smooth', 'flatten', 'noise'];
-export const PAINT = ['p-rock', 'p-sand', 'p-grass', 'p-nograss'];
+export const PAINT = ['p-rock', 'p-sand', 'p-sandtype', 'p-grass', 'p-nograss'];
 export const BRUSH_TOOLS = [...SCULPT, ...PAINT, 'scatter', 'erase', 'ramp'];
 export const ANCHOR_TOOLS = ['pin', 'contour'];
 export const LINE_TOOLS = ['contour', 'carve', 'line'];

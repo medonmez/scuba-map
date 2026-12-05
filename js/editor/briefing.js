@@ -315,7 +315,7 @@ export function createBriefingTour(ctx) {
     }
 
     const pose = sampleBriefingPose(track, dist, map);
-    const groundY = world.heightAt(pose.x, pose.z);
+    const groundY = world.surfaceAt(pose.x, pose.z);
     const safeEyeY = groundY > -1.1 ? Math.min(-0.45, groundY + 0.65) : Math.min(-0.8, groundY + 2.2);
 
     if (mode === 'underwater') {
@@ -334,7 +334,7 @@ export function createBriefingTour(ctx) {
         curPitch += (wantPitch - curPitch) * (1 - Math.exp(-dt * 5.0));
       }
       // Zeminin altına hiç girmesin
-      const cg = world.heightAt(camera.position.x, camera.position.z);
+      const cg = world.surfaceAt(camera.position.x, camera.position.z);
       if (camera.position.y < cg + 0.55) camera.position.y = cg + 0.55;
       if (camera.position.y > -0.45) camera.position.y = -0.45;
       camera.rotation.order = 'YXZ';

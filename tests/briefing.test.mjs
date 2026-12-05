@@ -11,7 +11,16 @@ const loadOfficial = (id) => M.decode(JSON.parse(readFileSync(join(ROOT, 'maps',
 
 test('rotasız haritada buildBriefingTrack null döner', () => {
   const cennet = loadOfficial('ibrice-cennet');
+  cennet.route = null;
   assert.equal(buildBriefingTrack(cennet), null);
+});
+
+test('kıyı girişli git-gel rotası (Cennet) girişten başlar ve girişe döner', () => {
+  const cennet = loadOfficial('ibrice-cennet');
+  const track = buildBriefingTrack(cennet);
+  assert.ok(track);
+  assert.equal(track.loop, true);
+  assert.equal(track.stops.length, cennet.route.pts.length + 1);
 });
 
 test('kapalı rotada (Oasis Banko) tüm duraklar, dönüş ayağı ve profil doğru kurulur', () => {

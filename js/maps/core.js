@@ -4,6 +4,7 @@
 // Yükseklik: metre, deniz seviyesi 0; su altı negatif (derinlik 12 m → yükseklik -12). Kara için küçük + değerler.
 // Izgara: res × res nokta, i x boyunca, j z boyunca; x = -size/2 + i·hücre.
 import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
+import { buildSolidIndex, SOLID_TYPES } from './rocks.js';
 
 export const FORMAT = 'derinlik-map';
 export const VERSION = 1;
@@ -72,6 +73,10 @@ export const WATER_DEFAULTS = {
 };
 // Kaya tonu: kireçtaşı (açık), varsayılan, volkanik (koyu)
 export const ROCK_TONES = { light: 'Açık (kireçtaşı)', default: 'Varsayılan', algae: 'Yosunlu (yeşilimsi)', dark: 'Koyu (volkanik)' };
+// Kum türleri: haritanın varsayılan kumu (terrain.sandTone) + boyanabilir kum katmanı m.sand (Uint8; 0 = varsayılan, k = SAND_IDS[k-1])
+export const SAND_TONES = { white: 'Beyaz (mercan kumu)', default: 'Ege (sarımsı)', dark: 'Koyu (çamurlu)', volcanic: 'Volkanik (gri-siyah)' };
+export const SAND_IDS = Object.keys(SAND_TONES);
+export const SAND_COLORS = { white: [0.95, 0.93, 0.86], default: [0.86, 0.8, 0.66], dark: [0.5, 0.45, 0.36], volcanic: [0.43, 0.42, 0.41] };
 // Dalış bölgeleri: haritalar menüde ve editörde bunlara göre gruplanır. Bölgesi olmayan harita "Diğer"de görünür.
 export const REGIONS = { kas: 'Kaş', bodrum: 'Bodrum', ibrice: 'İbrice' };
 export const REGION_COORDS = {
@@ -128,11 +133,12 @@ export function resizeMap(m, { size, offsetX = 0, offsetZ = 0 } = {}) {
   const ox = Number.isFinite(offsetX) ? offsetX : 0;
   const oz = Number.isFinite(offsetZ) ? offsetZ : 0;
   const n = newRes * newRes;
-  const heights = new Float32Array(n), rock = new Float32Array(n), seagrass = new Float32Array(n);
+  const heights = new Float32Array(n), rock = new Float32Array(n), seagrass = new Float32Array(n), sand = new Uint8Array(n);
   for (let j = 0; j < newRes; j++) for (let i = 0; i < newRes; i++) {
     const x = -newHalf + i * newCell + ox, z = -newHalf + j * newCell + oz;
     const k = j * newRes + i;
     heights[k] = sampleArr(m, m.heights, x, z);
+    sand[k] = m.sand ? m.sand[nearestCell(m, x, z)] : 0;
     rock[k] = sampleArr(m, m.rock, x, z);
     const out = Math.hypot(Math.max(0, Math.abs(x) - oldHalf), Math.max(0, Math.abs(z) - oldHalf));
     seagrass[k] = out > 0 ? sampleArr(m, m.seagrass, x, z) * Math.max(0, 1 - out / 12) : sampleArr(m, m.seagrass, x, z);
@@ -159,9 +165,9 @@ export function resizeMap(m, { size, offsetX = 0, offsetZ = 0 } = {}) {
     m.route = pts.length >= 2 ? { ...m.route, pts } : null;
   }
   m.size = newSize; m.res = newRes;
-  m.heights = heights; m.rock = rock; m.seagrass = seagrass;
+  m.heights = heights; m.rock = rock; m.seagrass = seagrass; m.sand = sand;
   // Kırpma/kaydırmada zemin detay gürültüsünün (heightFn) yerinde kalması için ofseti koru
-  m.terrain = { detail: 1, rockTone: 'default', ...(m.terrain || {}) };
+  m.terrain = { detail: 1, rockTone: 'default', sandTone: 'default', ...(m.terrain || {}) };
   m.terrain.noiseOx = +((m.terrain.noiseOx || 0) + ox).toFixed(2);
   m.terrain.noiseOz = +((m.terrain.noiseOz || 0) + oz).toFixed(2);
   return { oldSize, newSize, offsetX: ox, offsetZ: oz, removedObjects, removedWaypoints };
@@ -192,6 +198,26 @@ export function sampleArr(m, arr, x, z) {
 }
 export const baseHeight = (m, x, z) => sampleArr(m, m.heights, x, z);
 export const layerAt = (m, layer, x, z) => sampleArr(m, m[layer], x, z);
+/** (x, z) noktasına en yakın ızgara hücresinin indeksi */
+export function nearestCell(m, x, z) {
+  const half = m.size / 2, c = cellSize(m), n = m.res;
+  const i = clamp(Math.round((x + half) / c), 0, n - 1), j = clamp(Math.round((z + half) / c), 0, n - 1);
+  return j * n + i;
+}
+/** Hücrenin kum türü kimliği (white | default | dark | volcanic); 0 değeri haritanın varsayılan kumudur */
+export const sandIdOf = (m, v) => (v ? SAND_IDS[v - 1] : null) || (SAND_COLORS[m.terrain?.sandTone] ? m.terrain.sandTone : 'default');
+export const sandAt = (m, x, z) => sandIdOf(m, m.sand ? m.sand[nearestCell(m, x, z)] : 0);
+/** Kum rengi (0..1 RGB): dört komşu hücrenin rengi çift doğrusal karışır (türler arası yumuşak geçiş) */
+export function sandColorAt(m, x, z) {
+  const half = m.size / 2, c = cellSize(m), n = m.res;
+  const def = SAND_COLORS[sandIdOf(m, 0)];
+  if (!m.sand) return def.slice();
+  const fx = clamp((x + half) / c, 0, n - 1.0001), fz = clamp((z + half) / c, 0, n - 1.0001);
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+  const col = (k) => { const t = m.sand[k]; return t ? SAND_COLORS[SAND_IDS[t - 1]] || def : def; };
+  const a = col(j * n + i), b = col(j * n + i + 1), d = col((j + 1) * n + i), e = col((j + 1) * n + i + 1);
+  return [0, 1, 2].map((q) => lerp(lerp(a[q], b[q], u), lerp(d[q], e[q], u), v));
+}
 
 /** Oyunda kullanılan yükseklik: ızgara + doğal ayrıntı (kum dalgacıkları, kaya pürüzü) */
 export function heightFn(m) {
@@ -209,6 +235,43 @@ export function heightFn(m) {
     return h + d * amp;
   };
 }
+
+// ------------------------------------------------------------------ kaya üst yüzeyi
+// Kaya, iri kaya, plaka ve kaya duvarı içi dolu sayılır (js/maps/rocks.js): "yüzey" = max(zemin, kaya tepesi).
+// Zemin düzenleme araçları (düzleştir, rampa, izobat) baseHeight ile çalışmayı sürdürür; derinlik OKUYAN yerler
+// (ölçüm/profil, rota derinliği, brifing, editör imleci, oyun) yüzeyi kullanır.
+const SOLID_CACHE = new WeakMap();
+function solidSig(m) {
+  let h = m.objects.length * 7 + (m.seed || 0) + (m.terrain?.detail ?? 1) * 13 + (m.terrain?.noiseOx || 0) + (m.terrain?.noiseOz || 0) * 3;
+  for (const o of m.objects) if (SOLID_TYPES.has(o.t)) h += o.x * 31.7 + o.z * 17.3 + o.s * 7.1 + o.r * 3.3 + baseHeight(m, o.x, o.z) * 5.9;
+  return h;
+}
+/** Harita için önbellekli kaya dizini (nesneler ya da zemin değişince yeniden kurulur) */
+export function solidIndex(m) {
+  const sig = solidSig(m);
+  let c = SOLID_CACHE.get(m);
+  if (!c || c.sig !== sig || c.objects !== m.objects) {
+    c = { sig, objects: m.objects, ...buildSolidIndex(m.objects, m.seed, heightFn(m)) };
+    SOLID_CACHE.set(m, c);
+  }
+  return c;
+}
+/** Yüzey yüksekliği fonksiyonu (aynı haritada çok sorgu için): (x, z) → max(oyun zemini, kaya tepesi) */
+export function surfaceFn(m) {
+  const H = heightFn(m), S = solidIndex(m);
+  return (x, z) => Math.max(H(x, z), S.topAt(x, z));
+}
+/** Tek nokta yüzey yüksekliği: kaya varsa tepesi, yoksa ızgara zemini (baseHeight ile aynı ölçek) */
+export function surfaceHeight(m, x, z) {
+  return Math.max(baseHeight(m, x, z), solidIndex(m).topAt(x, z));
+}
+/** Çok noktalı okuma için: dizini bir kez çözüp (x, z) → max(baseHeight, kaya tepesi) döndürür */
+export function surfaceSampler(m) {
+  const S = solidIndex(m);
+  return (x, z) => Math.max(baseHeight(m, x, z), S.topAt(x, z));
+}
+/** Noktadaki kaya tepesi (yoksa −Infinity) */
+export const solidTopAt = (m, x, z) => solidIndex(m).topAt(x, z);
 
 export function slopeDeg(m, x, z) {
   const e = cellSize(m);
@@ -260,8 +323,8 @@ export function createMap({ id, name, size = 200, res, depth = 14, template = 'f
   const n = res, half = size / 2, c = size / (n - 1);
   const m = {
     format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region), official: !!official,
-    size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
-    heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
+    size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default', sandTone: 'default' },
+    heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n), sand: new Uint8Array(n * n),
     objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, ecosystem: 'auto', biolum: 1 }, route: null,
     updated: new Date().toISOString(),
   };
@@ -309,6 +372,7 @@ export function brush(m, { op, x, z, radius, strength = 0.5, target = 0, layer =
   const i0 = Math.max(0, Math.floor((x - radius + half) / c)), i1 = Math.min(n - 1, Math.ceil((x + radius + half) / c));
   const j0 = Math.max(0, Math.floor((z - radius + half) / c)), j1 = Math.min(n - 1, Math.ceil((z + radius + half) / c));
   if (i0 > i1 || j0 > j1) return null;
+  if (op === 'sand') return sandBrush(m, { x, z, radius, strength, value, falloff, seed });
   const arr = op === 'paint' ? m[layer] : m.heights;
   const src = op === 'smooth' ? arr.slice() : null;
   // Yumuşatma çekirdeği fırçayla büyür: büyük fırça geniş tepeleri de düzleyebilsin (3×3 … 9×9)
@@ -337,6 +401,50 @@ export function brush(m, { op, x, z, radius, strength = 0.5, target = 0, layer =
     if (op !== 'paint') arr[k] = clamp(arr[k], -400, 25);
   }
   return [i0, j0, i1, j1];
+}
+
+/**
+ * Kum türü fırçası (op 'sand'): value 0 (varsayılana dön) | 1..4 (SAND_IDS). Kategorik katman, kenarlar titreşimli
+ * (her vuruşta hücre w·strength olasılıkla boyanır): üst üste vuruşla dolar, renk karışımıyla yumuşak geçiş verir.
+ */
+function sandBrush(m, { x, z, radius, strength = 0.5, value = 0, falloff = 0.5, seed = 0 }) {
+  if (!m.sand) m.sand = new Uint8Array(m.res * m.res);
+  const n = m.res, c = cellSize(m), half = m.size / 2;
+  const i0 = Math.max(0, Math.floor((x - radius + half) / c)), i1 = Math.min(n - 1, Math.ceil((x + radius + half) / c));
+  const j0 = Math.max(0, Math.floor((z - radius + half) / c)), j1 = Math.min(n - 1, Math.ceil((z + radius + half) / c));
+  if (i0 > i1 || j0 > j1) return null;
+  const v = clamp(Math.round(value), 0, SAND_IDS.length), rnd = mulberry32(((m.seed || 1) * 977 + seed * 131 + Math.round(x * 7) * 31 + Math.round(z * 7)) >>> 0);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const d = Math.hypot(-half + i * c - x, -half + j * c - z) / radius;
+    if (d > 1) continue;
+    const w = smoothstep(1, Math.min(0.999, 1 - falloff), d) * clamp(strength, 0, 1);
+    if (rnd() < w) m.sand[j * n + i] = v;
+  }
+  return [i0, j0, i1, j1];
+}
+
+/**
+ * Bölgeye kum türü boyar (MCP paint_sand). type: SAND_IDS ya da 'map' (varsayılana dön). minDepth/maxDepth: derinlik bandı.
+ * noise 0..1: kenarı doğal, düzensiz yapar. Dönüş: boyanan hücre sayısı.
+ */
+export function paintSand(m, { type = 'default', region, minDepth = -Infinity, maxDepth = Infinity, noise = 0.3, feather = 2, seed = 5 } = {}) {
+  const v = type === 'map' ? 0 : SAND_IDS.indexOf(type) + 1;
+  if (type !== 'map' && v === 0) throw new Error(`Bilinmeyen kum türü: ${type} (${SAND_IDS.join(', ')}, map)`);
+  if (!m.sand) m.sand = new Uint8Array(m.res * m.res);
+  const n = m.res, c = cellSize(m), half = m.size / 2;
+  const nz = new Noise2D((m.seed || 1) + seed * 53);
+  let count = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -half + i * c, z = -half + j * c, k = j * n + i;
+    let w = regionWeight(region, x, z, feather);
+    if (w <= 0) continue;
+    const depth = -m.heights[k];
+    if (depth < minDepth || depth > maxDepth) continue;
+    if (noise > 0) w = clamp(w + nz.fbm(x * 0.09, z * 0.09, 3) * noise * 1.4, 0, 1);
+    if (w < 0.5) continue;
+    m.sand[k] = v; count++;
+  }
+  return count;
 }
 
 /**
@@ -604,14 +712,34 @@ export function rockCluster(m, { rocks = [], floorDepth, pad = 4, feather = 4, k
   return { rocks: R.length, boulders, moved, floorCells, tops };
 }
 
-/** İki nokta arası zemin kesiti: [{ s (m), x, z, depth }] */
+/** İki nokta arası zemin kesiti (kaya tepeleri dahil): [{ s (m), x, z, depth }] */
 export function profile(m, x0, z0, x1, z1, samples = 96) {
-  const L = Math.hypot(x1 - x0, z1 - z0), out = [];
+  const L = Math.hypot(x1 - x0, z1 - z0), out = [], SH = surfaceSampler(m);
   for (let k = 0; k <= samples; k++) {
     const t = k / samples, x = lerp(x0, x1, t), z = lerp(z0, z1, t);
-    out.push({ s: L * t, x, z, depth: -baseHeight(m, x, z) });
+    out.push({ s: L * t, x, z, depth: -SH(x, z) });
   }
   return out;
+}
+
+/**
+ * Çizim için kesiti yumuşatır: kaya tepeleri kesitte dik, tırtıklı sıçramalar yapar; mesafeye göre Gauss ortalaması
+ * (sigma = radius / 2 m) bunları zemin akışına yayar. Yeni dizi döner (s, x, z korunur). Ölçülen değerler (en derin
+ * nokta, uç derinlikleri) ham kesitten okunmalı; bu yalnızca eğriyi çizmek içindir.
+ */
+export function smoothProfile(prof, radius = 4) {
+  if (!prof?.length || radius <= 0) return prof ? prof.slice() : [];
+  const sig = radius / 2, inv = 1 / (2 * sig * sig);
+  let lo = 0;
+  return prof.map((p, k) => {
+    while (prof[lo].s < p.s - radius) lo++;
+    let sw = 0, sd = 0;
+    for (let i = lo; i < prof.length && prof[i].s <= p.s + radius; i++) {
+      const d = prof[i].s - p.s, w = Math.exp(-d * d * inv);
+      sw += w; sd += prof[i].depth * w;
+    }
+    return { ...p, depth: sw > 0 ? sd / sw : p.depth };
+  });
 }
 
 /** Tüm haritayı birkaç geçişte yumuşat (stairs/raster izlerini siler) */
@@ -1018,6 +1146,7 @@ export function encode(m) {
     size: m.size, res: m.res, seed: m.seed, terrain: m.terrain, water: m.water, boat: m.boat, life: m.life,
     updated: new Date().toISOString(),
     heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
+    ...(m.sand && m.sand.some((v) => v) ? { sand: b64FromBytes(Uint8Array.from(m.sand)) } : {}),
     objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s, ...(o.pitch || o.roll ? [o.pitch, o.roll] : [])]),
     ...(route ? { route } : {}),
     ...(m.entry ? { entry: m.entry } : {}),
@@ -1054,8 +1183,9 @@ export function decode(j) {
   const toF = (b64) => { const b = b64 ? bytesFromB64(b64) : new Uint8Array(n); const f = new Float32Array(n); for (let k = 0; k < n; k++) f[k] = (b[k] || 0) / 255; return f; };
   return {
     format: FORMAT, version: VERSION, id: j.id, name: j.name || j.id, kind: j.kind || 'Özel', description: j.description || '', region: cleanRegion(j.region), official: !!j.official,
-    size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', ...(j.terrain || {}) },
+    size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', sandTone: 'default', ...(j.terrain || {}) },
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
+    sand: (() => { const u = new Uint8Array(n); if (j.sand) { const b = bytesFromB64(j.sand); for (let k = 0; k < n; k++) u[k] = Math.min(b[k] || 0, SAND_IDS.length); } return u; })(),
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s, pitch, roll]) => setObjectTilt({ t, x, z, r, s }, pitch, roll)),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
     boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: cleanLife(j.life), updated: j.updated,
@@ -1106,7 +1236,7 @@ export const bearing = (ax, az, bx, bz) => ((Math.atan2(bx - ax, -(bz - az)) * 1
 const COMPASS8 = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
 export const compassName = (deg) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 const routePath = ({ pts, loop }) => loop && pts.length > 1 ? [...pts, pts[0]] : pts;
-export const routeDepth = (m, p) => Math.max(0, -baseHeight(m, p.x, p.z));
+export const routeDepth = (m, p) => Math.max(0, -surfaceHeight(m, p.x, p.z));   // kaya üstündeki nokta kayanın tepesini okur
 /** Rota ayakları: [{ i, a, b, dist, brg, d0, d1 }] — d0/d1 uçlardaki zemin derinliği */
 export function routeLegs(m, route = m.route) {
   if (!route?.pts?.length) return [];
@@ -1225,6 +1355,11 @@ export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid =
     const shade = clamp(0.88 + (-gx * 0.7 - gz * 0.7) * 0.8, 0.62, 1.18);
     c = c.map((q) => q * shade);
     const rk = layerAt(m, 'rock', x, z), sg = layerAt(m, 'seagrass', x, z);
+    if (mode === 'layers' && d > 0) {
+      // kum türü (açık zemin: kaya/çayır olmayan yerde altındaki kumun rengi)
+      const sc = sandColorAt(m, x, z), w = 0.55 * (1 - clamp(rk, 0, 1)) * (1 - clamp(sg, 0, 1));
+      c = c.map((q, i) => lerp(q, sc[i] * 235 * shade, w));
+    }
     if (mode === 'layers' || mode === 'depth') {
       if (rk > 0.05) c = c.map((q, i) => lerp(q, [122, 102, 84][i] * shade, clamp(rk, 0, 1) * (mode === 'layers' ? 0.78 : 0.36)));
       if (sg > 0.05) c = c.map((q, i) => lerp(q, [44, 122, 62][i] * shade, clamp(sg, 0, 1) * (mode === 'layers' ? 0.82 : 0.45)));

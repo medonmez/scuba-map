@@ -4,30 +4,11 @@ import * as THREE from 'three';
 import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { merge, mat, branch, lumpySphere } from '../util/geom.js';
 import { smoothstep, lerp, clamp } from '../util/noise.js';
+import { n3, fbm3, rockDeform, rockParams, ROCK_SHAPES } from '../maps/rocks.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-// 3B değer gürültüsü (kaya biçimi için)
-function h3(x, y, z, s) {
-  let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(z | 0, 0x85ebca6b) ^ Math.imul(s | 0, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); h ^= h >>> 15;
-  return (h >>> 0) / 4294967296;
-}
-function n3(x, y, z, s) {
-  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
-  const fx = x - ix, fy = y - iy, fz = z - iz;
-  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
-  const c = (a, b, d) => h3(ix + a, iy + b, iz + d, s);
-  const x00 = lerp(c(0, 0, 0), c(1, 0, 0), u), x10 = lerp(c(0, 1, 0), c(1, 1, 0), u);
-  const x01 = lerp(c(0, 0, 1), c(1, 0, 1), u), x11 = lerp(c(0, 1, 1), c(1, 1, 1), u);
-  return lerp(lerp(x00, x10, v), lerp(x01, x11, v), w);
-}
-function fbm3(x, y, z, oct, s) {
-  let sum = 0, a = 0.5, f = 1, n = 0;
-  for (let o = 0; o < oct; o++) { sum += a * n3(x * f, y * f, z * f, s + o * 17); n += a; a *= 0.5; f *= 2.03; }
-  return sum / n;
-}
 const tipColor = (lo, hi, h0, h1) => (p, i) => { const t = smoothstep(h0, h1, p.getY(i)); return [lerp(lo[0], hi[0], t), lerp(lo[1], hi[1], t), lerp(lo[2], hi[2], t)]; };
 function setColors(g, fn) {
   const p = g.attributes.position, c = new Float32Array(p.count * 3);
@@ -36,47 +17,35 @@ function setColors(g, fn) {
   return g;
 }
 
-/** Kırık yüzlü kaya; userData.lod: aynı biçimin seyrek ağlı sürümü (uzak görünüm, aynı rastgele sayılarla) */
-function rockGeo(rnd, opts = {}) {
-  const seq = [];
-  const g = rockGeoRaw(() => { const v = rnd(); seq.push(v); return v; }, opts);
-  let i = 0;
-  g.userData.lod = [rockGeoRaw(() => seq[i++], { ...opts, detail: 3 })];
+/** Kırık yüzlü kaya (js/maps/rocks.js parametreleri); userData.lod: aynı biçimin seyrek ağlı sürümü (uzak görünüm) */
+function rockGeo(P, dx = 0, dz = 0) {
+  const g = rockGeoRaw(P, P.detail, dx, dz);
+  g.userData.lod = [rockGeoRaw(P, 3, dx, dz)];
   return g;
 }
-/** Kırık yüzlü kaya: gürültüyle bozulmuş elipsoit + rastgele düzlem kesikleri (fay yüzeyleri) + düz taban */
-function rockGeoRaw(rnd, { detail = 6, sx = 1, sy = 0.62, sz = 0.88, cuts = 4, rough = 0.3, bottom = -0.32 } = {}) {
+/** Kırık yüzlü kaya: gürültüyle bozulmuş elipsoit + fay kesikleri + düz taban (biçim rocks.js rockDeform'dan; üst yüzey sorgusuyla aynı) */
+function rockGeoRaw(P, detail, dx = 0, dz = 0) {
   let g = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('normal'); g.deleteAttribute('uv');
   g = mergeVertices(g);
-  const p = g.attributes.position, s = Math.floor(rnd() * 1e5);
-  const planes = [];
-  for (let k = 0; k < cuts; k++) {
-    const a = rnd() * TAU, e = -0.15 + rnd() * 1.2;
-    const n = V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).normalize();
-    planes.push({ n, d: (0.48 + rnd() * 0.3) * (Math.abs(n.x) * sx + Math.abs(n.y) * sy + Math.abs(n.z) * sz) });
-  }
+  const p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const f = fbm3(x * 1.4 + 3, y * 1.4, z * 1.4, 4, s), rg = 1 - Math.abs(n3(x * 3.4, y * 3.4, z * 3.4, s + 5) * 2 - 1);
-    const r = 1 + rough * (f - 0.5) * 1.9 + 0.07 * rg;
-    let X = x * r * sx, Y = y * r * sy, Z = z * r * sz;
-    for (const pl of planes) {
-      const d = X * pl.n.x + Y * pl.n.y + Z * pl.n.z;
-      if (d > pl.d) { const k = (d - pl.d) * 0.95; X -= pl.n.x * k; Y -= pl.n.y * k; Z -= pl.n.z * k; }
-    }
-    if (Y < bottom) Y = bottom + (Y - bottom) * 0.12;
-    const wide = 1 + 0.2 * (1 - smoothstep(bottom, bottom + 0.55 * sy, Y));   // oturmuş taban: alt kısım daha geniş, sarkma yok
-    X *= wide; Z *= wide;
-    p.setXYZ(i, X, Y, Z);
-    const ao = (0.5 + 0.5 * smoothstep(bottom, bottom + 0.6 * sy, Y)) * (0.8 + 0.35 * clamp((r - 0.82) / 0.35, 0, 1));
+    const [X, Y, Z, ao] = rockDeform(p.getX(i), p.getY(i), p.getZ(i), P);
+    p.setXYZ(i, X + dx, Y, Z + dz);
     col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.translate(0, -bottom * 0.4, 0);   // taban zemine gömülür (pürüzlü zeminde boşluk kalmasın)
   g.computeVertexNormals();
   g.computeBoundingSphere();
+  return g;
+}
+/** Çeşit (parça listesi) → geometri; tek parçalı kaya doğrudan, çok parçalı (kaya duvarı) birleştirilmiş */
+function shapeGeo(parts) {
+  if (parts.length === 1) return rockGeo(parts[0].P);
+  const geos = parts.map(({ P, dx, dz }) => rockGeo(P, dx, dz));
+  const g = joinIdx(geos);
+  g.userData.lod = [joinIdx(geos.map((x) => x.userData.lod[0]))];
   return g;
 }
 
@@ -314,25 +283,12 @@ function rockify(g, { amp = 0.35, freq = 0.7, seed = 1, ao = true, keepBelow = -
 const keepPNC = (g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g; };
 const joinIdx = (list) => { const g = mergeGeometries(list.map((x) => keepPNC(x.index ? x : mergeVertices(x)))); g.computeBoundingSphere(); return g; };
 
-/** Kaya duvarı: yan yana kaynaşmış iri kayalar; ~10 m uzun, ~3 m yüksek (ölçek 1) */
-function wallRockGeo(rnd) {
-  const parts = [], far = [];
-  for (let k = 0; k < 5; k++) {
-    const g = rockGeo(rnd, { detail: 7, sx: 1.6 + rnd() * 0.5, sy: 2.1 + rnd() * 0.9, sz: 1.15 + rnd() * 0.35, cuts: 5, rough: 0.34, bottom: -0.55 });
-    const dx = -4 + k * 2 + (rnd() - 0.5) * 0.4, dz = (rnd() - 0.5) * 0.5;
-    g.translate(dx, 0, dz); g.userData.lod[0].translate(dx, 0, dz);
-    parts.push(g); far.push(g.userData.lod[0]);
-  }
-  const wall = joinIdx(parts);
-  wall.userData.lod = [joinIdx(far)];
-  return wall;
-}
 /** Kaya kemeri: içinden yüzülebilen yay; açıklık ~4.8 m, iç yükseklik ~2 m (ölçek 1) */
 function archGeo(rnd) {
   const t = new THREE.TorusGeometry(3.4, 1.0, 16, 52, Math.PI);
   t.translate(0, -0.35, 0);
   const arch = rockify(t, { amp: 0.32, freq: 0.75, seed: 31 });
-  const feet = [-1, 1].map((sg) => { const g = rockGeo(rnd, { detail: 6, sx: 1.6, sy: 1.3, sz: 1.5, cuts: 4, rough: 0.3, bottom: -0.4 }); g.translate(sg * 3.5, 0, 0); return g; });
+  const feet = [-1, 1].map((sg) => { const g = rockGeo(rockParams(rnd, { detail: 6, sx: 1.6, sy: 1.3, sz: 1.5, cuts: 4, rough: 0.3, bottom: -0.4 })); g.translate(sg * 3.5, 0, 0); return g; });
   return joinIdx([arch, ...feet]);
 }
 /** Tünel / mağara girişi: kalın kaya kabuk; içi ~5 m geniş, ~2.6 m yüksek, 8 m uzun */
@@ -445,14 +401,13 @@ export function propGeometries(rnd) {
   const brainG = lumpySphere(0.6, 5, 0.05, rnd, 0.012);
   brainG.scale(1, 0.72, 1); brainG.translate(0, 0.12, 0);
   return {
-    rock: [0, 1, 2, 3].map((k) => rockGeo(rnd, { sx: 0.85 + rnd() * 0.35, sy: [0.62, 0.8, 0.95, 0.55][k], sz: 0.7 + rnd() * 0.3, cuts: 3 + Math.floor(rnd() * 4), rough: 0.26 + rnd() * 0.12 })),
-    boulder: [0, 1, 2].map((k) => rockGeo(rnd, { detail: 8, sx: 1, sy: [0.75, 0.95, 0.62][k], sz: 0.75 + rnd() * 0.25, cuts: 5 + Math.floor(rnd() * 3), rough: 0.36 })),
-    slab: [0, 1].map(() => rockGeo(rnd, { sx: 1.25, sy: 0.24, sz: 1, cuts: 3, rough: 0.22, bottom: -0.16 })),
+    // Kaya çeşitleri haritadan bağımsız sabit tohumludur (rocks.js): kaya üst yüzeyi MCP/rota/canlılar için aynen hesaplanır
+    rock: ROCK_SHAPES.rock.map(shapeGeo), boulder: ROCK_SHAPES.boulder.map(shapeGeo), slab: ROCK_SHAPES.slab.map(shapeGeo),
     branching: branchingGeo(rnd), table: tableGeo(rnd), fan: fanGeo(rnd), sponge: spongeGeo(rnd),
     brain: merge([{ geo: brainG, color: tipColor([0.75, 0.75, 0.7], [1.05, 1.05, 1.0], 0, 0.5) }]),
     pinna: pinnaGeo(rnd), urchin: urchinGeo(rnd), starfish: starfishGeo(), anemone: anemoneGeo(rnd), fanworm: fanwormGeo(rnd), cucumber: cucumberGeo(rnd),
     anchor: anchorGeo(), column: columnGeo(rnd), ribs: ribsGeo(rnd),
-    wallrock: [0, 1].map(() => wallRockGeo(rnd)), arch: archGeo(rnd), tunnel: tunnelGeo(), wreck: wreckGeo(rnd),
+    wallrock: ROCK_SHAPES.wallrock.map(shapeGeo), arch: archGeo(rnd), tunnel: tunnelGeo(), wreck: wreckGeo(rnd),
     pier: pierGeo(), pierdeck: pierDeckGeo(), mooring: mooringGeo(rnd), mrope: ropeGeo(), mbuoy: buoyGeo(), platform: platformGeo(), statue: statueGeo(),
   };
 }

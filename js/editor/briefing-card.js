@@ -91,6 +91,15 @@ function fitText(g, text, maxW) {
 /**
  * Verilen harita için 1920×1080 tek sayfa brifing kartı Canvas'ı üretir.
  */
+/** Kesitte s mesafesindeki derinlik (doğrusal ara değer) */
+function depthAtS(prof, s) {
+  if (!prof.length) return 0;
+  let i = 1;
+  while (i < prof.length - 1 && prof[i].s < s) i++;
+  const a = prof[i - 1], b = prof[i], t = b.s > a.s ? Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s))) : 0;
+  return a.depth + (b.depth - a.depth) * t;
+}
+
 export function renderBriefingCard(map, { theme = 'light' } = {}) {
   const T = THEMES[theme] || THEMES.light;
   const W = 1920, H = 1080;
@@ -270,7 +279,7 @@ export function renderBriefingCard(map, { theme = 'light' } = {}) {
 
   const profPts = track
     ? track.profile
-    : M.profile(map, -map.size * 0.48, 0, map.size * 0.48, 0, 120).map((p) => ({ s: p.s, depth: Math.max(0, p.depth) }));
+    : M.smoothProfile(M.profile(map, -map.size * 0.48, 0, map.size * 0.48, 0, 120), 5).map((p) => ({ s: p.s, depth: Math.max(0, p.depth) }));
   const totalS = Math.max(1, profPts[profPts.length - 1]?.s || 1);
   let maxD = 10;
   for (const p of profPts) if (p.depth > maxD) maxD = p.depth;
@@ -316,7 +325,8 @@ export function renderBriefingCard(map, { theme = 'light' } = {}) {
     g.font = '700 11.5px "Barlow Condensed", sans-serif';
     let lastLabelX = -1e9;
     for (const stop of track.stops) {
-      const sx = X(stop.cumDist), sy = Y(stop.depth);
+      // Nokta yumuşatılmış eğriye oturur (ham derinlik kaya tepesinde eğriden sapabilir)
+      const sx = X(stop.cumDist), sy = Y(depthAtS(profPts, stop.cumDist));
       g.strokeStyle = T.route; g.lineWidth = 1;
       g.beginPath(); g.moveTo(sx, py0 + 2); g.lineTo(sx, sy); g.stroke();
       g.fillStyle = T.route;

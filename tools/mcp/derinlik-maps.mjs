@@ -109,7 +109,7 @@ function summary(m, gridN = 0) {
   const lines = [
     `Harita "${m.name}" (id: ${m.id}) — bölge: ${M.regionLabel(m.region)} · ${m.official ? 'RESMÎ (editörde kilitli, ana şifreyle kaydedilir)' : 'Çalışmalarım'} · tür: ${m.kind}`,
     `Boyut: ${m.size} × ${m.size} m, ızgara ${m.res}² (hücre ${(m.size / (m.res - 1)).toFixed(2)} m). x: ${-m.size / 2}..${m.size / 2} (batı→doğu), z: ${-m.size / 2}..${m.size / 2} (kuzey→güney).`,
-    `Derinlik: ${st.minDepth} – ${st.maxDepth} m (ortalama ${st.meanDepth}). Kara: %${st.landPct}. Kaya zemin: %${st.rockPct}. Posidonia: %${st.seagrassPct}.`,
+    `Derinlik: ${st.minDepth} – ${st.maxDepth} m (ortalama ${st.meanDepth}). Kara: %${st.landPct}. Kaya zemin: %${st.rockPct}. Posidonia: %${st.seagrassPct}. Kum: ${M.SAND_TONES[m.terrain.sandTone || 'default']} (varsayılan)${(() => { if (!m.sand) return ''; const c = [0, 0, 0, 0, 0]; for (const v of m.sand) c[v]++; const t = m.sand.length; return c.slice(1).some((n) => n) ? '; boyalı: ' + M.SAND_IDS.map((id, i) => c[i + 1] ? `${id} %${Math.round(c[i + 1] / t * 100)}` : '').filter(Boolean).join(', ') : ''; })()}.`,
     `Nesneler (${st.objectTotal}): ${Object.entries(st.objects).map(([k, n]) => `${k} ${n}`).join(', ') || 'yok'}`,
     `Su: ${JSON.stringify(m.water)}`,
     m.entry
@@ -254,6 +254,17 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     },
   },
   {
+    name: 'paint_sand',
+    description: `Kum türünü bölgesel boyar (rengi değiştirir; dalgıcın kaldırdığı tortu da altındaki kumun rengini alır). Türler: ${Object.entries(M.SAND_TONES).map(([k, v]) => `${k} = ${v}`).join(', ')}; "map" boyamayı siler, haritanın varsayılan tonuna (set_info sand_tone) döner. Kenar noise ile kumlanarak karışır. Örn. derin çamurlu çukur: type "dark", min_depth 25.`,
+    inputSchema: {
+      type: 'object', required: ['id', 'type'], properties: {
+        id: ID, units: UNITS, type: { type: 'string', enum: [...M.SAND_IDS, 'map'] }, region: REGION,
+        min_depth: { type: 'number' }, max_depth: { type: 'number' },
+        noise: num('0..1 kenar düzensizliği (varsayılan 0.3)'), feather: num('Kenar geçişi (m, varsayılan 2)'), seed: { type: 'number' },
+      },
+    },
+  },
+  {
     name: 'scatter_objects',
     description: `Nesneleri kurallara göre dağıtır. Türler: ${OBJ_TYPES.join(', ')}; karışımlar: ${Object.keys(M.MIXES).join(', ')}. count ya da density (100 m² başına adet) ver. on: any | rock | sand | seagrass.`,
     inputSchema: {
@@ -309,8 +320,8 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
-    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), uzakta demirli süs teknesi (far_boat). Canlı ayarları için set_life.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
+    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), haritanın varsayılan kum tonu (sand_tone; bölgesel kum için paint_sand), uzakta demirli süs teknesi (far_boat). Canlı ayarları için set_life.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, sand_tone: { type: 'string', enum: M.SAND_IDS, description: `Varsayılan kum: ${Object.entries(M.SAND_TONES).map(([k, v]) => `${k} = ${v}`).join(', ')}` }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
   },
   {
     name: 'set_life',
@@ -327,7 +338,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
   {
     name: 'render_preview',
     description: 'Haritanın üstten görüntüsü (PNG): derinlik renkleri, eş derinlik çizgileri, tepe gölgesi, kaya (kahve) ve Posidonia (yeşil) katmanları, nesneler (renkli noktalar), tekne (beyaz, kırmızı baş), 20 m ızgara. Kaynak görüntüyle karşılaştırıp düzeltmek için kullan.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, compare: { type: 'object', description: 'Kayıtlı referans görüntüyle karşılaştır: {ref, mode: "side" (yan yana, varsayılan) | "blend" (üst üste), opacity 0..1}. Görüntü haritanın koordinatlarına oturtularak çizilir; konum/ölçek hataları doğrudan görünür.', properties: { ref: { type: 'string' }, mode: { type: 'string', enum: ['side', 'blend'] }, opacity: { type: 'number' } } }, size: num('Piksel (128–1024, varsayılan 512)'), mode: { type: 'string', enum: ['depth', 'layers'] }, contour_step: num('Eş derinlik aralığı (m, varsayılan 3)'), save_path: str('İsteğe bağlı: PNG\'yi bu yola da kaydet') } },
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, compare: { type: 'object', description: 'Kayıtlı referans görüntüyle karşılaştır: {ref, mode: "side" (yan yana, varsayılan) | "blend" (üst üste), opacity 0..1}. Görüntü haritanın koordinatlarına oturtularak çizilir; konum/ölçek hataları doğrudan görünür.', properties: { ref: { type: 'string' }, mode: { type: 'string', enum: ['side', 'blend'] }, opacity: { type: 'number' } } }, size: num('Piksel (128–1024, varsayılan 512)'), mode: { type: 'string', enum: ['depth', 'layers'], description: 'layers: kaya, Posidonia ve kum türü renkleri belirgin' }, contour_step: num('Eş derinlik aralığı (m, varsayılan 3)'), save_path: str('İsteğe bağlı: PNG\'yi bu yola da kaydet') } },
   },
   { name: 'validate_map', description: 'Oynanabilirlik kontrolü (tekne derinliği, aşırı derinlik, nesne sayısı...).', inputSchema: { type: 'object', required: ['id'], properties: { id: ID } } },
   {
@@ -496,6 +507,12 @@ const HANDLERS = {
     store(m);
     return text(`${a.layer} katmanı ${n} hücrede güncellendi.\n` + summary(m));
   },
+  paint_sand(a) {
+    const m = load(a.id);
+    const n = M.paintSand(m, { type: a.type, region: region(m, a.units, a.region), minDepth: opt(a.min_depth, -Infinity), maxDepth: opt(a.max_depth, Infinity), noise: opt(a.noise, 0.3), feather: opt(a.feather, 2), seed: opt(a.seed, 5) });
+    store(m);
+    return text(`Kum (${a.type}) ${n} hücrede boyandı.\n` + summary(m));
+  },
   scatter_objects(a) {
     const m = load(a.id);
     const scale = a.scale_min !== undefined && a.scale_max !== undefined ? [a.scale_min, a.scale_max] : undefined;
@@ -628,6 +645,10 @@ const HANDLERS = {
     }
     if (a.detail !== undefined) m.terrain.detail = a.detail;
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
+    if (a.sand_tone !== undefined) {
+      if (!M.SAND_IDS.includes(a.sand_tone)) throw new Error(`Bilinmeyen kum tonu: ${a.sand_tone} (${M.SAND_IDS.join(', ')})`);
+      m.terrain.sandTone = a.sand_tone;
+    }
     if (a.far_boat !== undefined) m.farBoat = !!a.far_boat;
     if (a.official !== undefined) m.official = !!a.official;
     store(m);

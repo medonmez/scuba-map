@@ -32,7 +32,7 @@ export function createEditor(engine) {
   let appliedInstanceVersion = -1;
   let srvOk = null, lastSaved = null, draftT = 0, mapList = [];
   const brush = {
-    radius: 8, strength: 0.5, falloff: 0.6, flatMode: 'pick', target: 10,
+    radius: 8, strength: 0.5, falloff: 0.6, flatMode: 'pick', target: 10, sandType: 1,
     rampMode: 'terrain', rampFrom: 5, rampTo: 20, rampStrength: 1,
     objType: 'branching', density: 3, scaleMul: 1, eraseAll: true, on: 'any',
     lineSpacing: 2.5, lineJitter: 0.3, lineAlign: true,
@@ -284,7 +284,7 @@ export function createEditor(engine) {
         <button class="ed-simbtn ed-homeonly" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller">Simülasyona git${ico(ICON.arrow)}</button>
       </header>
       <nav class="ed-tools" id="edTools" aria-label="Araçlar">${TOOLS.map((g) => `<div class="ed-group"><span>${g.group}</span>${g.items.map((t) => `
-        <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em><kbd>${t.key}</kbd></button>`).join('')}</div>`).join('')}
+        <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em>${t.key ? `<kbd>${t.key}</kbd>` : ''}</button>`).join('')}</div>`).join('')}
       </nav>
       <aside class="ed-panel" id="edPanel"></aside>
       <button class="ed-drawer-tab ed-tab-tools ed-monly" data-act="drawerTools" id="edToolTab" title="Araçlar" aria-label="Araçlar"></button>
@@ -475,6 +475,7 @@ export function createEditor(engine) {
     else if (k in w) w[k] = v;
     else if (k === 'detail') { map.terrain.detail = v; clearTimeout(waterTimer); waterTimer = setTimeout(() => world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]), 250); }
     else if (k === 'rockTone') { map.terrain.rockTone = v; rebuild(); }
+    else if (k === 'sandTone') { map.terrain.sandTone = v; world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]); }
     else if (k === 'fish') { map.life.fish = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
     else if (k === 'ecosystem') { map.life.ecosystem = v; lifeChanged(); }
     else if (k.startsWith('sptg:') || k.startsWith('splv:')) {
@@ -598,12 +599,12 @@ export function createEditor(engine) {
   function toggleFly() { if (diverPrev) return exitDiver(); if (fly) exitFly(); else { enterFly(); toast(isMobile ? 'Uçuş: parmakla bak · joystick ile ilerle · iki parmakla ileri/geri' : 'Uçuş: sağ tık basılı bak · WASD ilerle · Q/E alçal/yüksel · Shift hızlı · G çık'); } }
   function enterDiver() {
     if (diverPrev) return exitDiver();
-    const p = hit && mouseIn ? hit : (() => { const t = controls.target; return new THREE.Vector3(t.x, world.heightAt(t.x, t.z), t.z); })();
-    if (world.heightAt(p.x, p.z) > -1.2) return toast('Burası su altı bakışı için fazla sığ', 'bad');
+    const p = hit && mouseIn ? hit : (() => { const t = controls.target; return new THREE.Vector3(t.x, world.surfaceAt(t.x, t.z), t.z); })();
+    if (world.surfaceAt(p.x, p.z) > -1.2) return toast('Burası su altı bakışı için fazla sığ', 'bad');
     camera.getWorldDirection(fwd);
     diverPrev = { pos: camera.position.clone(), target: controls.target.clone(), view, fly };
     if (!fly) enterFly();
-    const g = world.heightAt(p.x, p.z);
+    const g = world.surfaceAt(p.x, p.z);
     camera.position.set(p.x - Math.sin(flyYaw) * -2.5, Math.min(-0.6, g + 1.7), p.z - Math.cos(flyYaw) * -2.5);
     flyPitch = -0.15;
     view = 'natural'; applyView();
@@ -637,7 +638,7 @@ export function createEditor(engine) {
       : '<b>Uçuş</b> WASD ilerle · Q/E alçal/yüksel · sağ tık bak · tekerlek ileri/geri · Shift hızlı · <kbd>G</kbd> çık';
   }
   function flyStep(dt) {
-    const c = camera.position, H = world.heightAt;
+    const c = camera.position, H = world.surfaceAt;
     const ground = H(c.x, c.z), alt = c.y - ground;
     let sp = diverPrev ? 2.2 : clamp(Math.max(alt, 2) * 0.9, 4, 90);
     if (held.has('ShiftLeft') || held.has('ShiftRight') || joy.fast) sp *= 3;
@@ -652,8 +653,8 @@ export function createEditor(engine) {
   function flyClamp() {
     const c = camera.position, lim = map.size / 2 + 150;
     c.x = clamp(c.x, -lim, lim); c.z = clamp(c.z, -lim, lim);
-    let g = world.heightAt(c.x, c.z);
-    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; g = Math.max(g, world.heightAt(c.x + Math.cos(a) * 0.8, c.z + Math.sin(a) * 0.8)); }
+    let g = world.surfaceAt(c.x, c.z);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; g = Math.max(g, world.surfaceAt(c.x + Math.cos(a) * 0.8, c.z + Math.sin(a) * 0.8)); }
     c.y = clamp(c.y, g + (diverPrev ? 0.5 : 0.8), diverPrev ? -0.4 : 900);
   }
 
@@ -788,12 +789,12 @@ export function createEditor(engine) {
     const r = $('#edMiniOv', root).getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width - 0.5) * map.size, z = ((e.clientY - r.top) / r.height - 0.5) * map.size;
     if (fly) {
-      const c = camera.position, alt = c.y - world.heightAt(c.x, c.z);
-      c.x = x; c.z = z; c.y = world.heightAt(x, z) + alt; flyClamp();
+      const c = camera.position, alt = c.y - world.surfaceAt(c.x, c.z);
+      c.x = x; c.z = z; c.y = world.surfaceAt(x, z) + alt; flyClamp();
     } else {
       const t = controls.target, dx = x - t.x, dz = z - t.z;
       t.x += dx; t.z += dz; camera.position.x += dx; camera.position.z += dz;
-      const ny = world.heightAt(t.x, t.z), dy = ny - t.y; t.y += dy; camera.position.y += dy;
+      const ny = world.surfaceAt(t.x, t.z), dy = ny - t.y; t.y += dy; camera.position.y += dy;
       controls.update();
     }
   }
@@ -803,7 +804,7 @@ export function createEditor(engine) {
     if (!world || !map) return null;
     raycaster.setFromCamera(mouse, camera);
     const o = raycaster.ray.origin, d = raycaster.ray.direction;
-    const H = world.heightAt, lim = map.size / 2 + 60;
+    const H = world.surfaceAt, lim = map.size / 2 + 60;
     let t = 0.2, prev = 0;
     const above = (tt) => { const x = o.x + d.x * tt, z = o.z + d.z * tt; return o.y + d.y * tt - H(x, z); };
     if (above(t) < 0) return null;
@@ -825,7 +826,7 @@ export function createEditor(engine) {
 
   const drape = (ax, az, bx, bz, n, off = 0.25) => {
     const pts = [];
-    for (let k = 0; k <= n; k++) { const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n; pts.push([x, world.heightAt(x, z) + off, z]); }
+    for (let k = 0; k <= n; k++) { const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n; pts.push([x, world.surfaceAt(x, z) + off, z]); }
     return pts;
   };
   const circle = (cx, cz, r, yFn) => {
@@ -837,7 +838,7 @@ export function createEditor(engine) {
     return brush.rampMode === 'manual' ? [-brush.rampFrom, -brush.rampTo] : [a.h, M.baseHeight(map, b.x, b.z)];
   }
 
-  const drapePts = (pts, off = 0.25) => pts.map(([x, z]) => [x, world.heightAt(x, z) + off, z]);
+  const drapePts = (pts, off = 0.25) => pts.map(([x, z]) => [x, world.surfaceAt(x, z) + off, z]);
   const offsetPts = (pts, d) => pts.map(([x, z], k) => {
     const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)];
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
@@ -913,7 +914,7 @@ export function createEditor(engine) {
   }
   function drawSegs() {
     segs.userData.n = 0;
-    const yF = (x, z) => world.heightAt(x, z) + 0.3;
+    const yF = (x, z) => world.surfaceAt(x, z) + 0.3;
     if (tool === 'select') { let k = 0; for (const o of sel) { if (k++ > 800) break; segRing(o.x, o.z, objRadius(o) * 0.75 + 0.15, yF, M.OBJECTS[o.t]?.fp ? 36 : 14); } }
     if (tool === 'line' && draft && draft.pts.length) {
       const pts = hit && mouseIn ? [...draft.pts, [hit.x, hit.z]] : draft.pts;
@@ -1049,7 +1050,7 @@ export function createEditor(engine) {
     if (Math.abs(ang - (updateNorth.last ?? 99)) > 0.002) { el.style.setProperty('--rot', `${ang}rad`); updateNorth.last = ang; }
   }
 
-  const snapState = () => ({ size: map.size, res: map.res, nox: map.terrain?.noiseOx || 0, noz: map.terrain?.noiseOz || 0, h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, rt: map.route ? structuredClone(map.route) : null, refX: ref.x, refZ: ref.z });
+  const snapState = () => ({ size: map.size, res: map.res, nox: map.terrain?.noiseOx || 0, noz: map.terrain?.noiseOz || 0, h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), sd: map.sand ? map.sand.slice() : null, o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, rt: map.route ? structuredClone(map.route) : null, refX: ref.x, refZ: ref.z });
   function snapshot(label) {
     const st = snapState(); st.label = label || toolDef(tool).label;
     undo.push(st);
@@ -1061,11 +1062,11 @@ export function createEditor(engine) {
     const resized = s.size && (s.size !== map.size || s.res !== map.res);
     if (resized) {
       map.size = s.size; map.res = s.res;
-      map.heights = s.h.slice(); map.rock = s.r.slice(); map.seagrass = s.g.slice();
+      map.heights = s.h.slice(); map.rock = s.r.slice(); map.seagrass = s.g.slice(); map.sand = s.sd ? s.sd.slice() : new Uint8Array(s.h.length);
       map.terrain.noiseOx = s.nox || 0; map.terrain.noiseOz = s.noz || 0;
       if (ref.data && Number.isFinite(s.refX)) { ref.x = s.refX; ref.z = s.refZ; persistRef(false); }
     } else {
-      map.heights.set(s.h); map.rock.set(s.r); map.seagrass.set(s.g);
+      map.heights.set(s.h); map.rock.set(s.r); map.seagrass.set(s.g); if (s.sd) { if (!map.sand || map.sand.length !== s.sd.length) map.sand = s.sd.slice(); else map.sand.set(s.sd); }
     }
     map.objects = s.o.map((o) => ({ ...o })); map.boat = { ...s.b }; map.entry = s.e ? { ...s.e } : null;
     sel.clear(); selDrag = null; snapKey = null; snapTarget = undefined;
@@ -1515,6 +1516,7 @@ export function createEditor(engine) {
     savePrefs(); renderPanel();
   }
 
+  let sandTick = 0;
   function applyStroke(dt) {
     const x = hit.x, z = hit.z, R = brush.radius, S = brush.strength, F = brush.falloff;
     const ops = {
@@ -1525,6 +1527,7 @@ export function createEditor(engine) {
       noise: () => M.brush(map, { op: 'noise', x, z, radius: R, strength: S * 2.5 * dt, falloff: F, seed: strokeSeed }),
       'p-rock': () => M.brush(map, { op: 'paint', layer: 'rock', value: 1, x, z, radius: R, strength: Math.min(1, S * 6 * dt), falloff: F }),
       'p-sand': () => M.brush(map, { op: 'paint', layer: 'rock', value: 0, x, z, radius: R, strength: Math.min(1, S * 6 * dt), falloff: F }),
+      'p-sandtype': () => M.brush(map, { op: 'sand', value: brush.sandType, x, z, radius: R, strength: Math.min(1, S * 30 * dt), falloff: F, seed: strokeSeed + (++sandTick) }),
       'p-grass': () => M.brush(map, { op: 'paint', layer: 'seagrass', value: 1, x, z, radius: R, strength: Math.min(1, S * 5 * dt), falloff: F }),
       'p-nograss': () => M.brush(map, { op: 'paint', layer: 'seagrass', value: 0, x, z, radius: R, strength: Math.min(1, S * 6 * dt), falloff: F }),
     };
@@ -2233,7 +2236,7 @@ export function createEditor(engine) {
 
   // Kamera zeminin altına inmez: hedef zeminde ya da üstünde, kamera çevresindeki en yüksek noktanın en az 1.5 m üstünde
   function keepAboveGround() {
-    const t = controls.target, c = camera.position, H = world.heightAt;
+    const t = controls.target, c = camera.position, H = world.surfaceAt;
     const gt = H(t.x, t.z);
     if (t.y < gt) { const d = gt - t.y; t.y += d; c.y += d; }
     let g = H(c.x, c.z);
@@ -2276,8 +2279,10 @@ export function createEditor(engine) {
     }
     drawMiniOverlay();
     if (hit) {
-      const d = -M.baseHeight(map, hit.x, hit.z);
-      $('#edCursor', root).textContent = `x ${hit.x.toFixed(1)}  z ${hit.z.toFixed(1)}  ·  derinlik ${d.toFixed(1)} m  ·  eğim ${M.slopeDeg(map, hit.x, hit.z).toFixed(0)}°  ·  kaya %${Math.round(M.layerAt(map, 'rock', hit.x, hit.z) * 100)}  ·  çayır %${Math.round(M.layerAt(map, 'seagrass', hit.x, hit.z) * 100)}`;
+      // Kaya üstündeyse kayanın tepesi; altındaki zemin ayrıca gösterilir
+      const top = world.solidTopAt(hit.x, hit.z), onRock = top > world.heightAt(hit.x, hit.z) + 0.15;
+      const dz = -M.baseHeight(map, hit.x, hit.z), d = onRock ? -top : dz;
+      $('#edCursor', root).textContent = `x ${hit.x.toFixed(1)}  z ${hit.z.toFixed(1)}  ·  derinlik ${d.toFixed(1)} m${onRock ? ` (kaya tepesi; zemin ${dz.toFixed(1)} m)` : ''}  ·  eğim ${M.slopeDeg(map, hit.x, hit.z).toFixed(0)}°  ·  kum ${M.SAND_TONES[M.sandAt(map, hit.x, hit.z)].replace(/ \(.*\)/, '')}  ·  kaya %${Math.round(M.layerAt(map, 'rock', hit.x, hit.z) * 100)}  ·  çayır %${Math.round(M.layerAt(map, 'seagrass', hit.x, hit.z) * 100)}`;
     }
     if (painting && hit) applyStroke(Math.min(dt, 0.05));
     if (boatDrag && hit && map.entry && hit.distanceTo(boatDrag) > 1.5) {
