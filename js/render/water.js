@@ -283,6 +283,7 @@ function patchSurface(shader, opts) {
 // Gökyüzü
 export const SKY_GLSL = /* glsl */`
 uniform vec3 uSunDir;
+uniform float uNight;
 float skHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float skNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -303,13 +304,32 @@ vec3 skyColor(vec3 d) {
     c = mix(c, vec3(0.95, 0.96, 1.0) * (0.85 + 0.4 * s), cl * 0.8);
   }
   c += vec3(1.0, 0.95, 0.85) * smoothstep(0.99955, 0.9998, s) * 30.0;
-  return c * 1.5;
+  vec3 day = c * 1.5;
+  if (uNight <= 0.001) return day;
+
+  vec3 nHor = vec3(0.016, 0.03, 0.06);
+  vec3 nZen = vec3(0.004, 0.009, 0.024);
+  vec3 nc = mix(nHor, nZen, pow(y, 0.55));
+  nc += vec3(0.5, 0.65, 0.9) * (pow(s, 14.0) * 0.12 + pow(s, 140.0) * 0.45);
+  nc += vec3(0.9, 0.95, 1.0) * smoothstep(0.99945, 0.99975, s) * 4.2;
+  if (d.y > 0.03) {
+    vec2 suv = vec2(atan(d.x, d.z) * 58.0, asin(clamp(d.y, 0.0, 1.0)) * 58.0);
+    vec2 sid = floor(suv), sf = fract(suv) - 0.5;
+    float sh = skHash(sid);
+    if (sh > 0.986) {
+      vec2 jitter = vec2(skHash(sid + 13.7), skHash(sid + 29.1)) - 0.5;
+      float st = smoothstep(0.22, 0.02, length(sf - jitter * 0.55)) * smoothstep(0.03, 0.22, d.y);
+      float bright = 0.45 + 0.95 * fract(sh * 97.3);
+      nc += mix(vec3(0.75, 0.86, 1.0), vec3(1.0, 0.94, 0.82), fract(sh * 31.1)) * st * bright;
+    }
+  }
+  return mix(day, nc, uNight);
 }
 `;
 
 export function createSky(sunDir) {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uSunDir: { value: sunDir } },
+    uniforms: { uSunDir: { value: sunDir }, uNight: { value: 0 } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
     fragmentShader: SKY_GLSL + `varying vec3 vDir; void main(){ gl_FragColor = vec4(skyColor(normalize(vDir)), 1.0); }`,
     side: THREE.BackSide, depthWrite: false,
@@ -330,6 +350,7 @@ export function createSurface(sunDir, waveScale) {
   const uniforms = {
     uTime: { value: 0 },
     uSunDir: { value: sunDir },
+    uNight: { value: 0 },
     uUnder: { value: 0 },
     uDeep: { value: new THREE.Color(0.02, 0.12, 0.2) },
     uUpColor: { value: new THREE.Color(0.05, 0.2, 0.3) },
@@ -381,8 +402,9 @@ export function createSurface(sunDir, waveScale) {
           vec3 R = reflect(-V, N); R.y = abs(R.y);
           vec3 refl = skyColor(R);
           vec3 body = uUpColor * (0.6 + 0.4 * cosi);
-          float spec = pow(max(dot(R, uSunDir), 0.0), 900.0) * 80.0 + pow(max(dot(R, uSunDir), 0.0), 120.0) * 1.5;
-          col = mix(body, refl, F) + vec3(1.0, 0.95, 0.85) * spec;
+          float spec = pow(max(dot(R, uSunDir), 0.0), 900.0) * mix(80.0, 6.0, uNight) + pow(max(dot(R, uSunDir), 0.0), 120.0) * mix(1.5, 0.28, uNight);
+          vec3 specCol = mix(vec3(1.0, 0.95, 0.85), vec3(0.7, 0.82, 1.0), uNight);
+          col = mix(body, refl, F) + specCol * spec;
         } else {
           vec3 D = -V;                    // kameradan yukarı
           vec3 T = refract(D, -N, 1.333); // havaya kırılma
@@ -392,9 +414,9 @@ export function createSurface(sunDir, waveScale) {
             float cosi = dot(D, N);
             float edge = smoothstep(0.655, 0.72, cosi);
             vec3 sky = skyColor(normalize(T));
-            float sun = pow(max(dot(normalize(T), uSunDir), 0.0), 200.0) * 40.0;
+            float sun = pow(max(dot(normalize(T), uSunDir), 0.0), 200.0) * mix(40.0, 3.0, uNight);
             col = mix(uDeep * 1.4, sky * 1.2 + sun, edge);
-            col += vec3(0.5, 0.8, 1.0) * (1.0 - smoothstep(0.0, 0.05, abs(cosi - 0.67))) * 0.5;
+            col += vec3(0.5, 0.8, 1.0) * (1.0 - smoothstep(0.0, 0.05, abs(cosi - 0.67))) * mix(0.5, 0.06, uNight);
           }
         }
         gl_FragColor = vec4(col, 1.0);
@@ -452,6 +474,7 @@ export class PostFX {
       uTime: { value: 0 },
       uExposure: { value: 1 },
       uShafts: { value: 1 },
+      uTorch: { value: 0 },
       uPain: { value: 0 },
       uNarc: { value: 0 },
       uVertigo: { value: 0 },
@@ -518,7 +541,7 @@ uniform sampler2D tColor; uniform sampler2D tDepth;
 uniform mat4 uProjInv; uniform mat4 uViewInv;
 uniform vec3 uCamPos; uniform float uUnder;
 uniform vec3 uK; uniform float uB; uniform vec3 uSunRefr; uniform vec3 uSunE;
-uniform float uTime; uniform float uExposure; uniform float uShafts; uniform float uShaftSteps;
+uniform float uTime; uniform float uExposure; uniform float uShafts; uniform float uShaftSteps; uniform float uTorch;
 uniform float uPain; uniform float uNarc; uniform float uVertigo; uniform vec2 uRes;
 uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform vec3 uWB;
 uniform float uFog; uniform float uWet; uniform float uFish; uniform float uTanHalf;
@@ -682,6 +705,12 @@ void main() {
       }
       float mu = max(dot(dir, -uSunRefr), 0.0);
       col += acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;
+    }
+    if (uTorch > 0.0) {
+      vec2 tb = (uv - vec2(0.515, 0.485)) * vec2(aspect, 1.0);
+      float cone = exp(-dot(tb, tb) * 14.0);
+      float scatterDist = 1.0 - exp(-min(rr, 16.0) * (0.09 + uB * 2.4));
+      col += vec3(0.75, 0.86, 0.95) * cone * scatterDist * (0.035 + uB * 1.35) * uTorch;
     }
     col *= uWB;
   } else {

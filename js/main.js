@@ -26,7 +26,7 @@ const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;'
 // Kalıcı ayarlar
 const STORE = 'derinlik.v2';
 const defaults = {
-  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5 },
+  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5, night: false },
   prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', mquality: 'med', minimap: false },
 };
 let saved = {};
@@ -64,9 +64,10 @@ const audio = new AudioEngine();
 const hud = new Hud();
 const wrist = new Wrist(camera);
 
-let scene = null, world = null, life = null, snow = null, bubbles = null, silt = null, surface = null, sun = null, torch = null;
+let scene = null, world = null, life = null, snow = null, bubbles = null, silt = null, surface = null, sky = null, sun = null, hemi = null, torch = null, boatBeacon = null;
 let diver = null, comp = null, site = null, siteKey = null;
 let state = 'menu';            // menu | boat | dive | debrief | editor
+const isNight = () => state !== 'editor' && !!cfg.night;
 let paused = false;
 let simTime = 0;
 const sunDir = new THREE.Vector3();
@@ -168,7 +169,8 @@ function buildScene(key) {
   post.uniforms.uSunE.value.set(1.0, 0.98, 0.94).multiplyScalar(1.15);
   post.setWaves(site.waves);
 
-  scene.add(createSky(sunDir));
+  sky = createSky(sunDir);
+  scene.add(sky);
   sun = new THREE.DirectionalLight(0xfff3e2, 3.1);
   sun.castShadow = Q.shadow > 0;
   const n = Q.shadow || 1024;
@@ -177,9 +179,10 @@ function buildScene(key) {
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
   renderer.shadowMap.needsUpdate = true;
-  scene.add(new THREE.HemisphereLight(0xb8d4f0, 0x50483a, 1.25));
+  hemi = new THREE.HemisphereLight(0xb8d4f0, 0x50483a, 1.25);
+  scene.add(hemi);
   if (torch) { camera.remove(torch, torch.target); torch.dispose(); }
-  torch = new THREE.SpotLight(0xfff0d8, 0, 26, 0.3, 0.55, 1.3);
+  torch = new THREE.SpotLight(0xfff4e0, 0, 34, 0.36, 0.58, 1.25);
   torch.position.set(0.15, -0.1, 0);
   torch.target.position.set(0, 0, -5);
   camera.add(torch, torch.target);
@@ -190,15 +193,40 @@ function buildScene(key) {
   surface = createSurface(sunDir, site.waves);
   surface.mesh.userData.layer = 'surface';
   scene.add(surface.mesh);
-  const deep = inscatterColor(0.5, new THREE.Vector3(0, -0.4, 1).normalize());
-  surface.uniforms.uDeep.value.setRGB(deep.x, deep.y, deep.z);
-  const up = inscatterColor(3, new THREE.Vector3(0, -1, 0));
-  surface.uniforms.uUpColor.value.setRGB(up.x * 0.9, up.y * 0.9, up.z * 0.9);
+
+  // Gece dalışı tekne / kıyı işaret feneri (güverte ışığı + su altı dönüş lambası)
+  boatBeacon = new THREE.Group();
+  const sm = MAPS.get(key);
+  if (sm?.entry) {
+    const e = sm.entry, st = MAP.entryStand(sm);
+    const bx = st ? st.x : e.x, bz = st ? st.z : e.z, by = st ? st.h + 1.4 : 1.2;
+    const lamp = new THREE.PointLight(0xffcb7a, 16, 26, 1.45);
+    lamp.position.set(bx, by, bz);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe4a8 }));
+    orb.position.set(bx, by, bz);
+    boatBeacon.add(lamp, orb);
+  } else if (world?.deckPose) {
+    const dp = world.deckPose().pos;
+    const deckLamp = new THREE.PointLight(0xffcf82, 18, 22, 1.4);
+    deckLamp.position.set(dp.x, dp.y + 1.3, dp.z);
+    const deckOrb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe6b0 }));
+    deckOrb.position.set(dp.x, dp.y + 1.3, dp.z);
+    // Su altı dönüş işaret feneri (tekne kıçının altında asılı)
+    const uwLamp = new THREE.PointLight(0x88ffb8, 14, 24, 1.35);
+    uwLamp.position.set(dp.x, -1.6, dp.z);
+    const uwOrb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8), new THREE.MeshBasicMaterial({ color: 0xaaffcc }));
+    uwOrb.position.set(dp.x, -1.6, dp.z);
+    boatBeacon.add(deckLamp, deckOrb, uwLamp, uwOrb);
+  }
+  boatBeacon.visible = false;
+  scene.add(boatBeacon);
+
   snow = createSnow(scene);
   bubbles = new Bubbles(scene);
   silt = new Silt(scene);
   silt.uniforms.uColor.value.setRGB(0.42, 0.4, 0.33);
   attract.y = null;
+  applyLighting();
   return world;
 }
 
@@ -320,6 +348,42 @@ async function loadCatalog() {
   cfg.site = SITES[wantedSite] ? wantedSite : SITES[cfg.site] ? cfg.site : firstSite();
 }
 
+// Gündüz / Gece aydınlatma ve su optiği: editörde her zaman gündüz, simülasyonda cfg.night'a göre
+function applyLighting(editorView = 'natural') {
+  if (!scene || !site) return;
+  const night = isNight();
+  if (sky) sky.material.uniforms.uNight.value = night ? 1 : 0;
+  if (surface) surface.uniforms.uNight.value = night ? 1 : 0;
+  if (boatBeacon) boatBeacon.visible = night;
+  if (night) {
+    sun.color.setHex(0x88a8dc);
+    sun.intensity = 0.08;
+    sun.castShadow = false;
+    hemi.color.setHex(0x10223b);
+    hemi.groundColor.setHex(0x05080f);
+    hemi.intensity = 0.11;
+    UW.uwCausticStr.value = 0;
+    post.uniforms.uSunE.value.set(0.022, 0.032, 0.052);
+    post.uniforms.uHaze.value.setRGB(0.016, 0.03, 0.06);
+  } else {
+    sun.color.setHex(0xfff3e2);
+    sun.intensity = 3.1;
+    sun.castShadow = Q.shadow > 0;
+    hemi.color.setHex(0xb8d4f0);
+    hemi.groundColor.setHex(0x50483a);
+    hemi.intensity = 1.25;
+    UW.uwCausticStr.value = editorView === 'natural' || state !== 'editor' ? 1 : 0.25;
+    post.uniforms.uSunE.value.set(1.0, 0.98, 0.94).multiplyScalar(1.15);
+    post.uniforms.uHaze.value.setRGB(0.62, 0.76, 0.9);
+  }
+  if (surface) {
+    const deep = inscatterColor(0.5, new THREE.Vector3(0, -0.4, 1).normalize());
+    surface.uniforms.uDeep.value.setRGB(deep.x, deep.y, deep.z);
+    const up = inscatterColor(3, new THREE.Vector3(0, -1, 0));
+    surface.uniforms.uUpColor.value.setRGB(up.x * 0.9, up.y * 0.9, up.z * 0.9);
+  }
+}
+
 // Editör görünümüne göre su optiği: Doğal = oyundaki gibi; Net/Derinlik = sissiz, gerçek renkler
 function applyOptics(view = 'natural') {
   site = SITES[siteKey];
@@ -328,7 +392,7 @@ function applyOptics(view = 'natural') {
     post.uniforms.uK.value.set(...site.kAbs);
     post.uniforms.uB.value = site.scatter;
   } else UW.uwK.value.set(0.02, 0.004, 0.003);
-  UW.uwCausticStr.value = view === 'natural' || state !== 'editor' ? 1 : 0.25;
+  applyLighting(view);
 }
 
 // post-shader'daki inscatter() ile aynı model
@@ -367,6 +431,7 @@ const menu = createMenu({
   cfg, prefs, save,
   sfx: (k) => audio.ui(k),
   onPreviewSite: previewSite,
+  onLighting: () => applyLighting(),
   onPrefs: applyPrefs,
   onStart: () => startSite(),
   onResume: () => resume(),
@@ -400,6 +465,7 @@ async function openEditor(m) {
   document.exitPointerLock?.();
   state = 'editor';
   audio.mute(true);
+  applyLighting(editor.view);
   editor.open(m || null);
   fadeIn();
 }
@@ -421,7 +487,7 @@ async function goMenu() {
   if (cfg.site && (siteKey !== cfg.site || !MAPS.has(cfg.site))) {
     try { await ensureMap(cfg.site); } catch { /* bozuk dosya */ }
     if (MAPS.has(cfg.site)) buildScene(cfg.site);
-  }
+  } else applyLighting();
   menu.title();
   fadeIn();
 }
@@ -447,7 +513,7 @@ async function startSite() {
   comp = new DiveComputer(cfg.pc);
   wrist.setGear(cfg.suit !== '3mm');
   wrist.page = 0; wrist.setupRow = 0; wristLock = false; pcSeen = false;
-  simTime = 0; airBand = null; netSmooth = 0; splash = 0; surfaceTimer = 0; blackout = 0; endReason = null; gasCheck = 0; wet = 0; fog = 0; torchOn = false;
+  simTime = 0; airBand = null; netSmooth = 0; splash = 0; surfaceTimer = 0; blackout = 0; endReason = null; gasCheck = 0; wet = 0; fog = 0; torchOn = !!cfg.night;
   site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
   slateOn = !!siteRoute();
   slateKey = '';
@@ -458,11 +524,12 @@ async function startSite() {
   if (shore) { deckYaw = -shore.e.heading * Math.PI / 180; deckPitch = -0.12; }
   else { const dp = world.deckPose(); deckYaw = dp.yaw; deckPitch = -0.08; }
   state = 'boat';
+  applyLighting();
   paused = false;
   hud.reset();
   hud.show(true);
   fadeIn();
-  setTimeout(() => hud.titleCard(site.kind, site.name), 500);
+  setTimeout(() => hud.titleCard(cfg.night ? `Gece dalışı · ${site.kind}` : site.kind, site.name), 500);
 }
 
 // Teknede bilgisayar ayarı değişti: doku modeli ve bilgisayar yeni ayarla kurulur
@@ -954,20 +1021,23 @@ function renderScene(dt) {
     * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect) < world.map.size * 0.3;
   world.setTiledInstances(under || narrow);
 
+  const night = isNight();
   const k = site.kAbs;
   const lum = 0.2 * Math.exp(-k[0] * camD) + 0.7 * Math.exp(-k[1] * camD) + 0.1 * Math.exp(-k[2] * camD);
-  // Göz uyumu kısmi: derinlikte sahne gerçekten kararır (eskiden -0.55 ile neredeyse tamamen telafi ediliyordu)
-  const target = edClear ? 0.5 : under ? Math.min(2.6, 1.15 * Math.pow(Math.max(lum, 0.02), -0.3)) : 0.62;
+  // Göz uyumu kısmi: derinlikte sahne gerçekten kararır; gecede karanlığı bozmayacak kontrollü pozlama
+  const target = edClear ? 0.5 : night ? (under ? 1.35 : 0.78) : under ? Math.min(2.6, 1.15 * Math.pow(Math.max(lum, 0.02), -0.3)) : 0.62;
   exposure += (target - exposure) * Math.min(1, dt * (under ? 0.8 : 3) + (state === 'menu' && dt > 0 ? 0.02 : 0));
   post.uniforms.uExposure.value = exposure;
-  {
+  if (night) {
+    post.uniforms.uWB.value.set(1.04, 1.0, 0.96);
+  } else {
     const E = [0, 1, 2].map((i) => Math.exp(-k[i] * (camD + 2)));
     const L = 0.2 * E[0] + 0.7 * E[1] + 0.1 * E[2];
     // Beyaz dengesi de kısmi: kırmızı/turuncu derinlikle kaybolur, sahne maviye-yeşile kayar
     post.uniforms.uWB.value.set(...E.map((e) => Math.min(2.2, Math.max(0.75, Math.pow(L / e, 0.32)))));
   }
   post.uniforms.uSplash.value = splash;
-  post.uniforms.uShafts.value = under ? 1 : 0;
+  post.uniforms.uShafts.value = under && !night ? 1 : 0;
   if (diver && state === 'dive') {
     post.uniforms.uPain.value = diver.ears.pain(diver.Pamb);
     post.uniforms.uVertigo.value = diver.ears.vertigo();
@@ -993,14 +1063,16 @@ function renderScene(dt) {
     sun.target.position.copy(focus);
   }
   sun.target.updateMatrixWorld();
-  torch.intensity = torchOn && state === 'dive' ? 60 : 0;
+  const torchActive = torchOn && (state === 'dive' || state === 'boat');
+  torch.intensity = torchActive ? (night ? 95 : 60) : 0;
+  post.uniforms.uTorch.value = torchActive && under ? (night ? 1.35 : 0.7) : 0;
 
   snow.uniforms.uCam.value.copy(camera.position);
   snow.uniforms.uOff.value.set(-env.current.x * t, 0.012 * t, -env.current.z * t);
   snow.uniforms.uTime.value = t;
   const sc = inscatterColor(camD, new THREE.Vector3(0, 0, 1));
   snow.uniforms.uColor.value.setRGB(sc.x * 1.1, sc.y * 1.1, sc.z * 1.1);
-  snow.uniforms.uTorch.value = torchOn && under ? 1 : 0;
+  snow.uniforms.uTorch.value = torchActive && under ? (night ? 1.35 : 1) : 0;
   camera.getWorldDirection(_v3);
   snow.uniforms.uCamDir.value.copy(_v3);
   const pxScale = renderer.getDrawingBufferSize(_v2).y / (2 * Math.tan(camera.fov * Math.PI / 360));
@@ -1015,7 +1087,7 @@ function renderScene(dt) {
     wrist.update(dt, {
       raised: (keys.has('KeyG') || wristLock) && (state === 'dive' || state === 'boat') && !paused && blackout === 0,
       setup: state === 'boat', pc: cfg.pc, tankO2: tankO2(),
-      diver, comp, exposure, light: under ? Math.min(1, lum * 1.4) : 1, t: performance.now() / 1000, kick: diver.kickPhase, kickPower: diver.kickPower,
+      diver, comp, exposure, light: night ? (torchActive ? 0.9 : 0.32) : (under ? Math.min(1, lum * 1.4) : 1), t: performance.now() / 1000, kick: diver.kickPhase, kickPower: diver.kickPower,
     });
   } else wrist.update(dt, { raised: false });
 
@@ -1221,7 +1293,7 @@ function showDebrief(reason) {
   const grade = total >= 90 ? 'A' : total >= 78 ? 'B' : total >= 62 ? 'C' : total >= 45 ? 'D' : 'F';
 
   $('dTitle').textContent = fatal ? 'Ölümcül olay' : reason === 'abort' ? 'Dalış yarıda kaldı' : 'Dalış tamamlandı';
-  $('dSub').textContent = `${site.name} · ${GASES[cfg.gas].label} · GF ${c.settings.gfLo}/${c.settings.gfHi}`;
+  $('dSub').textContent = `${site.name}${isNight() ? ' · Gece' : ''} · ${GASES[cfg.gas].label} · GF ${c.settings.gfLo}/${c.settings.gfHi}`;
   $('dGrade').textContent = grade;
   $('dGrade').className = 'grade ' + grade;
   const mm = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
