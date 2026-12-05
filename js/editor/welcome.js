@@ -1,6 +1,6 @@
 // Başlangıç ekranı, harita kartları ve önizlemeler, bağlam menüsü, taslak kurtarma ve gezinme rehberi.
 import * as M from '../maps/core.js';
-import { APP_NAME } from '../brand.js';
+import { APP_NAME, GAME_NAME } from '../brand.js';
 import { isMobile } from '../device.js';
 import { storage } from '../storage.js';
 import { $, esc, trLow, MOD, LOGO, ICON, ico, ALL_TOOLS, RECENT_KEY, ONBOARD_KEY } from './constants.js';
@@ -131,6 +131,7 @@ export function createWelcome(ctx) {
       <div class="ew-cols">
         <div class="ew-side">
           <h2>Başlat</h2>
+          ${isMobile ? `<button class="ew-act ew-sim" data-act="menu">${ico(ICON.diver)}<span><b>Simülasyona git</b><small>${GAME_NAME} dalış simülasyonu</small></span></button>` : ''}
           <button class="ew-act" data-act="new">${ico(ICON.plus)}<span><b>Yeni harita</b><small>Boş ya da şablondan</small></span></button>
           <button class="ew-act" data-act="import">${ico(ICON.upload)}<span><b>Bilgisayardan yükle</b><small>.json dosyası, sürükle-bırak da olur</small></span></button>
           <h2>Son açılanlar</h2>
@@ -199,7 +200,7 @@ export function createWelcome(ctx) {
         [fin('one'), 'El aracında', 'Haritayı kaydır'],
         [fin('pinch'), 'İki parmağı aç / kapat', 'Yakınlaş / uzaklaş'],
         [fin('twist'), 'İki parmağı çevir', 'Döndür'],
-        [fin('tilt'), 'İki parmak birlikte yukarı / aşağı · araçtayken sağdaki Eğim çubuğu', 'Eğ'],
+        [fin('tilt'), 'İki parmak birlikte yukarı / aşağı · ya da sağdaki Eğim çubuğu', 'Eğ'],
       ]],
       ['Araçlar', [
         [`<span class="ed-ob-chip">${ico(ALL_TOOLS[0].icon)}</span>`, 'Sol üstteki düğme araçları, sağ üstteki ayarları açar', 'Araç seç'],

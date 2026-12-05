@@ -274,6 +274,8 @@ export function createEditor(engine) {
             <button role="menuitem" data-quality="high"><b>Yüksek</b><small>Tam çözünürlük, gölgeler, sık Posidonia</small></button>
             <button role="menuitem" data-quality="med"><b>Orta</b><small>Önerilen: akıcı ve net</small></button>
             <button role="menuitem" data-quality="low"><b>Düşük</b><small>Eski cihazlar ve pil tasarrufu: gölge yok</small></button>
+            <div class="ed-msep">Ölçüm</div>
+            <button role="menuitem" data-perf="1"><b>Performans sayacı</b><small>Kare hızı, üçgen ve çizim sayısı · aç/kapat</small></button>
           </div>
         </div>
         <button class="ed-ico ed-barhide ed-mapbar ed-monly" data-act="barHide" title="Çubuğu gizle: harita tam ekran" aria-label="Üst çubuğu gizle">${ico(ICON.chevUp)}</button>
@@ -1590,6 +1592,7 @@ export function createEditor(engine) {
     if (b.dataset.ctx) return ctxAction(b.dataset.ctx, b.dataset.id);
     if (b.dataset.layer) return toggleLayer(b.dataset.layer);
     if (b.dataset.cstep !== undefined) return setContourStep(+b.dataset.cstep);
+    if (b.dataset.perf) { closeMenu(); return toast(engine.togglePerf() ? 'Performans sayacı açık' : 'Performans sayacı kapalı'); }
     if (b.dataset.quality) { closeMenu(); engine.setQuality(b.dataset.quality); return toast(`Görüntü kalitesi: ${b.querySelector('b').textContent}`); }
     if (b.dataset.hist !== undefined) return jumpHistory(+b.dataset.hist);
     if (b.dataset.openmap) return openById(b.dataset.openmap);
@@ -1615,9 +1618,9 @@ export function createEditor(engine) {
   function doAct(act, b = null) {
     const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'briefTour', 'briefCard', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
     if (!map && MAP_ACTS.has(act)) return;
-    if (isMobile && (act === 'test' || act === 'menu')) return;   // mobilde simülasyon yok
+    if (isMobile && act === 'test') return;   // mobilde simülasyona yalnız ana ekrandan girilir
     switch (act) {
-      case 'menu': return engine.exitToMenu();
+      case 'menu': if (isMobile) enterFullscreen(); return engine.exitToMenu();
       case 'drawerTools': return toggleDrawer('tools');
       case 'drawerPanel': return toggleDrawer('panel');
       case 'panelPin': return togglePanelPin();

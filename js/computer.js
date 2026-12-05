@@ -8,8 +8,9 @@ const STOP_TOP = 3, STOP_BOTTOM = 6;
 export const PC_DEFAULTS = { o2: 21, gfLo: 40, gfHi: 85, ppo2: 1.4, stop: 3, alarm: 0, water: 'salt' };
 export const PC_OPTIONS = {
   o2: [21, 22, 24, 26, 28, 30, 32, 34, 36, 40],
-  gfLo: [20, 25, 30, 35, 40, 45, 50, 55, 60],
-  gfHi: [70, 75, 80, 85, 90, 95],
+  // Gerçek bilgisayarlardaki gibi iki GF de 10–100 arasında 5'er adımla; GF düşük, GF yüksekten büyük olamaz
+  gfLo: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100],
+  gfHi: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100],
   ppo2: [1.2, 1.3, 1.4, 1.5, 1.6],
   stop: [0, 3, 5],
   alarm: [0, 12, 18, 25, 30, 40],

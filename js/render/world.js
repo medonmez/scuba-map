@@ -70,13 +70,16 @@ function coralGeometries(rnd) {
   // Uzun yosun: 5 geniş, dalgalı kenarlı şerit
   const kelp = merge([...Array(5)].map((_, i) => ribbon(1.6 + rnd() * 1.4, 0.035, 0.06, 0.25 + rnd() * 0.3, 10, rnd() * 6.28, [0.55, 0.45, 0.2], [1.1, 0.95, 0.5], 1)));
   // Posidonia yaması: ~0.5 m çaplı alanda 4 sürgün, her birinde 3-4 uzun, ucu kahverengileşen yaprak
-  const gl = [];
+  // Uzak görünüm (LOD) için aynı yapraklar: 2 parçalı şerit, en uzakta yaprakların yarısı (bkz. GRASS_LOD).
+  const gArgs = [];
   for (let sh = 0; sh < 6; sh++) {
     const a0 = rnd() * 6.28, r0 = Math.sqrt(rnd()) * 0.28, ox = Math.cos(a0) * r0, oz = Math.sin(a0) * r0;
     const nl = 3 + Math.floor(rnd() * 2), base = rnd() * 6.28;
-    for (let k = 0; k < nl; k++) gl.push(ribbon(0.5 + rnd() * 0.45, 0.0075, 0.0065, 0.2 + rnd() * 0.55, 4, base + (k / nl) * 6.28 + (rnd() - 0.5) * 0.6, [0.2, 0.3, 0.12], [0.5, 0.52, 0.26], 0, ox, oz));
+    for (let k = 0; k < nl; k++) gArgs.push([0.5 + rnd() * 0.45, 0.0075, 0.0065, 0.2 + rnd() * 0.55, 4, base + (k / nl) * 6.28 + (rnd() - 0.5) * 0.6, [0.2, 0.3, 0.12], [0.5, 0.52, 0.26], 0, ox, oz]);
   }
-  const grass = merge(gl);
+  const ribbons = (segs, every = 1) => merge(gArgs.filter((_, i) => i % every === 0).map((a) => { const b = a.slice(); b[4] = segs; return ribbon(...b); }));
+  const grass = ribbons(4);
+  grass.userData.lod = [ribbons(2), ribbons(2, 2)];
   // Amfora (yan yatmış, testi biçimli)
   const ap = [[0.0, 0.0], [0.07, 0.01], [0.16, 0.12], [0.2, 0.3], [0.19, 0.45], [0.12, 0.6], [0.06, 0.68], [0.055, 0.8], [0.075, 0.82], [0.06, 0.84]].map(([r, h]) => new THREE.Vector2(r, h));
   const amphoraG = new THREE.LatheGeometry(ap, 16);
@@ -121,11 +124,21 @@ for (const k of ['wallrock', 'arch', 'tunnel']) PALETTES[k] = PALETTES.rock;
 const COLLIDE = { branching: [0.55, 0.4], table: [0.9, 0.4], brain: [0.55, 0.15], fan: [0.5, 0.6], sponge: [0.4, 0.45], soft: [0.35, 0.25], rock: [0.85, 0.1], boulder: [0.85, 0.1], slab: [1.0, 0.05], amphora: [0.3, 0.2], pinna: [0.15, 0.3], anchor: [0.55, 0.12], column: [0.5, 0.22], ribs: [1.0, 0.3] };
 const STONE = new Set(['rock', 'boulder', 'slab']);
 const ROCKY = new Set(['rock', 'boulder', 'slab', 'wallrock', 'arch', 'tunnel']);
-const ROCK_TILE_SIZE = 56;
-const GRASS_TILE_SIZE = 48;
-const ROCK_TILE_MIN_TRIANGLES = 150000;
-const GRASS_TILE_MIN_TRIANGLES = 250000;
+const ROCK_TILE_SIZE = 24;
+const GRASS_TILE_SIZE = 24;
+const ROCK_TILE_MIN_TRIANGLES = 40000;
+const GRASS_TILE_MIN_TRIANGLES = 40000;
 const GRASS_SWAY = 0.32;
+// Su altında uzaklığa göre detay: döşemenin en yakın noktası bu mesafelerin ötesindeyse sıradaki (seyrek) geometri.
+// Görüş ~40-70 m; yapraklar 10 m'den sonra piksel altı kalınlıkta, kayaların ince pürüzü 16 m'de sise karışır.
+const GRASS_LOD = [10, 24];
+// Su üstünde (editörün genel görünümü, tekne) sis yok: daha uzak eşikler ve yaprak sayısı hiç azalmaz (yalnız şerit parçası).
+const GRASS_LOD_AIR = [25, Infinity];
+const ROCK_LOD_AIR = [45];
+const TERRAIN_CHUNK = 32;
+const SHELL_TILE = 24;      // Posidonia halısı döşemesi (hücre)
+const SHELL_DENSITY = 22;   // halı yaprak hücresi sıklığı (1/m); gölgelendiricideki shDens   // su altı arazi parçası (hücre; ~30-40 m)
+const ROCK_LOD = [16];
 // Büyük yapılar: dik durur, birden çok çarpışma küresi (yerel [x, y, z, r], ölçek 1) ve en alçak taban noktasına oturur
 const STRUCT_SPHERES = (() => {
   const arc = (R, r, zs) => { const o = []; for (const z of zs) for (let k = 0; k <= 8; k++) { const a = (k / 8) * Math.PI; o.push([Math.cos(a) * R, Math.sin(a) * R - 0.35, z, r]); } return o; };
@@ -273,6 +286,42 @@ export function buildWorld(siteKey, scene, map = null) {
   const terrain = new THREE.Mesh(tg, terrainMat);
   terrain.receiveShadow = true;
   group.add(terrain);
+
+  // Su altı için parçalı arazi: aynı köşe dizilerini paylaşan TERRAIN_CHUNK hücrelik parçalar (yalnız kendi indeksleri).
+  // Su altında tek parça arazi yerine bunlar çizilir; görüş sınırı ve kadraj dışındaki parçalar elenir.
+  // Editör (malzeme değişimi, referans katmanı, düzenleme) tek parça araziyle çalışmayı sürdürür.
+  const chunkGroup = new THREE.Group();
+  chunkGroup.visible = false;
+  group.add(chunkGroup);
+  const chunks = [];
+  for (let cj = 0; cj < SEG; cj += TERRAIN_CHUNK) for (let ci = 0; ci < SEG; ci += TERRAIN_CHUNK) {
+    const i1 = Math.min(SEG, ci + TERRAIN_CHUNK), j1 = Math.min(SEG, cj + TERRAIN_CHUNK);
+    const idx = [];
+    for (let j = cj; j < j1; j++) for (let i = ci; i < i1; i++) {
+      const a = j * N + i, b = (j + 1) * N + i, c = (j + 1) * N + i + 1, d = j * N + i + 1;
+      idx.push(a, b, d, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    for (const [k, v] of Object.entries(tg.attributes)) g.setAttribute(k, v);
+    g.setIndex(idx);
+    g.boundingSphere = new THREE.Sphere();
+    const m = new THREE.Mesh(g, terrainMat);
+    m.receiveShadow = true;
+    chunkGroup.add(m);
+    chunks.push({ m, i0: ci, j0: cj, i1, j1 });
+  }
+  const chunkBounds = (i0, j0, i1, j1) => {
+    const box = new THREE.Box3();
+    for (const c of chunks) {
+      if (c.i1 < i0 || c.i0 > i1 || c.j1 < j0 || c.j0 > j1) continue;
+      let lo = Infinity, hi = -Infinity;
+      for (let j = c.j0; j <= c.j1; j++) for (let i = c.i0; i <= c.i1; i++) { const y = tp.getY(j * N + i); if (y < lo) lo = y; if (y > hi) hi = y; }
+      box.min.set(-half + c.i0 * cell, lo, -half + c.j0 * cell);
+      box.max.set(-half + c.i1 * cell, hi, -half + c.j1 * cell);
+      box.getBoundingSphere(c.m.geometry.boundingSphere);
+    }
+  };
+  chunkBounds(0, 0, N - 1, N - 1);
 
   // --- Çarpışma yapıları ---
   const spheres = new Map();
@@ -447,10 +496,12 @@ export function buildWorld(siteKey, scene, map = null) {
   creatureStatics.visible = false;
   group.add(wideInstances, tiledInstances, creatureStatics);
   let instMeshes = [];
+  let lodTiles = [];   // { mesh, geos: [tam, uzak1, uzak2], box, near }: su altında döşeme uzaklığına göre geometri değişir
   let instanceVersion = 0;
   const buildInstances = () => {
     for (const im of instMeshes) { im.removeFromParent(); im.dispose(); }
     instMeshes = [];
+    lodTiles = [];
     instanceVersion++;
     for (const [type, list] of Object.entries(placements)) {
       if (!list.length) continue;
@@ -507,6 +558,14 @@ export function buildWorld(siteKey, scene, map = null) {
         };
         const indices = ordered.map((p) => p.oi ?? -1);
         addInstances(merged, RESIDENTS[type] ? creatureStatics : (batches ? wideInstances : group), indices);
+        if (geo.userData.lod) {
+          const box = new THREE.Box3();
+          for (const p of ordered) box.expandByPoint(tv.set(p.x, p.y, p.z));
+          if (!geo.boundingSphere) geo.computeBoundingSphere();
+          box.expandByScalar(maxScale * geo.boundingSphere.radius);
+          if (!merged.boundingSphere) merged.computeBoundingSphere();
+          lodTiles.push({ mesh: merged, geos: [geo, ...geo.userData.lod], box, near: grass ? GRASS_LOD : ROCK_LOD, air: grass ? GRASS_LOD_AIR : ROCK_LOD_AIR });
+        }
         if (!batches) return;
         // Genel görünüm tek çağrıda çizer; dar görüşte parçalar aynı matris/renk dizilerini paylaşır.
         let start = 0;
@@ -516,6 +575,14 @@ export function buildWorld(siteKey, scene, map = null) {
           tile.instanceMatrix = new THREE.InstancedBufferAttribute(merged.instanceMatrix.array.subarray(start * 16, end * 16), 16);
           tile.instanceColor = new THREE.InstancedBufferAttribute(merged.instanceColor.array.subarray(start * 3, end * 3), 3);
           addInstances(tile, tiledInstances, indices.slice(start, end));
+          if (geo.userData.lod) {
+            const box = new THREE.Box3();
+            for (const p of batch) box.expandByPoint(tv.set(p.x, p.y, p.z));
+            if (!geo.boundingSphere) geo.computeBoundingSphere();
+            box.expandByScalar(maxScale * geo.boundingSphere.radius);
+            tile.computeBoundingSphere();   // tam geometriyle (uzak geometri her zaman içinde kalır)
+            lodTiles.push({ mesh: tile, geos: [geo, ...geo.userData.lod], box, near: grass ? GRASS_LOD : ROCK_LOD, air: grass ? GRASS_LOD_AIR : ROCK_LOD_AIR });
+          }
           start = end;
         }
       });
@@ -525,35 +592,48 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // Posidonia halısı: çayırlı hücrelerden zemin kopyası; 16 katman, yoğunluk katmanı yaprak sıklığını belirler
   const SHELLS = Q.shells;   // görüntü kalitesine göre (js/quality.js)
-  const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shell: { height: 0.55, density: 22 } });   // öne itme: alt katman zeminle çakışıp titremez
-  let shellMesh = null;
+  const shellGrassMat = patchMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { shell: { height: 0.55, density: SHELL_DENSITY } });   // öne itme: alt katman zeminle çakışıp titremez
+  // Halı döşemelere bölünür: uzak döşemede (yaprak hücresi piksel altı) gölgelendiricinin uzak dalı yalnız en alt katmanı
+  // (shLayer ≤ 0,07) çizer, üsttekiler atılır. Bu döşemelerde o katmanlar hiç çizilmez (instance sayısı kısılır): görüntü aynı,
+  // katman başına tüm halı alanının taranıp atılması kalkar. Bkz. updateLod.
+  let shellTiles = [];
+  const SHELL_FAR_LAYERS = Array.from({ length: SHELLS }, (_, k) => (k + 1) / SHELLS).filter((v) => v <= 0.07).length;
   const buildShells = () => {
-    if (shellMesh) { group.remove(shellMesh); shellMesh.geometry.dispose(); shellMesh.dispose(); shellMesh = null; }
+    for (const t of shellTiles) { group.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.dispose(); }
+    shellTiles = [];
     if (!map) return;
-    const tnn = tg.attributes.normal, remap = new Int32Array(N * N).fill(-1);
-    const pos = [], nor = [], gr = [], idx = [];
-    const vid = (k) => {
-      if (remap[k] < 0) { remap[k] = gr.length; pos.push(tp.getX(k), tp.getY(k), tp.getZ(k)); nor.push(tnn.getX(k), tnn.getY(k), tnn.getZ(k)); gr.push(GR[k]); }
-      return remap[k];
-    };
+    const tnn = tg.attributes.normal;
+    const layerAttr = new THREE.InstancedBufferAttribute(Float32Array.from({ length: SHELLS }, (_, k) => (k + 1) / SHELLS), 1);
+    const tiles = new Map();
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
       const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
       if (Math.max(GR[a], GR[b], GR[c], GR[d]) < 0.04) continue;
-      idx.push(vid(a), vid(c), vid(b), vid(b), vid(c), vid(d));
+      const key = Math.floor(i / SHELL_TILE) + ',' + Math.floor(j / SHELL_TILE);
+      let t = tiles.get(key);
+      if (!t) tiles.set(key, (t = { remap: new Map(), pos: [], nor: [], gr: [], idx: [] }));
+      const vid = (k) => {
+        let v = t.remap.get(k);
+        if (v === undefined) { v = t.gr.length; t.remap.set(k, v); t.pos.push(tp.getX(k), tp.getY(k), tp.getZ(k)); t.nor.push(tnn.getX(k), tnn.getY(k), tnn.getZ(k)); t.gr.push(GR[k]); }
+        return v;
+      };
+      t.idx.push(vid(a), vid(c), vid(b), vid(b), vid(c), vid(d));
     }
-    if (!idx.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('shGr', new THREE.Float32BufferAttribute(gr, 1));
-    g.setAttribute('shLayer', new THREE.InstancedBufferAttribute(Float32Array.from({ length: SHELLS }, (_, k) => (k + 1) / SHELLS), 1));
-    g.setIndex(idx);
-    g.computeBoundingSphere();
-    g.boundingSphere.radius += 1;
-    shellMesh = new THREE.InstancedMesh(g, shellGrassMat, SHELLS);
-    shellMesh.userData.layer = 'grass';
-    shellMesh.receiveShadow = true;
-    group.add(shellMesh);
+    for (const t of tiles.values()) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(t.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(t.nor, 3));
+      g.setAttribute('shGr', new THREE.Float32BufferAttribute(t.gr, 1));
+      g.setAttribute('shLayer', layerAttr);
+      g.setIndex(t.idx);
+      g.computeBoundingSphere();
+      g.boundingSphere.radius += 1;
+      g.computeBoundingBox();
+      const mesh = new THREE.InstancedMesh(g, shellGrassMat, SHELLS);
+      mesh.userData.layer = 'grass';
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      shellTiles.push({ mesh, box: g.boundingBox.clone().expandByScalar(1) });
+    }
   };
   buildShells();
 
@@ -728,6 +808,7 @@ export function buildWorld(siteKey, scene, map = null) {
       }
       tp.needsUpdate = true; tn.needsUpdate = true; tg.attributes.color.needsUpdate = true; tg.attributes.gCol2.needsUpdate = true; tg.attributes.gRock.needsUpdate = true; tg.attributes.aContourD.needsUpdate = true;
       tg.computeBoundingSphere();
+      chunkBounds(i0, j0, i1, j1);
     },
     /** Nesneleri ve çayırı haritadan yeniden kur (çarpışmalar dahil) */
     refreshObjects(light = false) {
@@ -765,8 +846,34 @@ export function buildWorld(siteKey, scene, map = null) {
 
   return {
     group, heightAt, rockAt, collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
+    /** Su altında parçalı arazi (görüş sınırıyla elenir); kapalıyken editörün tek parça arazisi. */
+    setTerrainChunks(on) {
+      if (chunkGroup.visible === on) return;
+      chunkGroup.visible = on;
+      tg.setDrawRange(0, on ? 0 : Infinity);   // tek parça (ve ona bağlı referans katmanı) çizilmez; köşeler paylaşılır
+      if (on) for (const c of chunks) c.m.material = terrain.material;
+    },
     setTiledInstances(enabled) { tiledInstances.visible = enabled; wideInstances.visible = !enabled; },
     setCreatureStaticsVisible(enabled) { creatureStatics.visible = !!enabled; },
+    /** Uzaklığa göre detay: döşemenin (ya da genel görünümde tüm grubun) en yakın noktası eşiklerin ötesindeyse
+     *  seyrek geometri. Su altında sis nedeniyle yakın eşikler, su üstünde uzak eşikler. */
+    updateLod(pos, under, pxAngle = 0) {
+      // Halı: döşemenin en yakın noktasında bile piksel başına > 0,45 yaprak hücresi düşüyorsa gölgelendirici uzak dala geçer
+      // ve yalnız en alt katman(lar)ı çizer. Güvenli pay: dik yamaçta xz türevi en az ~0,7 kat, ekran köşesinde piksel açısı
+      // ~0,55 kat küçülür; 0,45 / (0,7 × 0,55) ≈ 1,2.
+      for (const t of shellTiles) {
+        const far = pxAngle > 0 && SHELL_DENSITY * t.box.distanceToPoint(pos) * pxAngle > 1.2;
+        t.mesh.count = far ? SHELL_FAR_LAYERS : SHELLS;
+      }
+      for (const t of lodTiles) {
+        if (!t.mesh.parent?.visible) continue;
+        const near = under ? t.near : t.air, d = t.box.distanceToPoint(pos);
+        let k = 0;
+        while (k < near.length && d > near[k]) k++;
+        const g = t.geos[Math.min(k, t.geos.length - 1)];
+        if (t.mesh.geometry !== g) t.mesh.geometry = g;
+      }
+    },
     get lineBottom() { return lineBottom; }, edit, size: SIZE, map,
     // Tekne kıçındaki dalış platformu (dünya uzayı) ve bakış yönü
     deckPose() {

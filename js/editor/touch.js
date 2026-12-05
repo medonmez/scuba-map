@@ -192,7 +192,7 @@ export function createTouchController(ctx) {
       ctx.flyClamp();
       return;
     }
-    if (tg.mode === 'tilt' && ctx.getTool() === 'pan') tiltBy(-d.dy * 0.006);
+    if (tg.mode === 'tilt') tiltBy(-d.dy * 0.006);
     else mapGesture(prev, cur, d);
   }
 

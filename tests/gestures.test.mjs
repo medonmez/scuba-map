@@ -25,3 +25,19 @@ test('iki parmak birlikte dikey kayınca eğim, aksi halde harita jesti', () => 
   assert.equal(classifyPair(P(100, 300), P(200, 300), P(100, 260), P(200, 340)), 'map');     // çevirme
   assert.equal(classifyPair(P(100, 300), P(200, 300), P(102, 298), P(201, 301)), null);      // henüz az
 });
+
+test('parmaklardan biri geride kalsa da dikey kaydırma eğimdir', () => {
+  // yan yana iki parmak (55 px): öndeki 16 px, geride kalan 6 px indi
+  assert.equal(classifyPair(P(300, 200), P(355, 205), P(301, 216), P(355, 211)), 'tilt');
+  // geride kalan henüz kıpırdamadı: karar beklenir, yetişince eğim
+  assert.equal(classifyPair(P(300, 200), P(355, 200), P(302, 222), P(355, 200)), null);
+  assert.equal(classifyPair(P(300, 200), P(355, 200), P(302, 226), P(355, 212)), 'tilt');
+  // bir parmak sabit, öteki 30 px'den fazla döndü: çevirme
+  assert.equal(classifyPair(P(300, 200), P(355, 200), P(300, 200), P(352, 236)), 'map');
+  // parmaklar üst üste dizili (dikey çift) ve birlikte yukarı
+  assert.equal(classifyPair(P(300, 200), P(305, 260), P(300, 186), P(306, 248)), 'tilt');
+  // hafif çapraz kayma da eğim
+  assert.equal(classifyPair(P(300, 200), P(360, 200), P(306, 230), P(364, 232)), 'tilt');
+  // dikey ama parmaklar açılıyor: yakınlaştırma
+  assert.equal(classifyPair(P(300, 200), P(360, 200), P(280, 212), P(380, 216)), 'map');
+});

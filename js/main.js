@@ -16,7 +16,8 @@ import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
 import { isMobile } from './device.js';
-import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS } from './quality.js';
+import { createTouchControls } from './ui/touch.js';
+import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS, QUALITY_LABELS } from './quality.js';
 import { storage } from './storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -57,7 +58,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
 
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.06, 4000);
+const FAR = 4000;
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.06, FAR);
 camera.rotation.order = 'YXZ';
 const post = new PostFX(renderer);
 const audio = new AudioEngine();
@@ -100,7 +102,8 @@ function setMobileQuality(tier, auto) {
   fpsWin.t0 = 0; fpsWin.slow = 0;
   applyPrefs();
   if (state === 'editor' && editor.map) editor.rebuildScene();
-  if (auto) editor.toast(`Kare hızı düşük: görüntü kalitesi ${({ low: 'Düşük', med: 'Orta' })[tier]} yapıldı · ⋯ menüsünden değişir`);
+  if (auto && state !== 'editor') hud.banner('qual' + tier, `Görüntü kalitesi ${({ low: 'Düşük', med: 'Orta' })[tier]} yapıldı`, 'info', 3);
+  else if (auto) editor.toast(`Kare hızı düşük: görüntü kalitesi ${({ low: 'Düşük', med: 'Orta' })[tier]} yapıldı · ⋯ menüsünden değişir`);
 }
 const fpsWin = { t0: 0, n: 0, slow: 0, map: null };
 // Mobil boşta: 1,5 sn dokunuş yoksa ve kamera duruyorsa kare hızı yarıya iner (pil ve ısı); dokununca hemen tam hız
@@ -117,7 +120,8 @@ const shadowFocus = new THREE.Vector3(), shadowLast = new THREE.Vector3(1e9, 0, 
 let shadowTick = 0;
 function watchFps(now) {
   // Harita açılışı ve sahne kurulumu ilk kareleri yavaşlatır: harita değişince ölçüm baştan
-  if (document.visibilityState !== 'visible' || editor.map !== fpsWin.map) { fpsWin.map = editor.map; fpsWin.t0 = 0; fpsWin.slow = 0; return; }
+  const fmap = state === 'editor' ? editor.map : siteKey;
+  if (document.visibilityState !== 'visible' || fmap !== fpsWin.map) { fpsWin.map = fmap; fpsWin.t0 = 0; fpsWin.slow = 0; return; }
   if (!fpsWin.t0) { fpsWin.t0 = now; fpsWin.n = 0; return; }
   fpsWin.n++;
   const span = now - fpsWin.t0;
@@ -128,6 +132,46 @@ function watchFps(now) {
   const i = QUALITY_TIERS.indexOf(prefs.mquality);
   if (fpsWin.slow >= 2 && i > 0) { fpsWin.slow = 0; setMobileQuality(QUALITY_TIERS[i - 1], true); }
 }
+// Performans sayacı (⋯ › Görüntü kalitesi › Performans sayacı, komut paleti ya da ?fps=1 / ?fps=0):
+// kare hızı, en uzun kare, kare başına üçgen ve çizim çağrısı, çizim çözünürlüğü ve kalite kademesi.
+const PERF_KEY = 'derinlik.perf';
+const perf = { on: false, el: null, t0: 0, n: 0, worst: 0, last: 0, tris: 0, calls: 0 };
+function setPerfMeter(on) {
+  perf.on = on;
+  try { localStorage.setItem(PERF_KEY, on ? '1' : '0'); } catch { /* özel pencere */ }
+  renderer.info.autoReset = !on;   // kapalıyken her render() kendi sayacını sıfırlar; açıkken kare başında sıfırlanır
+  if (on && !perf.el) {
+    perf.el = document.createElement('div');
+    perf.el.id = 'perfMeter';
+    perf.el.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top, 0px) + 58px);transform:translateX(-50%);z-index:60;'
+      + 'pointer-events:none;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8f4ff;background:rgba(6,14,22,.72);'
+      + 'padding:5px 9px;border-radius:7px;white-space:pre;text-align:center;font-variant-numeric:tabular-nums';
+    document.body.appendChild(perf.el);
+  }
+  if (perf.el) perf.el.hidden = !on;
+  perf.t0 = 0;
+  return on;
+}
+function perfTick(now) {
+  perf.tris = renderer.info.render.triangles; perf.calls = renderer.info.render.calls;
+  if (!perf.t0) { perf.t0 = now; perf.n = 0; perf.worst = 0; perf.last = now; return; }
+  perf.worst = Math.max(perf.worst, now - perf.last);
+  perf.last = now; perf.n++;
+  const span = now - perf.t0;
+  if (span < 500) return;
+  const b = renderer.getDrawingBufferSize(_v2);
+  const m = perf.tris >= 1e6 ? (perf.tris / 1e6).toFixed(2).replace('.', ',') + ' M' : Math.round(perf.tris / 1000) + ' b';
+  perf.el.textContent = `${Math.round((perf.n * 1000) / span)} fps · en uzun ${Math.round(perf.worst)} ms\n`
+    + `${m} üçgen · ${perf.calls} çizim\n${b.x}×${b.y} · ${QUALITY_LABELS[Q.tier]}${camera.far < FAR ? ` · görüş ${Math.round(camera.far)} m` : ''}`;
+  perf.t0 = now; perf.n = 0; perf.worst = 0;
+}
+{
+  const q = new URLSearchParams(location.search).get('fps');
+  let on = q !== null ? q !== '0' : false;
+  if (q === null) try { on = localStorage.getItem(PERF_KEY) === '1'; } catch { /* özel pencere */ }
+  if (on) setPerfMeter(true);
+}
+
 function applyPrefs() {
   setQuality(qualityTier(), isMobile);
   post.uniforms.uShaftSteps.value = Q.shafts;
@@ -190,7 +234,7 @@ function buildScene(key) {
 
   world = buildWorld(key, scene, MAPS.get(key) || null);
   life = buildLife(key, scene, world);
-  surface = createSurface(sunDir, site.waves);
+  surface = createSurface(sunDir, site.waves, isMobile ? 160 : 260);
   surface.mesh.userData.layer = 'surface';
   scene.add(surface.mesh);
 
@@ -442,6 +486,8 @@ const menu = createMenu({
   onMainMenu: () => goMenu(),
   onEditor: () => openEditor(),
   fromEditor: () => fromEditor,
+  mobile: isMobile,
+  setMobileQuality: (t) => setMobileQuality(t, false),
 });
 
 // ---------------------------------------------------------------------------
@@ -454,6 +500,7 @@ const editor = createEditor({
   serverOk: async () => !!(await apiOk()),
   quality: () => Q.tier,
   setQuality: (t) => setMobileQuality(t, false),
+  togglePerf: () => setPerfMeter(!perf.on),
   testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
   exitToMenu: () => { fromEditor = false; goMenu(); },
 });
@@ -467,14 +514,23 @@ async function openEditor(m) {
   diver = null; comp = null; paused = false;
   document.exitPointerLock?.();
   state = 'editor';
+  touch?.reset();
+  if (isMobile) try { screen.orientation?.unlock?.(); } catch { /* desteklenmiyor */ }
   audio.mute(true);
   applyLighting(editor.view);
   editor.open(m || null);
   fadeIn();
 }
+// Mobil simülasyon yalnız yatay: Android'de (tam ekran / kurulu uygulama) yön kilitlenir, kilitlenemezse
+// (iOS, tarayıcı) dik tutulunca 'Cihazı çevir' perdesi çıkar ve dalış duraklar.
+function lockLandscape() {
+  if (!isMobile) return;
+  try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch { /* desteklenmiyor */ }
+}
 
 async function goMenu() {
   if (fromEditor) return openEditor();
+  lockLandscape();
   await fadeOut();
   await catalogReady;
   editor.close();
@@ -515,7 +571,7 @@ async function startSite() {
   diver = new Diver({ site, suit: cfg.suit, tank: cfg.tank, gas: cfg.gas, weight: cfg.weight, pc: cfg.pc, assist: prefs.assist });
   comp = new DiveComputer(cfg.pc);
   wrist.setGear(cfg.suit !== '3mm');
-  wrist.page = 0; wrist.setupRow = 0; wristLock = false; pcSeen = false;
+  wrist.page = 0; wrist.setupRow = 0; wristLock = false; pcSeen = false; pcLook = 0;
   simTime = 0; airBand = null; netSmooth = 0; splash = 0; surfaceTimer = 0; blackout = 0; endReason = null; gasCheck = 0; wet = 0; fog = 0; torchOn = !!cfg.night;
   site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
   slateOn = !!siteRoute();
@@ -544,6 +600,11 @@ function applyPc() {
 
 async function enterWater() {
   if (state !== 'boat' || entering) return;
+  if (!pcSeen) {   // zorunlu: önce dalış bilgisayarı
+    hud.banner('pcfirst' + performance.now(), 'Önce dalış bilgisayarını kontrol et', 'warn', 2.4);
+    audio.beep('double');
+    return;
+  }
   wristLock = false;
   if (shore) {
     // Kıyıdan giriş: plajdan yürüyüp girilmiş sayılır; dalgıç giriş noktasında yüzeyde başlar
@@ -571,6 +632,7 @@ function pause() {
   if (paused || !(state === 'boat' || state === 'dive')) return;
   paused = true;
   keys.clear();
+  touch?.reset();
   if (audio.ready) audio.ctx.suspend();
   hud.show(false);
   menu.pause();
@@ -586,12 +648,13 @@ function resume() {
 // ---------------------------------------------------------------------------
 // Girdi
 function lockPointer() {
+  if (isMobile) return;   // dokunmatik: bakış parmakla, işaretçi kilidi yok
   try { const p = canvas.requestPointerLock?.(); if (p && p.catch) p.catch(() => {}); } catch { /* kullanıcı hareketi gerekiyor */ }
 }
 const keys = new Set();
 let mouseDX = 0, mouseDY = 0, locked = false;
 // G: basılı tut = geçici, kısa dokun = kilitle/aç
-let wristLock = false, gDown = 0, gWasLocked = false, pcSeen = false;
+let wristLock = false, gDown = 0, gWasLocked = false, pcSeen = false, pcLook = 0, pcLookT = 0;
 const wristUp = () => (state === 'boat' || state === 'dive') && !paused && wrist.raise > 0.5;
 function wristInput(code) {
   const setup = state === 'boat';
@@ -653,6 +716,49 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('mousemove', (e) => { if (locked) { mouseDX += e.movementX; mouseDY += e.movementY; } });
 
+// Mobil dokunmatik kontroller (js/ui/touch.js): basılı düğmeler `keys` kümesine yazar, eylemler buradan çalışır
+const vibrate = (ms) => { if (isMobile) navigator.vibrate?.(ms); };
+const touch = isMobile ? createTouchControls({
+  hold: (code, on) => { if (on) keys.add(code); else keys.delete(code); },
+  lookScale: () => 1.7,
+  action(a) {
+    audio.init();
+    if (paused || !(state === 'boat' || state === 'dive')) return;
+    const live = state === 'dive' || state === 'boat';
+    switch (a) {
+      case 'pause': audio.ui('back'); return pause();
+      case 'main':
+        if (state === 'boat') enterWater();
+        else if (state === 'dive' && canFinish()) endDive('surface');
+        return;
+      case 'wrist': wristLock = !wristLock; audio.ui('move'); return;
+      case 'wUp': case 'wDown': case 'wLeft': case 'wRight':
+        if (wristUp()) wristInput({ wUp: 'ArrowUp', wDown: 'ArrowDown', wLeft: 'ArrowLeft', wRight: 'ArrowRight' }[a]);
+        return;
+      case 'equalize': if (state === 'dive') equalize(); return;
+      case 'torch': if (state === 'dive') { torchOn = !torchOn; audio.ui('move'); } return;
+      case 'slate': if (live && siteRoute()) { slateOn = !slateOn; audio.ui('move'); } return;
+      case 'mini': if (live && siteMap()) { prefs.minimap = !prefs.minimap; save(); audio.ui('move'); } return;
+    }
+  },
+}) : null;
+function updateTouch() {
+  if (!touch) return;
+  const live = (state === 'boat' || state === 'dive') && !paused && blackout === 0;
+  if (!live) { touch.update({ show: false }); return; }
+  let eq = '';
+  if (state === 'dive' && diver.inWater && !diver.ears.ruptured) {
+    const ed = diver.ears.diff(diver.Pamb);
+    eq = ed > EAR.pain ? 'bad' : ed > EAR.prompt ? 'warn' : '';
+  }
+  const action = state === 'boat' ? (!pcSeen ? null : { text: shore ? 'Suya gir' : 'Suya atla', level: cfg.pc.o2 !== tankO2() ? 'warn' : '' })
+    : canFinish() ? { text: 'Dalışı bitir', level: '' } : null;
+  touch.update({
+    show: true, mode: state, wrist: wristUp(), eq, action, pcHint: state === 'boat' && !pcSeen && !wristUp(),
+    torch: torchOn, slate: slateOn && !!siteRoute(), mini: prefs.minimap, hasRoute: !!siteRoute(),
+  });
+}
+
 function equalize() {
   hud.ping('ear', 2);
   const r = diver.ears.equalize(diver.Pamb);
@@ -673,11 +779,20 @@ const env = {
 function frame(now) {
   requestAnimationFrame(frame);
   // Mobil editör: en fazla ~60 kare/sn (120 Hz ekranlarda da), boştayken ~30; atlanan süre sonraki karenin dt'sine eklenir
-  if (isMobile && state === 'editor' && now - last < (mobileIdle(now) ? 30 : 12)) return;
+  if (isMobile && now - last < (state === 'editor' && mobileIdle(now) ? 30 : 12)) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  if (isMobile) document.documentElement.classList.toggle('in-sim', state !== 'editor');
   if (!scene) return;
   hud.update(dt);
+  if (isMobile && state !== 'editor' && innerHeight > innerWidth) {
+    // Dik ekran: 'Cihazı çevir' perdesi; dalış duraklar, çizim yapılmaz
+    if ((state === 'boat' || state === 'dive') && !paused) pause();
+    updateTouch();
+    fpsWin.t0 = 0;
+    return;
+  }
+  if (isMobile && (state === 'boat' || state === 'dive') && !paused) watchFps(now);
 
   if (state === 'editor') {
     if (!editor.map) return;   // başlangıç ekranı: sahne çizilmez
@@ -709,6 +824,7 @@ function frame(now) {
   }
   if (paused || state === 'debrief') { renderScene(0); return; }
 
+  if (touch) { const l = touch.takeLook(); mouseDX += l.dx; mouseDY += l.dy; }
   const sens = 0.0022 * (prefs.sens / 5);
   const dy = (prefs.invertY ? -1 : 1) * mouseDY;
   if (state === 'boat') {
@@ -726,10 +842,16 @@ function frame(now) {
     simulate(dt * warp);
   } else {
     simTime += dt;
-    if (wrist.raise > 0.5) pcSeen = true;
+    // Suya girmeden dalış bilgisayarına en az ~1,5 sn bakmak zorunlu (ayarları kontrol)
+    {
+      const t = performance.now();   // gerçek süre (dt kare başına 50 ms ile sınırlı; yavaş cihazda uzamasın)
+      if (wrist.raise > 0.9 && !paused) { pcLook += Math.min(0.25, (t - pcLookT) / 1000); if (pcLook >= 1.5) pcSeen = true; }
+      pcLookT = t;
+    }
     if (wrist.raise > 0.5) hud.prompt({ key: '↑↓', text: 'Seç', key2: '←→', text2: 'Ayarla', level: 'info' });
     else if (cfg.pc.o2 !== tankO2()) hud.prompt({ key: 'G', text: `Bilgisayar O₂ %${cfg.pc.o2} · tüp %${tankO2()}`, key2: 'Enter', text2: 'Suya gir', level: 'warn' });
-    else hud.prompt({ key: 'G', text: pcSeen ? 'Bilgisayar' : 'Bilgisayarı ayarla', key2: 'Enter', text2: 'Suya gir', level: 'info' });
+    else if (!pcSeen) hud.prompt({ key: 'G', text: 'Suya girmeden bilgisayarı kontrol et', level: 'warn' });
+    else hud.prompt({ key: 'G', text: 'Bilgisayar', key2: 'Enter', text2: 'Suya gir', level: 'info' });
     hud.status(null);
   }
   world.update(simTime, site.waves);
@@ -740,8 +862,8 @@ function simulate(simDt) {
   const steps = Math.max(1, Math.ceil(simDt / (1 / 120)));
   const h = simDt / steps;
   const input = {
-    fwd: (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0),
-    strafe: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0),
+    fwd: Math.max(-1, Math.min(1, (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + (touch ? touch.swim.fwd : 0))),
+    strafe: Math.max(-1, Math.min(1, (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + (touch ? touch.swim.strafe : 0))),
     strong: keys.has('ShiftLeft') || keys.has('ShiftRight'),
     inflate: keys.has('KeyQ'), deflate: keys.has('KeyE'),
     inhale: false, exhale: false,   // nefes otomatik; yüzerlilik BC ile ayarlanır (nefes tut/ver kaldırıldı)
@@ -782,21 +904,21 @@ function handleEvents() {
       case 'inhale': audio.inhale(diver.breathing.phaseDur, diver.breathing.hardBreathing, diver.breathing.starved); break;
       case 'exhale': if (diver.inWater && diver.depth > 0.15) audio.exhale(diver.breathing.mode === 'exhale' ? 2.0 : diver.breathing.phaseDur, 1); break;
       case 'forcedBreath': hud.banner('co2', 'Nefes almalısın', 'warn'); break;
-      case 'outOfAir': hud.banner('ooa', 'Hava bitti', 'bad', 4); audio.beep('crit'); break;
+      case 'outOfAir': hud.banner('ooa', 'Hava bitti', 'bad', 4); audio.beep('crit'); vibrate([200, 100, 200]); break;
       case 'lungWarn': stats.lungWarn++; break;
       case 'lungInjury': hud.banner('lungi', 'Akciğer yaralanması', 'bad', 5); blackout = 0.01; endReason = 'lung'; break;
-      case 'coral': audio.thud(true); hud.banner('coral' + diver.coralContacts, 'Mercana çarptın', 'bad'); break;
+      case 'coral': audio.thud(true); vibrate(60); hud.banner('coral' + diver.coralContacts, 'Mercana çarptın', 'bad'); break;
       case 'contact': audio.thud(false); if (world.sandyAt(diver.pos.x, diver.pos.z)) { stats.siltPuffs += 2; for (let k = 0; k < 6; k++) silt.emit(diver.pos.x, world.heightAt(diver.pos.x, diver.pos.z) + 0.1, diver.pos.z, 2); } break;
       case 'bcVent': if (Math.random() < 0.15) emitDump(3); break;
       case 'ear_pop': audio.earPop(); break;
       case 'ear_vent': audio.earSqueak(); break;
-      case 'ear_rupture': hud.banner('rupt', 'Kulak zarı yırtıldı', 'bad', 4); audio.beep('crit'); break;
+      case 'ear_rupture': hud.banner('rupt', 'Kulak zarı yırtıldı', 'bad', 4); audio.beep('crit'); vibrate(300); break;
     }
   }
   diver.events.length = 0;
   for (const e of comp.events) {
-    if (e === 'alarmCrit') audio.beep('crit');
-    else if (e === 'alarm') audio.beep('double');
+    if (e === 'alarmCrit') { audio.beep('crit'); vibrate([120, 80, 120]); }
+    else if (e === 'alarm') { audio.beep('double'); vibrate(80); }
     else if (e === 'stopStart') audio.beep('long');
     else if (e === 'stopDone') { audio.beep('double'); hud.banner('stopdone', 'Emniyet beklemesi tamam', 'good'); }
     else if (e === 'ascentViolation') hud.banner('asc' + comp.violations.ascent, 'Hızlı çıkış', 'bad');
@@ -831,7 +953,7 @@ function computePrompt() {
   return null;
 }
 
-let bubbleAcc = 0, dumpAcc = 0, siltAcc = 0, bioAcc = 0;
+let bubbleAcc = 0, dumpAcc = 0, siltAcc = 0, bioAcc = 0, earPainOn = false;
 function postSim(dt, input) {
   const d = diver;
   if (d.inWater && d.depth > 0.18) {
@@ -914,6 +1036,8 @@ function postSim(dt, input) {
 
   const ed = d.ears.diff(d.Pamb);
   if (ed > EAR.pain) stats.earPainTime += dt;
+  if (ed > EAR.pain && !earPainOn) vibrate(40);
+  earPainOn = ed > EAR.pain;
   if (comp.state === 'diving' && -comp.rate > 20 && d.depth > 4) stats.fastDesc += dt;
   hud.prompt(computePrompt());
   updateStatus(dt, input, ed);
@@ -1052,12 +1176,22 @@ function renderScene(dt) {
   post.uniforms.uFish.value = state === 'menu' ? 0.35 : state === 'editor' ? (editor.diverEye ? 0.75 : 0) : 0.75;
   const targetFov = state === 'menu' ? 62 : state === 'editor' ? (editor.diverEye ? 72 : 55) : under ? 72 : 88;
   fov += (targetFov - fov) * Math.min(1, dt * 6 + (dt === 0 ? 1 : 0));
-  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  // Su altında görüşün ötesi çizilmez: uzak düzlem, en berrak kanalda bile ışığın ~%1,5'e indiği mesafeye çekilir.
+  // Ötesindeki geometri zaten saçılma rengine karışmış olduğundan görüntü değişmez; uzak Posidonia/kaya döşemeleri
+  // ve arazi kadraj dışında kalır (mobilde kare başına üçgen sayısını birkaç kat azaltır). Su çizgisine yakınken
+  // (havayı da gören kare) ve yüzeyde tam uzaklık kalır.
+  const deep = under && camera.position.y < wl - 0.7;
+  const far = deep ? Math.min(FAR, Math.max(40, 4.2 / (Math.min(site.kAbs[0], site.kAbs[1], site.kAbs[2]) + site.scatter))) : FAR;
+  if (sky) sky.visible = !deep;   // su altında gökyüzü yalnız su yüzeyinin penceresinden görünür (yüzey kendisi çizer)
+  if (Math.abs(camera.fov - fov) > 0.01 || camera.far !== far) { camera.fov = fov; camera.far = far; camera.updateProjectionMatrix(); }
 
   // Yakın editör görünümünde ve su altında kadraj dışındaki yoğun parçaları ele; geniş görünümü toplu çiz.
   const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)
     * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect) < world.map.size * 0.3;
   world.setTiledInstances(under || narrow);
+  // Piksel başına açı (radyan): halının uzak döşemelerinde katman kısmak için
+  world.updateLod(camera.position, under, 2 * Math.tan(camera.fov * Math.PI / 360) / renderer.getDrawingBufferSize(_v2).y);
+  world.setTerrainChunks(under);   // su altında uzak Posidonia/kaya döşemeleri seyrek geometriyle
 
   const night = isNight();
   const k = site.kAbs;
@@ -1087,7 +1221,7 @@ function renderScene(dt) {
   }
 
   const focus = state === 'editor' ? editor.focus : camera.position;
-  if (Q.mobile && state === 'editor') {
+  if (Q.mobile) {
     // Mobil: gölge haritası her karede değil; merkez 8 m ızgaraya oturur ve yalnız merkez değişince ya da
     // dört karede bir (balıklar, çimen) yeniden çizilir. Görüntü aynı, gölge geçişi ~4 kat seyrek.
     shadowFocus.set(Math.round(focus.x / 8) * 8, Math.round(focus.y / 8) * 8, Math.round(focus.z / 8) * 8);
@@ -1136,9 +1270,12 @@ function renderScene(dt) {
     });
   } else wrist.update(dt, { raised: false });
 
+  if (perf.on) renderer.info.reset();
   post.render(scene, camera);
+  if (perf.on) perfTick(performance.now());
 
-  hud.lockHint((state === 'boat' || state === 'dive') && !locked && !paused);
+  hud.lockHint(!isMobile && (state === 'boat' || state === 'dive') && !locked && !paused);
+  updateTouch();
   updateSlate();
   updateMini();
   if (state === 'editor') {
@@ -1162,6 +1299,7 @@ function endDive(reason) {
   comp.finish();
   state = 'debrief';
   keys.clear();
+  touch?.reset();
   document.exitPointerLock?.();
   hud.show(false);
   audio.setBC(false, false);
@@ -1356,6 +1494,7 @@ function showDebrief(reason) {
   }
   $('debrief').classList.remove('hidden');
 }
+$('simRotateExit').onclick = () => { fromEditor = false; openEditor(); };
 $('btnAgain').onclick = () => { audio.ui('select'); startSite(); };
 $('btnMenu').onclick = () => { audio.ui('back'); goMenu(); };
 

@@ -34,7 +34,8 @@ const mapAssets = [];
 const mapJsonPaths = new Set();
 for (const file of readdirSync(join(root, 'maps')).sort()) {
   if (!file.endsWith('.json') || file.endsWith('.refs.json')) continue;
-  const source = readFileSync(join(root, 'maps', file), 'utf8');
+  let source;
+  try { source = readFileSync(join(root, 'maps', file), 'utf8'); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
   const parsed = JSON.parse(source);
   const { format, id, name, kind, size, updated, region, official } = parsed;
   if (format !== FORMAT || !official) continue;

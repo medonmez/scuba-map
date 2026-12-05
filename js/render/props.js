@@ -36,8 +36,16 @@ function setColors(g, fn) {
   return g;
 }
 
+/** Kırık yüzlü kaya; userData.lod: aynı biçimin seyrek ağlı sürümü (uzak görünüm, aynı rastgele sayılarla) */
+function rockGeo(rnd, opts = {}) {
+  const seq = [];
+  const g = rockGeoRaw(() => { const v = rnd(); seq.push(v); return v; }, opts);
+  let i = 0;
+  g.userData.lod = [rockGeoRaw(() => seq[i++], { ...opts, detail: 3 })];
+  return g;
+}
 /** Kırık yüzlü kaya: gürültüyle bozulmuş elipsoit + rastgele düzlem kesikleri (fay yüzeyleri) + düz taban */
-function rockGeo(rnd, { detail = 6, sx = 1, sy = 0.62, sz = 0.88, cuts = 4, rough = 0.3, bottom = -0.32 } = {}) {
+function rockGeoRaw(rnd, { detail = 6, sx = 1, sy = 0.62, sz = 0.88, cuts = 4, rough = 0.3, bottom = -0.32 } = {}) {
   let g = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('normal'); g.deleteAttribute('uv');
   g = mergeVertices(g);
@@ -308,13 +316,16 @@ const joinIdx = (list) => { const g = mergeGeometries(list.map((x) => keepPNC(x.
 
 /** Kaya duvarı: yan yana kaynaşmış iri kayalar; ~10 m uzun, ~3 m yüksek (ölçek 1) */
 function wallRockGeo(rnd) {
-  const parts = [];
+  const parts = [], far = [];
   for (let k = 0; k < 5; k++) {
     const g = rockGeo(rnd, { detail: 7, sx: 1.6 + rnd() * 0.5, sy: 2.1 + rnd() * 0.9, sz: 1.15 + rnd() * 0.35, cuts: 5, rough: 0.34, bottom: -0.55 });
-    g.translate(-4 + k * 2 + (rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.5);
-    parts.push(g);
+    const dx = -4 + k * 2 + (rnd() - 0.5) * 0.4, dz = (rnd() - 0.5) * 0.5;
+    g.translate(dx, 0, dz); g.userData.lod[0].translate(dx, 0, dz);
+    parts.push(g); far.push(g.userData.lod[0]);
   }
-  return joinIdx(parts);
+  const wall = joinIdx(parts);
+  wall.userData.lod = [joinIdx(far)];
+  return wall;
 }
 /** Kaya kemeri: içinden yüzülebilen yay; açıklık ~4.8 m, iç yükseklik ~2 m (ölçek 1) */
 function archGeo(rnd) {

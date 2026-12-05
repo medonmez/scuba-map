@@ -57,6 +57,7 @@
   </section>
 
   <section id="s-gear" class="screen hidden">
+    <button class="corner-back mback" data-back aria-label="Geri">‹ GERİ</button>
     <div class="side-panel">
       <div class="panel-kicker" id="gearSite">—</div>
       <h2>Ekipman</h2>
@@ -65,6 +66,7 @@
   </section>
 
   <section id="s-settings" class="screen hidden">
+    <button class="corner-back mback" data-back aria-label="Geri">‹ GERİ</button>
     <div class="side-panel">
       <div class="panel-kicker">Scuba Sim</div>
       <h2>Ayarlar</h2>
@@ -73,6 +75,7 @@
   </section>
 
   <section id="s-controls" class="screen hidden">
+    <button class="corner-back mback" data-back aria-label="Geri">‹ GERİ</button>
     <div class="side-panel wide">
       <div class="panel-kicker">Scuba Sim</div>
       <h2>Kontroller</h2>
@@ -90,6 +93,16 @@
         <div><span class="key">M</span><em>Mini harita</em></div>
         <div><span class="key">Enter</span><em>Suya gir · Bitir</em></div>
         <div><span class="key">Esc</span><em>Duraklat</em></div>
+      </div>
+      <div class="touchgrid">
+        <div><b>Sol alt joystick</b><em>Yüz: ileri, geri, yana</em></div>
+        <div><b>Güçlü</b><em>Basılı tut: güçlü fin vuruşu</em></div>
+        <div><b>Ekranı sürükle</b><em>Etrafa bak</em></div>
+        <div><b>BC Şişir / Boşalt</b><em>Basılı tut</em></div>
+        <div><b>Eşitle</b><em>Kulak eşitleme; uyarıda yanıp söner</em></div>
+        <div><b>Bilgisayar</b><em>Bileği kaldır / indir; ▲▼ sayfa, ‹ › ayar</em></div>
+        <div><b>Alt ortadaki düğme</b><em>Suya gir · Dalışı bitir</em></div>
+        <div><b>Sağ üst</b><em>Zaman (basılı tut), mini harita, tablet, fener, duraklat</em></div>
       </div>
     </div>
   </section>
@@ -182,6 +195,13 @@
     </div>
   </div>
 </div>
+
+<!-- Mobil simülasyon dik tutulunca -->
+<div id="simRotate" class="sim-rotate" aria-live="polite"><div>
+  <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="10" width="20" height="36" rx="4"/><path d="M50 30a18 18 0 0 1-18 18m0 0 5-4m-5 4 4 5"/></svg>
+  <b>Cihazı yatay çevir</b><span>Simülasyon yatay ekranda oynanır. Dalış duraklatıldı.</span>
+  <button id="simRotateExit">Simülasyondan çık</button>
+</div></div>
 
 <div id="fatal" class="hidden"></div>
 

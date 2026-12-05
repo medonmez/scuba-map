@@ -409,13 +409,14 @@ export function createPanels(ctx) {
       add('Kamera', 'Üstten bak', ctx.topView, 'T'); add('Kamera', 'Haritayı ortala', () => ctx.frameCamera(), 'F');
       add('Kamera', 'Uçuş modu', ctx.toggleFly, 'G'); add('Kamera', 'Su altı bakışı', () => (ctx.isDiverPrev() ? ctx.exitDiver() : ctx.enterDiver()), 'H');
       add('Kamera', 'Mini harita aç/kapat', () => ctx.doAct('mini'), 'N');
+      add('Görünüm', 'Performans sayacı aç/kapat', () => ctx.toast(ctx.engine.togglePerf() ? 'Performans sayacı açık' : 'Performans sayacı kapalı'));
       add('Düzen', 'Geri al', () => ctx.doUndo(false), `${MOD}Z`); add('Düzen', 'Yinele', () => ctx.doUndo(true), `${MOD}⇧Z`);
       for (const [k, l] of LAYERS) add('Katman', `${l}: ${layers[k] ? 'gizle' : 'göster'}`, () => ctx.toggleLayer(k));
     }
     add('Dosya', 'Yeni harita…', () => ctx.confirmLeave(ctx.newDialog));
     add('Dosya', 'Haritalar…', () => ctx.confirmLeave(ctx.openDialog));
     add('Dosya', 'Bilgisayardan yükle (.json)…', () => $('#edFile', ctx.getRoot()).click());
-    if (!map && !isMobile) add('Dalış', 'Simülasyona git', () => ctx.engine.exitToMenu());
+    if (!map) add('Dalış', 'Simülasyona git', () => ctx.doAct('menu'));
     add('Yardım', 'Klavye kısayolları', shortcutsDialog, '?');
     if (map) add('Yardım', 'Gezinme rehberi', () => ctx.welcome.showOnboarding(true));
     for (const m of ctx.getMapList()) if (m.id !== map?.id) add('Harita', m.name, () => ctx.openById(m.id), m.official ? M.regionLabel(m.region) : 'Çalışmalarım');
