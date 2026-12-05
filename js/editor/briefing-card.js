@@ -4,6 +4,7 @@ import * as M from '../maps/core.js';
 import { APP_NAME } from '../brand.js';
 import { esc, compass, ICON, ico } from './constants.js';
 import { buildBriefingTrack } from './briefing-math.js';
+import { expectedSpecies } from '../render/species.js';
 
 const THEMES = {
   light: {
@@ -337,6 +338,28 @@ export function renderBriefingCard(map, { theme = 'light' } = {}) {
   ry += profH + 18;
 
   // 4) Rota Ayakları Tablosu (veya rotasız haritada zemin/doğrulama özeti)
+  // 3) Beklenen canlılar (bölge + mevsim önerisi ya da haritanın elle canlı listesi)
+  {
+    const ex = expectedSpecies(map);
+    const names = (l, n) => l.slice(0, n).map((x) => x.name + (x.invasive ? '*' : '')).join(', ');
+    const nightOnly = ex.night.filter((x) => !ex.day.some((y) => y.id === x.id));
+    const anyInv = [...ex.day, ...ex.night].some((x) => x.invasive);
+    g.font = '500 15px "Inter", sans-serif';
+    // Gündüz ve gece ayrı satır: biri uzun olunca diğeri kesilmesin
+    const lines = [];
+    if (ex.day.length) lines.push(...wrapText(g, `Gündüz: ${names(ex.day, 9)}`, rw - 28, 1));
+    if (nightOnly.length) lines.push(...wrapText(g, `Gece öne çıkar: ${names(nightOnly, 5)}`, rw - 28, 1));
+    if (!lines.length) lines.push('Bu haritada canlı kapalı.');
+    const bh = 40 + lines.length * 21;
+    g.fillStyle = T.cardAlt; g.strokeStyle = T.border; g.lineWidth = 1;
+    roundRect(g, rx, ry, rw, bh, 10); g.fill(); g.stroke();
+    g.fillStyle = T.muted; g.font = '700 12px "Barlow Condensed", "Inter", sans-serif';
+    g.fillText(anyInv ? 'BEKLENEN CANLILAR  ·  * İSTİLACI, DOKUNMA' : 'BEKLENEN CANLILAR', rx + 14, ry + 21);
+    g.fillStyle = T.text; g.font = '500 15px "Inter", sans-serif';
+    lines.forEach((ln, i) => g.fillText(ln, rx + 14, ry + 43 + i * 21));
+    ry += bh + 16;
+  }
+
   const tblH = H - pad - ry;
   g.fillStyle = T.card; g.strokeStyle = T.border; g.lineWidth = 1.2;
   roundRect(g, rx, ry, rw, tblH, 12); g.fill(); g.stroke();

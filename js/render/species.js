@@ -256,6 +256,12 @@ export const RESIDENTS = {
   },
 };
 
+// Davranış etiketleri: curious (0–1) sakin dalgıca yanaşma isteği; predator/prey avcı–av eşleşmesi (life.js)
+const CURIOUS = { papaz: 0.45, karagoz: 0.6, sargoz: 0.5, gelin: 0.85, gun: 0.85, akya: 0.9, barakuda: 0.35 };
+for (const [id, v] of Object.entries(CURIOUS)) SCHOOL_SPECIES[id].curious = v;
+export const PREDATORS = ['barakuda', 'akya'];
+export const PREY = ['kupa', 'papaz', 'karagoz', 'sargoz', 'sarpa', 'gelin', 'gun'];
+
 export const RESIDENT_IDS = Object.keys(RESIDENTS);
 export const ALL_SPECIES = { ...SCHOOL_SPECIES, ...RESIDENTS };
 
@@ -395,4 +401,85 @@ export function buildEcosystemPlan(map) {
   });
   const autoResidents = residentItems.map(({ sp, count }) => ({ species: sp.id, count, habitat: sp.habitat, depth: sp.depth }));
   return { eco, schools, autoResidents };
+}
+
+// ---------------------------------------------------------------------------
+// Tür kimlik kartı: kısa tanıtım ve güvenlik notları (dalışta bakınca açılan kart, dalış sonu raporu, koleksiyon)
+// Aynı türün iki kaydı (sürü aslan_gezici + yerleşik aslan) koleksiyonda tek tür sayılır.
+export const SPECIES_ALIAS = { aslan_gezici: 'aslan' };
+export const canonicalSpecies = (id) => SPECIES_ALIAS[id] || id;
+export const COLLECTION_IDS = [...new Set([...Object.keys(SCHOOL_SPECIES), ...RESIDENT_IDS].map(canonicalSpecies))];
+
+export const SPECIES_NOTES = {
+  papaz: 'Kayalıkların üstünde sürüyle asılı durur. Yavruları parlak elektrik mavisidir.',
+  karagoz: 'Başında ve kuyruk sapında iki koyu siyah bant taşır. Kayalıkta küçük gruplar halinde dolaşır.',
+  sargoz: 'Gövdesinde ince dikey çizgiler, kuyruk sapında siyah leke vardır. Kıyıya yakın kayalıkları sever.',
+  sarpa: 'Gövdesi boyunca altın sarısı çizgiler uzanır. Posidonia çayırlarında otlayan otçul bir balıktır.',
+  kupa: 'İri gözlü, ince gövdeli bir balıktır. Açık suda kalabalık sürüler oluşturur.',
+  gelin: 'Erkeklerinde turuncu zikzak bir bant vardır. Gece kuma gömülerek uyur.',
+  gun: 'Akdeniz\'in en renkli balıklarındandır. Isınan sularla birlikte kuzeye yayılıyor.',
+  kardinal: 'Gündüz mağara ve yarıklarda saklanır, gece açığa çıkar. Erkek, yumurtaları ağzında taşır.',
+  sokar: 'Kızıldeniz kökenli, istilacı ve otçul bir balıktır. Yüzgeç dikenleri zehirlidir; dokunma.',
+  balon: 'İstilacıdır. Eti ve iç organları ölümcül tetrodotoksin içerir. Keskin dişleriyle ısırabilir; yaklaşma.',
+  aslan: 'İstilacıdır. Yelpaze gibi açılan yüzgeç dikenleri zehirlidir. Dalgıçtan pek kaçmaz; dokunma.',
+  kulah: 'Kızıldeniz\'den gelen istilacı bir türdür. Boru gibi uzun burnuyla küçük balıkları emerek avlar.',
+  iskaroz: 'Papağan gagasına benzeyen dişleriyle kayalardaki algleri kazır. Dişileri kırmızı ve sarı lekelidir.',
+  barakuda: 'Uzun, gümüşi bir avcıdır. Açık suda küçük balık sürülerine dalar.',
+  akya: 'Hızlı ve meraklı bir açık su avcısıdır. Sakin dalgıcın kabarcıklarına yaklaşabilir.',
+  kalamar: 'Gece fener ışığına merakla yaklaşır. Rengini saniyeler içinde değiştirebilir.',
+  orfoz: 'Kayalık yuvasını sahiplenen iri bir balıktır. Uzun ömürlüdür, yavaş ürer ve korunması gerekir.',
+  muren: 'Gündüz yarıktan başını çıkarıp ağzını açıp kapar; bu saldırı değil, solunumdur. Gece avlanır.',
+  ahtapot: 'Rengini ve deri dokusunu anında değiştirir. Yuvasının önündeki kabuk yığını onu ele verir.',
+  iskorpit: 'Kayaya karışıp pusuda bekler. Sırt dikenleri zehirlidir; elini dibe koyarken dikkat et.',
+  vatoz: 'Kuma gömülü dinlenir. Kuyruğundaki zehirli dikeni yalnız üstüne basılınca kullanır.',
+  bocek: 'Akdeniz dikenli ıstakozudur. Gündüz yarıklarda bekler, uzun antenleri dışarıda kalır.',
+  caretta: 'Koruma altındadır. En az 3 m mesafe koru, yolunu kesme ve dokunma.',
+};
+
+/** Kimlik kartı verisi: ad, Latince ad, istilacı mı, not, kartın vurgu rengi */
+export function speciesInfo(id) {
+  const sp = ALL_SPECIES[id];
+  if (!sp) return null;
+  const key = canonicalSpecies(id);
+  return { id: key, name: sp.name, latin: sp.latin, invasive: !!sp.invasive, active: sp.active, note: SPECIES_NOTES[key] || '', color: sp.tex?.mid || '#8aa' };
+}
+
+/**
+ * Haritada beklenen türler: { day: [info], night: [info] } — sürüler ağırlığa göre, ardından yerleşikler.
+ * Gece listesi gece aktif olanları öne çıkarır (gündüz balıklarının çoğu kayaya siner).
+ */
+export function expectedSpecies(map) {
+  const plan = buildEcosystemPlan(map);
+  const day = [], night = [];
+  const add = (list, id) => { const info = speciesInfo(id); if (info && !list.some((x) => x.id === info.id)) list.push(info); };
+  const schools = [...plan.schools].sort((a, b) => b.weight * b.count - a.weight * a.count);
+  for (const s of schools) {
+    const sp = SCHOOL_SPECIES[s.species];
+    if (sp.active !== 'night') add(day, s.species);
+    if (sp.active !== 'day') add(night, s.species);
+  }
+  const res = new Set(plan.autoResidents.map((r) => r.species));
+  for (const o of map?.objects || []) if (RESIDENTS[o.t]) res.add(o.t);
+  for (const id of RESIDENT_IDS) {
+    if (!res.has(id)) continue;
+    add(day, id);
+    if (RESIDENTS[id].active !== 'day') add(night, id);
+  }
+  return { day, night };
+}
+
+/**
+ * Kalıcı tür koleksiyonuna bir dalışın görülenlerini ekler (saf; localStorage main.js'de).
+ * store: { [id]: { first: 'YYYY-AA-GG', site, count } } · döner: { store, fresh: [yeni id'ler] }
+ */
+export function mergeCollection(store, seenIds, { date, site } = {}) {
+  const out = { ...(store || {}) };
+  const fresh = [];
+  for (const raw of seenIds) {
+    const id = canonicalSpecies(raw);
+    if (!COLLECTION_IDS.includes(id)) continue;
+    if (out[id]) out[id] = { ...out[id], count: (out[id].count || 1) + 1 };
+    else { out[id] = { first: date || '', site: site || '', count: 1 }; fresh.push(id); }
+  }
+  return { store: out, fresh };
 }

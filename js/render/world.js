@@ -491,17 +491,30 @@ export function buildWorld(siteKey, scene, map = null) {
   // Ağır kaya ve Posidonia gruplarını bölerek kamera ve gölge kamerasının kendi alanlarını elemesine izin ver.
   const tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), te = new THREE.Euler(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
   const tcol = new THREE.Color();
+  const dynPV = new THREE.Matrix4(), dynLast = new THREE.Matrix4().makeScale(0, 0, 0), dynFrustum = new THREE.Frustum();
   const wideInstances = new THREE.Group(), tiledInstances = new THREE.Group(), creatureStatics = new THREE.Group();
   tiledInstances.visible = false;
   creatureStatics.visible = false;
   group.add(wideInstances, tiledInstances, creatureStatics);
   let instMeshes = [];
+  // Dalışta kayalar örnek örnek elenir: her biçim için tek yakın (tam ağ) + tek uzak (seyrek ağ) örnekli mesh.
+  // Döşemeli çizimin (biçim × döşeme kadar çağrı, döşemenin en yakın noktasına göre tek LOD) yerini alır.
+  const dynGroup = new THREE.Group();
+  dynGroup.visible = false;
+  group.add(dynGroup);
+  let dynRocks = [];       // { near, far, src, col, cx, cy, cz, cr, n }
+  let rockyMeshes = [];    // döşemeli/toplu kaya mesh'leri (dinamik LOD açıkken gizlenir)
+  let dynOn = false;
   let lodTiles = [];   // { mesh, geos: [tam, uzak1, uzak2], box, near }: su altında döşeme uzaklığına göre geometri değişir
   let instanceVersion = 0;
   const buildInstances = () => {
     for (const im of instMeshes) { im.removeFromParent(); im.dispose(); }
     instMeshes = [];
     lodTiles = [];
+    for (const r of dynRocks) { r.near.removeFromParent(); r.near.dispose(); r.far.removeFromParent(); r.far.dispose(); }
+    dynRocks = [];
+    rockyMeshes = [];
+    dynLast.makeScale(0, 0, 0);
     instanceVersion++;
     for (const [type, list] of Object.entries(placements)) {
       if (!list.length) continue;
@@ -516,6 +529,7 @@ export function buildWorld(siteKey, scene, map = null) {
         const sub = variants.length > 1 ? list.filter((p) => p.q % variants.length === vi) : list;
         if (!sub.length) return;
         const triangles = (geo.index?.count ?? geo.attributes.position.count) / 3;
+        const dynable = ROCKY.has(type) && !!geo.userData.lod;
         let batches = null;
         if ((grass || ROCKY.has(type)) && triangles * sub.length >= minTriangles) {
           const tiles = new Map();
@@ -550,6 +564,7 @@ export function buildWorld(siteKey, scene, map = null) {
             im.boundingSphere.radius += GRASS_SWAY * Math.hypot(1, 0.6) * geo.boundingBox.max.y ** 2 * maxScale;
           }
           im.userData.oi = indices;   // örnek → harita nesnesi indeksi (editörde seçim için)
+          if (dynable) rockyMeshes.push(im);
           im.userData.layer = layer;
           im.castShadow = !NO_SHADOW.has(type);
           im.receiveShadow = true;
@@ -557,6 +572,30 @@ export function buildWorld(siteKey, scene, map = null) {
           instMeshes.push(im);
         };
         const indices = ordered.map((p) => p.oi ?? -1);
+        if (dynable) {
+          // Dinamik LOD kaydı: örnek merkezleri ve sınır yarıçapları (tam ağın küresi × ölçek; taş y-esnemesi ≤ 1,25)
+          if (!geo.boundingSphere) geo.computeBoundingSphere();
+          const n = ordered.length, gs = geo.boundingSphere;
+          const cx = new Float32Array(n), cy = new Float32Array(n), cz = new Float32Array(n), cr = new Float32Array(n);
+          ordered.forEach((p, i) => {
+            const sy = p.sy ?? p.s * 1.25;
+            cx[i] = p.x; cy[i] = p.y + gs.center.y * sy; cz[i] = p.z;
+            cr[i] = (gs.radius + Math.hypot(gs.center.x, gs.center.z)) * Math.max(p.s, sy);
+          });
+          const mk = (g) => {
+            const m = new THREE.InstancedMesh(g, material, n);
+            m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+            m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+            m.frustumCulled = false;   // örnekler CPU'da elenir
+            m.castShadow = !NO_SHADOW.has(type);
+            m.receiveShadow = true;
+            m.count = 0; m.visible = false;
+            dynGroup.add(m);
+            return m;
+          };
+          dynRocks.push({ near: mk(geo), far: mk(geo.userData.lod[0]), src: merged.instanceMatrix.array, col: merged.instanceColor.array, cx, cy, cz, cr, n });
+        }
         addInstances(merged, RESIDENTS[type] ? creatureStatics : (batches ? wideInstances : group), indices);
         if (geo.userData.lod) {
           const box = new THREE.Box3();
@@ -587,6 +626,8 @@ export function buildWorld(siteKey, scene, map = null) {
         }
       });
     }
+    // Dinamik kaya LOD'u açıkken yeniden kurulan döşemeli kaya mesh'leri gizli başlar
+    if (dynOn) for (const m of rockyMeshes) { m.userData.preDyn = m.visible; m.visible = false; }
   };
   buildInstances();
 
@@ -854,6 +895,53 @@ export function buildWorld(siteKey, scene, map = null) {
       if (on) for (const c of chunks) c.m.material = terrain.material;
     },
     setTiledInstances(enabled) { tiledInstances.visible = enabled; wideInstances.visible = !enabled; },
+    /** Dalışta kayaların örnek bazlı LOD'u (editör hep döşemeli/toplu çizimi kullanır: seçim userData.oi'ye bağlı) */
+    setDynamicRocks(on) {
+      on = !!on;
+      if (on === dynOn) return;
+      dynOn = on;
+      dynGroup.visible = on;
+      for (const m of rockyMeshes) {
+        if (on) { m.userData.preDyn = m.visible; m.visible = false; } else m.visible = m.userData.preDyn ?? true;
+      }
+      dynLast.makeScale(0, 0, 0);
+    },
+    /** Kamera konisi (+ gölge payı) ve görüş mesafesi içindeki kayaları yakın/uzak mesh'lere dağıt */
+    updateDynamicRocks(camera) {
+      if (!dynOn) return;
+      camera.updateMatrixWorld();
+      dynPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // Kamera/izdüşüm değişmediyse dağılım aynı kalır
+      let same = true;
+      for (let k = 0; k < 16; k++) if (Math.abs(dynPV.elements[k] - dynLast.elements[k]) > 1e-5) { same = false; break; }
+      if (same) return;
+      dynLast.copy(dynPV);
+      dynFrustum.setFromProjectionMatrix(dynPV);
+      const pl = dynFrustum.planes, cp = camera.position, far = camera.far, nearD = ROCK_LOD[0];
+      for (const r of dynRocks) {
+        const nm = r.near.instanceMatrix.array, fm = r.far.instanceMatrix.array;
+        const nc = r.near.instanceColor.array, fc = r.far.instanceColor.array;
+        let nN = 0, nF = 0;
+        for (let i = 0; i < r.n; i++) {
+          const x = r.cx[i], y = r.cy[i], z = r.cz[i], rad = r.cr[i];
+          const d = Math.hypot(x - cp.x, y - cp.y, z - cp.z) - rad;
+          if (d > far) continue;
+          // Kadraj dışındaki kaya da gölgesini kadraja düşürebilir: koni ~3 m genişletilir
+          let out = false;
+          for (let k = 0; k < 6; k++) {
+            const P = pl[k];
+            if (P.normal.x * x + P.normal.y * y + P.normal.z * z + P.constant < -(rad + 3)) { out = true; break; }
+          }
+          if (out) continue;
+          if (d < nearD) { nm.set(r.src.subarray(i * 16, i * 16 + 16), nN * 16); nc.set(r.col.subarray(i * 3, i * 3 + 3), nN * 3); nN++; }
+          else { fm.set(r.src.subarray(i * 16, i * 16 + 16), nF * 16); fc.set(r.col.subarray(i * 3, i * 3 + 3), nF * 3); nF++; }
+        }
+        for (const [m, c] of [[r.near, nN], [r.far, nF]]) {
+          m.count = c; m.visible = c > 0;
+          if (c) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+        }
+      }
+    },
     setCreatureStaticsVisible(enabled) { creatureStatics.visible = !!enabled; },
     /** Uzaklığa göre detay: döşemenin (ya da genel görünümde tüm grubun) en yakın noktası eşiklerin ötesindeyse
      *  seyrek geometri. Su altında sis nedeniyle yakın eşikler, su üstünde uzak eşikler. */
@@ -866,7 +954,7 @@ export function buildWorld(siteKey, scene, map = null) {
         t.mesh.count = far ? SHELL_FAR_LAYERS : SHELLS;
       }
       for (const t of lodTiles) {
-        if (!t.mesh.parent?.visible) continue;
+        if (!t.mesh.visible || !t.mesh.parent?.visible) continue;
         const near = under ? t.near : t.air, d = t.box.distanceToPoint(pos);
         let k = 0;
         while (k < near.length && d > near[k]) k++;

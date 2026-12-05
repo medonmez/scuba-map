@@ -49,6 +49,7 @@
       <div id="siteKind" class="kind">Resif</div>
       <h2 id="siteName">—</h2>
       <div id="siteStats" class="stats"></div>
+      <div id="siteLife" class="site-life"></div>
       <button id="siteGo" class="go">SEÇ</button>
     </div>
     <button id="sitePrev" class="arrow l" aria-label="Önceki nokta">‹</button>
@@ -104,6 +105,16 @@
         <div><b>Alt ortadaki düğme</b><em>Suya gir · Dalışı bitir</em></div>
         <div><b>Sağ üst</b><em>Zaman (basılı tut), mini harita, tablet, fener, duraklat</em></div>
       </div>
+    </div>
+  </section>
+
+  <section id="s-collection" class="screen hidden">
+    <button class="corner-back mback" data-back aria-label="Geri">‹ GERİ</button>
+    <div class="side-panel wide coll-panel">
+      <div class="panel-kicker" id="collCount">Scuba Sim</div>
+      <h2>Tür Koleksiyonu</h2>
+      <p class="coll-hint">Dalışta bir canlıya yakından ve sakin bakınca tanınır ve buraya eklenir.</p>
+      <ul id="collGrid" class="coll-grid"></ul>
     </div>
   </section>
 
@@ -164,6 +175,8 @@
   </div>
   <div id="warp"><svg viewBox="0 0 24 24"><path d="M3 5l8 7-8 7zM12 5l8 7-8 7z" fill="currentColor"/></svg>6×</div>
   <div id="titleCard"><div id="tcKind"></div><div id="tcName"></div></div>
+  <!-- Tür kimlik kartı: bir canlıya yakından bakınca açılır -->
+  <div id="specCard" class="spec-card" aria-live="polite"><i id="scSwatch"></i><div><small id="scKind"></small><b id="scName"></b><em id="scLatin"></em><p id="scNote"></p></div></div>
   <div id="lockHint">Kontrol için tıkla</div>
 </div>
 
@@ -189,6 +202,7 @@
       <div><h3>Yüzerlilik</h3><ul id="dBuoy" class="assess"></ul></div>
       <div><h3>Gaz</h3><ul id="dGas" class="assess"></ul></div>
     </div>
+    <div class="deb-life"><h3>Görülen türler <small id="dLifeCount"></small></h3><ul id="dLife" class="species-list"></ul></div>
     <div class="deb-actions">
       <button id="btnAgain" class="go">TEKRAR DAL <span class="key">Enter</span></button>
       <button id="btnMenu" class="ghost">MENÜ <span class="key">Esc</span></button>

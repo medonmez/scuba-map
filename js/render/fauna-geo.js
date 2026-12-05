@@ -105,7 +105,7 @@ function loftBody(rings, radSegs = 12) {
 
 // ---------------------------------------------------------------------------
 // 1. Parametrik Balık Gövdesi + Yüzgeçler (tüm standart/balon/külah/iskorpit/aslan türleri)
-function buildFish(sp) {
+function buildFish(sp, lo = false) {
   const { height: h, width: w, length: L = 1 } = sp.body;
   const hh = h * 0.5, hw = w * 0.5;
   const shape = sp.shape;
@@ -144,14 +144,14 @@ function buildFish(sp) {
   const zStart = shape === 'cornet' ? 0.55 * L : 0.48 * L;
   const zEnd = -0.36 * L;
   const rings = [];
-  const N = 12;
+  const N = lo ? 7 : 12;   // uzak görünüm: seyrek halka ve kesit (~%35 üçgen)
   for (let i = 0; i <= N; i++) {
     const t = i / N;
     const [rx, ry, cy] = profile(t);
     const tip = (i === 0 || i === N) ? 0.04 : 1;
     rings.push({ z: lerp(zStart, zEnd, t), rx: rx * tip, ry: ry * tip, cy, u: t * 0.86 });
   }
-  parts.push({ geo: loftBody(rings, 12), color: [1, 1, 1] });
+  parts.push({ geo: loftBody(rings, lo ? 7 : 12), color: [1, 1, 1] });
 
   // Kuyruk yüzgeci
   const tz = zEnd + 0.03 * L;
@@ -550,11 +550,13 @@ function buildTurtleGeo() {
   return mergeUV(parts);
 }
 
-/** Tür kimliğine göre önbellekli 3B geometri döndürür. */
-export function speciesGeometry(id) {
-  if (GEO_CACHE.has(id)) return GEO_CACHE.get(id);
+/** Tür geometrisi (önbellekli). lo: sürü balıklarının uzak görünüm sürümü (aynı biçim, seyrek ağ; diğer biçimlerde tam geometri) */
+export function speciesGeometry(id, lo = false) {
+  const key = lo ? id + ':lo' : id;
+  if (GEO_CACHE.has(key)) return GEO_CACHE.get(key);
   const sp = ALL_SPECIES[id];
   if (!sp) return null;
+  if (lo && ['moray', 'octopus', 'ray', 'lobster', 'squid', 'turtle'].includes(sp.shape)) return speciesGeometry(id);
   let geo;
   if (sp.shape === 'moray') geo = buildMoray();
   else if (sp.shape === 'octopus') geo = buildOctopus();
@@ -562,7 +564,7 @@ export function speciesGeometry(id) {
   else if (sp.shape === 'lobster') geo = buildLobster();
   else if (sp.shape === 'squid') geo = buildSquid();
   else if (sp.shape === 'turtle') geo = buildTurtleGeo();
-  else geo = buildFish(sp);
-  GEO_CACHE.set(id, geo);
+  else geo = buildFish(sp, lo);
+  GEO_CACHE.set(key, geo);
   return geo;
 }

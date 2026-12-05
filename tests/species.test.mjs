@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../js/maps/core.js';
-import { SCHOOL_SPECIES, RESIDENTS, RESIDENT_IDS, resolveEcosystem, buildEcosystemPlan, suggestSpecies, cleanSpeciesSel, SCHOOL_LEVELS } from '../js/render/species.js';
+import { SCHOOL_SPECIES, RESIDENTS, RESIDENT_IDS, resolveEcosystem, buildEcosystemPlan, suggestSpecies, cleanSpeciesSel, SCHOOL_LEVELS,
+  COLLECTION_IDS, SPECIES_NOTES, speciesInfo, expectedSpecies, mergeCollection, canonicalSpecies, PREDATORS, PREY } from '../js/render/species.js';
 
 test('tüm yerleşik deniz canlıları harita çekirdeğinde kayıtlıdır ve kodlanıp çözülür', () => {
   assert.equal(RESIDENT_IDS.length, 8);
@@ -113,4 +114,35 @@ test('elle tür listesi: seviyeler, kapalı türler ve yerleşik adetleri uygula
   assert.equal(dec.life.species['<x>'], undefined);
   assert.equal(cleanSpeciesSel(dec.life.species).papaz, 3);
   assert.equal(buildEcosystemPlan(dec).schools.find((s) => s.species === 'balon') !== undefined, true);
+});
+
+test('koleksiyon: 23 tür, her birinin kimlik notu var, aslan balığı tek tür sayılır', () => {
+  assert.equal(COLLECTION_IDS.length, 23);
+  for (const id of COLLECTION_IDS) assert.ok(SPECIES_NOTES[id]?.length > 20, `not eksik: ${id}`);
+  assert.equal(canonicalSpecies('aslan_gezici'), 'aslan');
+  assert.equal(speciesInfo('aslan_gezici').id, 'aslan');
+  assert.equal(speciesInfo('balon').invasive, true);
+  for (const id of [...PREDATORS, ...PREY]) assert.ok(SCHOOL_SPECIES[id], `bilinmeyen avcı/av: ${id}`);
+});
+
+test('mergeCollection yalnız ilk görüleni yeni sayar, sayaçları artırır', () => {
+  const a = mergeCollection({}, ['papaz', 'aslan_gezici', 'yok_boyle'], { date: '2026-12-06', site: 'Oasis' });
+  assert.deepEqual(a.fresh.sort(), ['aslan', 'papaz']);
+  assert.equal(a.store.papaz.site, 'Oasis');
+  const b = mergeCollection(a.store, ['papaz', 'aslan', 'orfoz'], { date: '2026-12-07' });
+  assert.deepEqual(b.fresh, ['orfoz']);
+  assert.equal(b.store.papaz.count, 2);
+  assert.equal(b.store.aslan.count, 2);
+  assert.equal(b.store.papaz.first, '2026-12-06');
+});
+
+test('beklenen türler: gece türleri gündüz listesinde yok, elle konan yerleşik listede', () => {
+  const m = M.createMap({ name: 'Brifing', region: 'ibrice', populate: false });
+  m.life.species = { ...suggestSpecies(m), kalamar: 2, orfoz: 0 };
+  M.addObject(m, 'orfoz', 3, 3, 0, 1);
+  const ex = expectedSpecies(m);
+  assert.ok(!ex.day.some((x) => x.id === 'kalamar'));
+  assert.ok(ex.night.some((x) => x.id === 'kalamar'));
+  assert.ok(ex.day.some((x) => x.id === 'orfoz'), 'elle konan orfoz beklenenlerde olmalı');
+  assert.ok(!ex.night.some((x) => x.id === 'orfoz'), 'gündüz canlısı orfoz gece listesinde öne çıkmamalı');
 });

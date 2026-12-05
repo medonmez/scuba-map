@@ -30,7 +30,7 @@ ES modülleri `file://` üzerinden yüklenmez; `index.html` dosyasını doğruda
 
 `main` dalına gelen güncellemelerde GitHub Actions testleri çalıştırır ve statik paketi [maps.busas.app](https://maps.busas.app/) için `busas-maps` Cloudflare Pages projesine yükler. Resmî listeyi güncellemek için `maps/` altındaki `official` işaretli haritayı commit edip `main` dalına gönder. Kişisel haritalar ziyaretçinin tarayıcısında saklanır.
 
-Canlı site bir PWA'dır: service worker uygulamayı ve resmî haritaları önbelleğe alır, internetsiz de açılır; yeni sürüm yayınlanınca "Yeni sürüm hazır · Yenile" bildirimi çıkar. Telefon ve tablette site yalnız ana ekrana eklenmiş uygulama olarak çalışır; tarayıcıda açılırsa kurulum talimatı gösterilir (yerel sunucuda bu perde yok, `?kurulum` ile denenebilir). Mobil yol haritası: `docs/mobil-plan.md`.
+Canlı site bir PWA'dır: service worker uygulama kabuğunu ve önizlemeleri ayrı, resmî haritaları ise **delta önbelleğinde** (güncellemede yalnız değişen harita iner) saklar; internetsiz de açılır ve yeni sürümde "Yeni sürüm hazır · Yenile" bildirimi çıkar. Kişisel haritalar, taslaklar ve referans görüntüler tarayıcıda **IndexedDB** (`js/storage.js`) içinde tutulur. Statik derleme Cloudflare Pages için katı CSP (`_headers`) üretir. Telefon ve tablette site yalnız ana ekrana eklenmiş uygulama olarak çalışır; tarayıcıda açılırsa kurulum talimatı gösterilir (yerel sunucuda bu perde yok, `?kurulum` ile denenebilir). Mobil simülasyon ana ekrandan ("Simülasyona git") açılır ve yalnız yatay ekranda dokunmatik kontrollerle oynanır. Teknik belgeler: [`docs/mimari.md`](docs/mimari.md), [`docs/mobil-plan.md`](docs/mobil-plan.md), ajan rehberi: [`AGENTS.md`](AGENTS.md).
 
 `npm run build:static` web uygulamasını ve resmî haritaları yerelde geçici bir klasöre hazırlar. Otomatik yayın GitHub Actions'taki `CLOUDFLARE_ACCOUNT_ID` ve `CLOUDFLARE_API_TOKEN` gizli değerlerini kullanır.
 
@@ -87,7 +87,9 @@ Canlı site bir PWA'dır: service worker uygulamayı ve resmî haritaları önbe
 ## Arayüz
 
 - Dalış noktaları **bölgelere** ayrılır: Kaş, Bodrum, İbrice (resmî haritalar) ve Çalışmalarım. Nokta seçiminde ↑↓ bölge, ←→ nokta değiştirir. Haritanın bölgesi editörde Bilgi panelinden (I) ya da MCP'de `set_info region` ile seçilir.
-- Simülasyonun canlı su altı arka planlı bir menüsü var (başlangıç ekranında **Simülasyona git**): **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Menüler ok tuşları, Enter/Esc ya da fareyle gezilir. Ayarlar (fare hassasiyeti, ses, ipuçları, görüntü kalitesi) son seçilen ekipman ve bilgisayar ayarları tarayıcıda saklanır.
+- Simülasyonun canlı su altı arka planlı bir menüsü var (başlangıç ekranında **Simülasyona git**): **Dalışa Başla → Dalış noktası → Ekipman → Tekne**. Ekipman ekranında **Zaman** seçeneğiyle **Gündüz** veya **Gece (fenerle)** dalışı seçilebilir; arkadaki 3B sahne anında gece/gündüz moduna geçer. Menüler ok tuşları, Enter/Esc, fare ya da mobilde dokunmayla gezilir. Ayarlar, ekipman ve bilgisayar tercihleri tarayıcıda saklanır.
+- **Gece dalışı ve biyolüminesans:** Gece modunda gökyüzü yıldızlı ve ay ışıklıdır; tekne kıçında güverte lambası ve su altı dönüş işaret feneri yanar, dalgıç feneri (`F`) otomatik açılır ve suda hacimsel ışık hüzmesi oluşturur. Gündüz balıkları kayalara çekilirken gece türleri (*müren, ahtapot, kardinal, aslan balığı, böcek, kalamar*) aktifleşir. Fener kapatıldığında (`F`), palet vuruşu ve hareketle suda elektrik camgöbeği-mavi **biyolüminesans** planktonları parlar.
+- **Suya giriş kontrolü:** Teknede veya kıyıda suya girmeden önce dalış bilgisayarına (`G`) bakıp gaz/GF ayarlarını kontrol etmek zorunludur.
 - Sol altta yalnız derinlik silik olarak hep görünür; belirgin iniş/çıkışta üstünde dikey hız, emniyet beklemesinde geri sayım, NDL azalınca ya da dekoda kısa bir satır belirir.
 - BC göstergesi (yelek, doluluk, akış okları ve denge noktası) yalnız **Q/E** kullanılırken; hava göstergesi suya girişte, her 50 bar düşüşte ve rezervde; kulak göstergesi basınç farkı oluşunca ya da **V**'ye basınca belirir.
 - **Dalış bilgisayarı** (Bühlmann ZHL-16C + GF) dört ekranlıdır: **Ana** (derinlik, dk:sn dalış süresi, NDL/emniyet/deko, çıkış hızı yayı, maks/sıcaklık/pO₂), **Pusula** (sayısal yön, kaydedilebilir rota ve ters rota, sapma), **Deko** (GF99, SurfGF, tavan, TTS, 16 dokunun yük grafiği) ve **Profil** (derinlik–zaman grafiği, maks/ort/süre/su sıcaklığı).
@@ -103,7 +105,8 @@ Haritalar `maps/<id>.json` olarak kaydedilir ve simülasyonun **Dalış Noktalar
 
 - **Üst çubuk:**
   - **Dalışı dene**, harita adı ve altında Resmî / Çalışmalarım rozeti.
-  - Görünüm (Derinlik / Net / Doğal, Tab ile geçilir), üstten bak (**T**), ortala (**F**), uçuş (**G**), su altı bakışı (**H**), mini harita (**N**).
+  - Görünüm (Derinlik / Net / Doğal, Tab ile geçilir), üstten bak (**T**), ortala (**F**), uçuş (**G**), su altı bakışı (**H**), **Brifing turu**, **Brifing kartı**, mini harita (**N**).
+  - **Dalış brifingi turu ve kartı:** Rotalı haritalarda tek tıkla rota boyunca otomatik **Su altı ↔ Üstten** brifing turu (durak atlama, 1×/2× hız, etrafa bakma) ve çevrimdışı 1920×1080 **Brifing Kartı** (Açık/Koyu tema, PNG indir, mobil paylaşım, A4 yatay PDF yazdırma).
   - **Katmanlar:** nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı ve referans görüntüyü göz simgesiyle geçici gizler. Yalnız editörü etkiler.
   - **Ara** (komut paleti), geri al / yinele ve **Geçmiş**: adımlar adlarıyla listelenir, birine tıklayınca oraya dönülür.
   - **Dosya** menüsü, **Kaydet** (kaydedilmemiş değişiklik varsa turuncu yanar; resmî haritada kilit simgesi) ve **Haritayı kapat**.
@@ -132,16 +135,17 @@ Haritalar `maps/<id>.json` olarak kaydedilir ve simülasyonun **Dalış Noktalar
   - **Dizi:** nokta nokta çizgi çiz, Enter: seçili nesne (ya da karışım) çizgi boyunca aralık, düzensizlik ve yön ayarıyla dizilir.
   - Kaya: kaya, iri kaya, yassı kaya (kırık yüzlü, üstü alg/kırmızı yosun örtülü, her türün birkaç biçim çeşidi var).
   - Mercan ve sünger: dallı, masa ve beyin mercanı, deniz yelpazesi, yumuşak mercan, fıçı sünger.
-  - Canlı: pina (dev midye), deniz kestanesi, deniz yıldızı, deniz şakayığı, tüp kurdu, deniz hıyarı; yosun öbeği, uzun yosun.
+  - Canlı (dip): pina (dev midye), deniz kestanesi, deniz yıldızı, deniz şakayığı, tüp kurdu, deniz hıyarı; yosun öbeği, uzun yosun.
+  - **Balık & Canlı (yerleşik / bölgeci):** orfoz, müren, ahtapot, aslan balığı (istilacı), iskorpit, dikenli vatoz, böcek (ıstakoz), *Caretta caretta*. Editörde sabit seçilip taşınabilir, yön ve boyutu ayarlanabilir; dalışta kendi yuvası/bölgesi çevresinde gerçek davranışlarıyla canlanır.
   - Kalıntı: amfora, eski çapa, sütun parçası, ahşap batık iskeleti.
-  - Yapı: kaya duvarı, kaya kemeri ve tünel/mağara (içinden yüzülebilir), tekne batığı, iskele ayakları (kazıklar su yüzüne uzanır, üstte tabliye), şamandıra bağlama bloğu (ip ve turuncu şamandıra yüzeye çıkar), eğitim platformu, su altı heykeli (kaide üstünde şahlanmış at). Yapılar eğimde en alçak taban noktasına oturur ve birden çok çarpışma küresiyle katıdır.
-  - Hazır karışımlar: mercan, resif, Akdeniz kayalığı, Akdeniz canlıları, kaya döküntüsü.
-- **Sahne:** Başlangıç (B: **tekne** ya da **kıyı girişi**), **Dalış rotası** (J), Su (U: su tipi, görüş, ısılar, termoklin, akıntı, dalga, güneş, parçacık), Harita (I: bilgiler, kaya tonu (açık, varsayılan, yosunlu, koyu), balık, kaplumbağa, uzakta demirli süs teknesi, oynanabilirlik denetimi).
+  - Yapı: kaya duvarı, kaya kemeri ve tünel/mağara (içinden yüzülebilir), tekne batığı, **C-47 Dakota uçak batığı parçaları** (motor, kokpit/kanat, arka gövde/kuyruk — boyuna eğim ve yana yatış destekli), iskele ayakları (kazıklar su yüzüne uzanır, üstte tabliye), şamandıra bağlama bloğu (ip ve turuncu şamandıra yüzeye çıkar), eğitim platformu, su altı heykeli (kaide üstünde şahlanmış at). Yapılar eğimde en alçak taban noktasına oturur ve birden çok çarpışma küresiyle katıdır.
+  - Hazır karışımlar: mercan, resif, Akdeniz kayalığı, Akdeniz canlıları, **Kaş / Bodrum / Saros canlıları**, kaya döküntüsü.
+- **Sahne:** Başlangıç (B: **tekne** ya da **kıyı girişi**), **Dalış rotası** (J), Su (U: su tipi, görüş, ısılar, termoklin, akıntı, dalga, **Türkiye saatine göre güneş tarih/saat**, parçacık), Harita (I: bilgiler, kaya tonu, **ekosistem profili**, balık yoğunluğu, **istilacı türler**, kaplumbağa, **gece biyolüminesans**, uzakta demirli süs teknesi, oynanabilirlik denetimi).
 - **Kıyı girişi (B → Kıyı girişi):** dalış tekne yerine kıyıdan başlar. Tıkla: suya girilen noktayı taşı (en az 1 m su), sürükle: açık denize bakış yönü. Oyunda hazırlık bu noktanın arkasında karada ayakta yapılır, **Enter** ile girişte yüzeyde suya girilir; tekne gizlenir, dalış sonunda çıkış mesafesi girişe göre ölçülür.
 - **Dalış rotası (J):** navigasyon provası için dönüm noktaları. Tıkla: nokta ekle (ilk tıkta tekne ya da kıyı girişi başlangıç olur), noktayı sürükle: taşı, Alt+tık ya da ⌫: sil. Araya nokta eklemek için çizgiye tıkla ya da panelde ilgili ayağın **+** düğmesini kullan. Kapalı rotada dönüş ayağına da nokta eklenebilir. Her noktaya not yazılabilir. Harita ve tablet noktanın konumundaki zemin derinliğini gösterir.
   - Oyunda rota çizgisi görünmez. Teknede plan tableti açık gelir; suda **R** tableti açıp kapatır, yön için bilek pusulası (G) kullanılır.
   - Dalış sonunda **Navigasyon** bölümü: planlanan rota ile izlediğin yol harita üstünde üst üste çizilir; her nokta sırayla 5 m içinden geçildiyse ulaşılmış sayılır, rotadan ortalama/en fazla sapma ve yüzeye çıktığın yerin tekneye (kıyı girişli haritada girişe) uzaklığı puanlanır. Rotalı haritalarda navigasyon puanı genel notun %20'sidir.
-- **Yardımcı:** **Ölç** (M) iki nokta arasında mesafe, pusula yönü, derinlik farkı, eğim ve zemin kesiti grafiği verir. **Referans** (O) bir uydu görüntüsünü, deniz haritasını ya da izobat çizimini zeminin üstüne yansıtır; genişlik, konum, dönüş ve saydamlık ayarlanır. Referans görüntü haritaya yazılmaz, tarayıcıda harita başına hatırlanır.
+- **Yardımcı:** **Ölç** (M) iki nokta arasında mesafe, pusula yönü, derinlik farkı, eğim ve zemin kesiti grafiği verir. **Referans** (O) bir uydu görüntüsünü, deniz haritasını ya da izobat çizimini zeminin üstüne yansıtır; genişlik, konum, dönüş ve saydamlık ayarlanır (IndexedDB'de harita başına hatırlanır). **Kırp / Genişlet** (Y) harita sınırlarını sürükleyerek veya kenar düğmeleriyle kare koruyarak daraltır/genişletir.
 - **Ayar çubukları:** Çubuğun herhangi bir yerine basıp sürükle; **Shift** basılıyken ince ayar yapar. Değere tıklayınca sayı yazılabilir; odaktayken ok tuşları adım adım değiştirir.
 - **Fırça boyutu:** **[ ]** ya da **Shift+tekerlek**. **Geri al / yinele:** Ctrl+Z / Ctrl+Shift+Z. **Kaydet:** Ctrl+S. Araç ve fırça ayarları tarayıcıda hatırlanır.
 - **Dalışı dene** doğrudan başlangıç noktasından (tekne ya da kıyı) başlatır; duraklatma menüsündeki **Editöre Dön** geri getirir.
@@ -199,7 +203,7 @@ Araçlar: `guide`, `list_maps`, `get_map`, `create_map`, `register_image`, `imag
 
 Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni araçların istemcide görünmesi için ise istemciyi (Claude Code) yeniden başlatmak gerekir.
 
-`maps/oasis-banko.json` (Kaş) ve `maps/ibrice-cennet.json` (İbrice) uydu + çizimden bu araçlarla kurulmuş gerçek dalış noktalarıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
+`maps/oasis-banko.json` (Kaş), `maps/bodrum-pacoz.json` (Bodrum · Dakota), `maps/ibrice-cehennem.json` (İbrice) ve `maps/ibrice-cennet.json` (İbrice) bu araçlarla kurulmuş resmî dalış noktalarıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
 
 ## Modelin özü
 
@@ -209,7 +213,7 @@ Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni ar
 - **Kulaklar** (`ears.js`): orta kulak basıncı inişte manuel eşitlenir; fark büyürse eşitleme kilitlenir, daha da büyürse zar yırtılır. Çıkışta pasif tahliye.
 - **Dekompresyon** (`deco.js`): Bühlmann ZHL-16C + gradient factor (varsayılan 40/85, bilgisayardan ayarlanır). NDL, tavan, deko durak planı, TTS, GF99, SurfGF ve doku yükleri.
 - **Dalış bilgisayarı** (`js/computer.js`): 4 sn kayan pencereyle çıkış hızı (limit 10 m/dk), 3–6 m'de 3 dk emniyet beklemesi, ppO₂, alarmlar, profil kaydı.
-- **Dokular** (`js/render/surfaces.js`): kum, kaya, mercan polipi, beyin mercanı ve sünger dokuları açılışta kodla üretilir (dosya indirmez); zemin ve nesnelerde üç yönlü (triplanar) albedo + normal haritası olarak kullanılır. Ayrıntılı nesne modelleri `js/render/props.js` dosyasındadır.
+- **Dokular ve deniz yaşamı** (`js/render/surfaces.js`, `props.js`, `species.js`, `fauna-tex.js`, `fauna-geo.js`, `life.js`): kum, kaya, mercan/sünger dokuları ile **24 Türkiye deniz canlısının** (16 sürü/gezici + 8 yerleşik; yerel ve istilacı Lessepsiyen türler) 3B anatomileri ve 256×128 Canvas2D dokuları tamamen kodla üretilir (harici dosya indirmez). Bölgeye (`kas`, `bodrum`, `ibrice`), mevsime ve gece/gündüz durumuna göre doğal ekosistem ve gece biyolüminesansı çalışır.
 - **Su optiği** (`js/render/water.js`): malzemelerde derinliğe bağlı spektral ışık kaybı ve kostikler; post-proseste görüş yolu boyunca Beer–Lambert soğurma ve saçılma, hacimsel ışık huzmeleri, gözün kısmi beyaz dengesi, maske çerçevesi, Snell penceresi ve tam iç yansımalı yüzey.
 - **Ses** (`js/audio.js`): tamamen WebAudio ile sentezlenir — regülatör, egzoz kabarcıkları, BC, kulak, alarm, resif çıtırtısı, tekne motoru.
 
@@ -219,7 +223,7 @@ Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni ar
 npm test
 ```
 
-NDL tablosunu, deko planını, önerilen ağırlıkla nötrlüğü, fin hızını ve SAC'ı gerçekçi aralıklarla karşılaştırır.
+`tests/*.test.mjs` altındaki 9 test dosyasını (24 test) çalıştırır: Bühlmann/fizik gerçekçilik aralıkları, Türkiye tür/ekosistem kataloğu, brifing rotası matematiği, Dakota batığı ve rota derinliği, çoklu dokunma jestleri, IndexedDB depolama/göçü, MCP sunucusu ve statik PWA paketi / `serve.py` güvenlik kontrolleri.
 
 ## Hata ayıklama
 

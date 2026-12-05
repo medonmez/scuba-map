@@ -55,6 +55,18 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .site-info h2 { margin: 6px 0 22px; font: 600 clamp(44px, 6.5vw, 92px)/.95 var(--cond); letter-spacing: .02em; text-transform: uppercase; }
 .stats { display: flex; gap: 28px; flex-wrap: wrap; font: 500 20px var(--cond); letter-spacing: .08em; color: #d5e9ef; }
 .stats span { display: inline-flex; align-items: center; gap: 8px; }
+.site-life { margin-top: 14px; max-width: 640px; font-size: 15px; line-height: 1.45; color: #c4d8de; }
+.site-life span { display: block; margin-bottom: 2px; font: 600 12px var(--cond); letter-spacing: .32em; text-transform: uppercase; color: var(--accent); }
+.coll-panel { max-height: 86vh; display: flex; flex-direction: column; }
+.coll-hint { margin: -14px 0 14px; font-size: 14px; color: #9fb7bf; }
+.coll-grid { list-style: none; padding: 0 6px 0 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; overflow-y: auto; }
+.coll-grid li { display: grid; grid-template-columns: 8px 1fr; column-gap: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.05); }
+.coll-grid li i { grid-row: 1 / 4; border-radius: 3px; background: rgba(255,255,255,.12); }
+.coll-grid li b { font: 600 18px/1.1 var(--cond); letter-spacing: .02em; color: #fff; }
+.coll-grid li em { font-size: 12px; color: #9fb7bf; }
+.coll-grid li small { font-size: 11.5px; color: #7f99a1; }
+.coll-grid li.unseen b { color: #5d7680; letter-spacing: .2em; }
+.coll-grid li.inv em { color: var(--warn); }
 .ic { width: 20px; height: 20px; color: var(--accent); }
 .go { margin-top: 34px; padding: 12px 34px; background: #fff; color: #061015; font: 700 17px var(--cond); letter-spacing: .3em; border-radius: 2px; transition: background .15s, transform .15s; }
 .go:hover { background: var(--accent); transform: translateY(-1px); }
@@ -190,6 +202,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #tcKind { font: 600 15px var(--cond); letter-spacing: .5em; text-transform: uppercase; color: var(--accent); }
 #tcName { font: 600 clamp(40px, 5vw, 68px)/1 var(--cond); letter-spacing: .03em; text-transform: uppercase; text-shadow: 0 4px 30px rgba(0,0,0,.5); }
 
+/* Tür kimlik kartı */
+.spec-card { position: absolute; left: clamp(18px, 3vw, 40px); top: 14vh; display: flex; gap: 12px; width: min(340px, 40vw); padding: 12px 14px 13px; border-radius: 10px; background: rgba(4,16,24,.72); backdrop-filter: blur(6px); box-shadow: inset 0 0 0 1px rgba(95,224,240,.22), 0 8px 30px rgba(0,0,0,.35); opacity: 0; transform: translateX(-14px); transition: opacity .45s ease, transform .45s ease; pointer-events: none; }
+.spec-card.on { opacity: 1; transform: none; }
+.spec-card > i { flex: 0 0 6px; border-radius: 3px; }
+.spec-card small { display: block; font: 600 11px var(--cond); letter-spacing: .3em; text-transform: uppercase; color: var(--accent); }
+.spec-card.fresh small { color: var(--good); }
+.spec-card.inv small { color: var(--warn); }
+.spec-card b { display: block; margin-top: 3px; font: 600 24px/1.05 var(--cond); letter-spacing: .02em; color: #fff; }
+.spec-card em { display: block; font-size: 12.5px; color: #9fb7bf; }
+.spec-card p { margin: 7px 0 0; font-size: 13px; line-height: 1.4; color: #d5e3e7; }
+
 #lockHint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 30px; background: rgba(0,0,0,.45); font: 600 15px var(--cond); letter-spacing: .2em; text-transform: uppercase; opacity: 0; transition: opacity .3s; }
 #lockHint.on { opacity: .9; }
 
@@ -241,6 +264,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .assess li { padding: 4px 0 4px 22px; position: relative; color: #c9d8dd; }
 .assess li::before { position: absolute; left: 0; font-weight: 700; }
 .assess li.ok::before { content: "✓"; color: var(--good); } .assess li.warn::before { content: "!"; color: var(--warn); } .assess li.bad::before { content: "✕"; color: var(--bad); }
+.deb-life h3 { font: 600 15px var(--cond); letter-spacing: .35em; text-transform: uppercase; color: var(--accent); margin: 16px 0 6px; }
+.deb-life h3 small { margin-left: 10px; font: 500 13px var(--cond); letter-spacing: .12em; color: #9fb7bf; text-transform: none; }
+.species-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 18px; font-size: 14px; }
+.species-list li { display: flex; align-items: baseline; gap: 7px; padding: 3px 0; color: #c9d8dd; min-width: 0; }
+.species-list li i { flex: 0 0 9px; height: 9px; border-radius: 50%; align-self: center; }
+.species-list li b { font-weight: 600; color: #fff; white-space: nowrap; }
+.species-list li em { font-size: 12px; color: #8aa3ab; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.species-list li span { font: 600 10.5px var(--cond); letter-spacing: .14em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; }
+.species-list .inv { color: var(--warn); background: rgba(255,191,77,.12); }
+.species-list .nw { color: var(--good); background: rgba(102,232,168,.12); }
+.species-list li.none { grid-column: 1 / -1; color: #9fb7bf; }
 .deb-actions { display: flex; gap: 18px; align-items: center; margin-top: 22px; }
 .deb-actions .go { margin: 0; display: inline-flex; gap: 12px; align-items: center; }
 .deb-actions .ghost { font: 600 17px var(--cond); letter-spacing: .3em; color: var(--dim); display: inline-flex; gap: 10px; align-items: center; }
@@ -1011,6 +1045,9 @@ html { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0p
 .is-mobile .pill { bottom: calc(max(14px, var(--sb)) + 62px); font-size: 15px; padding: 7px 16px; }
 .is-mobile .banner { top: 16vh; font-size: 19px; }
 .is-mobile #warp { right: auto; left: 50%; transform: translateX(-50%); top: max(14px, var(--st)); }
+.is-mobile .spec-card { top: 12vh; left: 16px; width: min(300px, 46vw); padding: 9px 11px; }
+.is-mobile .spec-card b { font-size: 19px; }
+.is-mobile .spec-card p { font-size: 12px; }
 .is-mobile #titleCard { left: 50%; transform: translateX(-50%); bottom: 34vh; text-align: center; }
 .is-mobile #tcName { font-size: clamp(28px, 9vh, 46px); }
 /* Dalış tableti: sağdaki düğme kümesinin solunda, üst düğmelerle alttaki eylem düğmesi arasında; uzun rotada parmakla kaydırılır */

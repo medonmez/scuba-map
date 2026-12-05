@@ -8,7 +8,9 @@ export class Hud {
     this.el = {};
     for (const id of ['hud', 'prompt', 'banner', 'warp', 'titleCard', 'tcKind', 'tcName', 'lockHint',
       'status', 'depthBox', 'depthVal', 'vsRow', 'vsVal', 'infoRow', 'gBC', 'bcFill', 'bcPct', 'trimDot',
-      'gAir', 'airFill', 'airVal', 'gEar', 'earFill', 'earTxt']) this.el[id] = $(id);
+      'gAir', 'airFill', 'airVal', 'gEar', 'earFill', 'earTxt',
+      'specCard', 'scSwatch', 'scKind', 'scName', 'scLatin', 'scNote']) this.el[id] = $(id);
+    this.specTimer = 0;
     this.vis = { bc: 0, air: 0, ear: 0 };
     this.cache = {};
     this.depthAlpha = 0.5;
@@ -107,10 +109,29 @@ export class Hud {
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
   }
 
+  /** Tür kimlik kartı (info: species.js speciesInfo) — fresh: koleksiyona ilk kez giriyor */
+  species(info, fresh) {
+    const e = this.el;
+    if (!e.specCard || !info) return;
+    e.scSwatch.style.background = info.color;
+    e.scKind.textContent = fresh ? 'Yeni tür · koleksiyona eklendi' : 'Tür tanındı';
+    e.scName.textContent = info.name + (info.invasive ? ' · istilacı' : '');
+    e.scLatin.textContent = info.latin;
+    e.scNote.textContent = info.note;
+    e.specCard.className = 'spec-card' + (info.invasive ? ' inv' : '') + (fresh ? ' fresh' : '');
+    void e.specCard.offsetWidth;
+    e.specCard.classList.add('on');
+    this.specTimer = 7;
+  }
+
   lockHint(on) { this.el.lockHint.classList.toggle('on', on); }
 
   update(dt) {
     for (const k in this.vis) this.vis[k] = Math.max(0, this.vis[k] - dt);
+    if (this.specTimer > 0) {
+      this.specTimer -= dt;
+      if (this.specTimer <= 0) this.el.specCard?.classList.remove('on');
+    }
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.el.banner.classList.remove('on');
@@ -119,6 +140,8 @@ export class Hud {
 
   reset() {
     this.prompt(null);
+    this.specTimer = 0;
+    this.el.specCard?.classList.remove('on');
     this.el.banner.classList.remove('on');
     this.bannerSeen.clear();
     this.setWarp(1);

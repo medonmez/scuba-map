@@ -8,6 +8,7 @@ import { Deco } from './physics/deco.js';
 import { UW, createSky, createSurface, PostFX } from './render/water.js';
 import { buildWorld } from './render/world.js';
 import { buildLife, Biolum, createSnow, Bubbles, Silt } from './render/life.js';
+import { speciesInfo, canonicalSpecies, mergeCollection, COLLECTION_IDS, expectedSpecies } from './render/species.js';
 import { AudioEngine } from './audio.js';
 import { Hud } from './hud.js';
 import { createMenu } from './ui/menu.js';
@@ -42,6 +43,10 @@ if (!cfg.pc) {
 } else cfg.pc = { ...PC_DEFAULTS, ...cfg.pc };
 const tankO2 = () => Math.round(GASES[cfg.gas].fO2 * 100);
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ cfg, prefs })); } catch { /* özel pencere */ } };
+// Tür koleksiyonu: dalışlarda bakılarak tanınan türler (tarayıcıda kalıcı)
+const COLL_STORE = 'derinlik.koleksiyon.v1';
+const loadCollection = () => { try { return JSON.parse(localStorage.getItem(COLL_STORE) || '{}') || {}; } catch { return {}; } };
+const saveCollection = (c) => { try { localStorage.setItem(COLL_STORE, JSON.stringify(c)); } catch { /* özel pencere */ } };
 
 // ---------------------------------------------------------------------------
 // Render temel kurulum
@@ -488,6 +493,18 @@ const menu = createMenu({
   fromEditor: () => fromEditor,
   mobile: isMobile,
   setMobileQuality: (t) => setMobileQuality(t, false),
+  collection: () => {
+    const c = loadCollection();
+    return COLLECTION_IDS.map((id) => ({ ...speciesInfo(id), seen: !!c[id], ...(c[id] || {}) }));
+  },
+  siteLife: (key) => {
+    const m = MAPS.get(key);
+    // Harita henüz yüklenmediyse (lazy) yükleyip satırı tazele
+    if (!m) { ensureMap(key).then(() => { if (cfg.site === key) menu.refreshSite(); }).catch(() => {}); return ''; }
+    const ex = expectedSpecies(m);
+    const list = (cfg.night ? ex.night : ex.day).slice(0, 7).map((x) => x.name);
+    return list.length ? `${cfg.night ? 'Gece: ' : ''}${list.join(', ')}` : '';
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -576,7 +593,8 @@ async function startSite() {
   site.turnP = Math.round(((TANKS[cfg.tank].fill - 50) / 2 + 50) / 10) * 10;
   slateOn = !!siteRoute();
   slateKey = '';
-  stats = { track: [], trackT: 0, gasIntegralP: 0, gasStart: diver.tankP, siltPuffs: 0, earPainTime: 0, earLocked: 0, maxStress: 0, fastDesc: 0, lungWarn: 0, turnSeen: false, resSeen: false };
+  stats = { track: [], trackT: 0, gasIntegralP: 0, gasStart: diver.tankP, siltPuffs: 0, earPainTime: 0, earLocked: 0, maxStress: 0, fastDesc: 0, lungWarn: 0, turnSeen: false, resSeen: false, seen: new Map(), fresh: new Set() };
+  spotId = null; spotT = 0;
   const sm = MAPS.get(cfg.site);
   shore = sm?.entry ? { e: sm.entry, stand: MAP.entryStand(sm) } : null;
   entering = false;
@@ -1005,8 +1023,11 @@ function postSim(dt, input) {
   const spd = Math.hypot(d.vel.x, d.vel.y, d.vel.z);
   camera.getWorldDirection(_v3);
   life.update(Math.min(dt, 0.1), simTime, { pos: d.pos, speed: spd, kick: d.kickPower > 0.6 }, {
-    night, torchOn: torchOn && state === 'dive', camDir: _v3, silt,
+    night, torchOn: torchOn && state === 'dive', camDir: _v3, silt, dive: state === 'dive' && d.inWater,
+    cam: camera.position, viewFar: camera.far,   // LOD: sis sınırı ötesindeki sürüler uyur, uzaktakiler seyrelir
   });
+  for (const ev of life.drainEvents()) lifeWarning(ev);
+  if (state === 'dive') spotSpecies(dt, d, night);
   if (biolum) {
     const bioLvl = world?.map?.life?.biolum ?? 1;
     const bioOn = night && d.inWater && d.depth > 0.5 && bioLvl > 0;
@@ -1189,8 +1210,11 @@ function renderScene(dt) {
   const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)
     * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect) < world.map.size * 0.3;
   world.setTiledInstances(under || narrow);
+  // Simülasyonda su altında kayalar örnek örnek elenir (editörde seçim için döşemeli çizim kalır)
+  world.setDynamicRocks(under && state !== 'editor');
   // Piksel başına açı (radyan): halının uzak döşemelerinde katman kısmak için
   world.updateLod(camera.position, under, 2 * Math.tan(camera.fov * Math.PI / 360) / renderer.getDrawingBufferSize(_v2).y);
+  world.updateDynamicRocks(camera);
   world.setTerrainChunks(under);   // su altında uzak Posidonia/kaya döşemeleri seyrek geometriyle
 
   const night = isNight();
@@ -1299,6 +1323,38 @@ let camOverride = null;
 
 // ---------------------------------------------------------------------------
 // Dalış sonu ve değerlendirme
+// ---------------------------------------------------------------------------
+// Tür tanıma: canlı ekranın ortasında ve yakındayken ~1,3 sn bakınca kimlik kartı açılır (tür başına bir kez)
+let spotId = null, spotT = 0, spotAcc = 0;
+function spotSpecies(dt, d, night) {
+  spotAcc += dt;
+  if (spotAcc < 0.1) return;
+  const step = spotAcc; spotAcc = 0;
+  if (!d.inWater || d.depth < 0.6 || blackout > 0) { spotId = null; return; }
+  // Görüş: gündüz su berraklığı, gece fener (kapalıysa yalnız çok yakın, biyolüminesansla seçilen)
+  const maxD = night ? (torchOn ? 5.5 : 1.8) : Math.min(6.5, (site.visibility || 15) * 0.5);
+  camera.getWorldDirection(_v3);
+  const r = life.spot(camera.position, _v3, maxD);
+  const id = r ? canonicalSpecies(r.id) : null;
+  if (!id || id !== spotId) { spotId = id; spotT = 0; return; }
+  spotT += step;
+  if (spotT < 1.3 || stats.seen.has(id)) return;
+  const info = speciesInfo(r.id);
+  stats.seen.set(id, { t: simTime, depth: d.depth });
+  // Koleksiyona hemen yazılır: dalış yarıda kalsa da tanınan tür kaybolmaz
+  const { store, fresh } = mergeCollection(loadCollection(), [id], { date: new Date().toISOString().slice(0, 10), site: site.name });
+  saveCollection(store);
+  if (fresh.length) stats.fresh.add(id);
+  hud.species(info, fresh.length > 0);
+}
+
+// Yakınlık uyarıları: yalnız kısa bant, puanı etkilemez
+function lifeWarning(ev) {
+  const name = speciesInfo(ev.id)?.name || 'Canlı';
+  if (ev.key === 'caretta') hud.banner('life-caretta', 'Kaplumbağaya en az 3 m mesafe koru', 'warn', 3.2);
+  else hud.banner('life-' + ev.key, `${name} zehirli · mesafe koru`, 'warn', 3);
+}
+
 function endDive(reason) {
   if (state !== 'dive' && state !== 'boat') return;
   comp.finish();
@@ -1497,7 +1553,22 @@ function showDebrief(reason) {
     $('dNav').innerHTML = li(nav.items);
     drawRouteMap(nav.m, stats.track, nav.sc);
   }
+  renderSeen();
   $('debrief').classList.remove('hidden');
+}
+
+// Dalış sonu: görülen türler (koleksiyona yeni girenler işaretli) ve koleksiyon ilerlemesi
+function renderSeen() {
+  const ids = [...stats.seen.keys()];
+  const store = loadCollection(), fresh = [...stats.fresh];
+  const total = COLLECTION_IDS.length, have = Object.keys(store).filter((k) => COLLECTION_IDS.includes(k)).length;
+  $('dLifeCount').textContent = `${ids.length} tür · koleksiyon ${have}/${total}`;
+  $('dLife').innerHTML = ids.length
+    ? ids.map((id) => {
+      const info = speciesInfo(id);
+      return `<li class="${fresh.includes(id) ? 'new' : ''}"><i style="background:${escHtml(info.color)}"></i><b>${escHtml(info.name)}</b><em>${escHtml(info.latin)}</em>${info.invasive ? '<span class="inv">istilacı</span>' : ''}${fresh.includes(id) ? '<span class="nw">yeni</span>' : ''}</li>`;
+    }).join('')
+    : `<li class="none">Bu dalışta tür tanımadın. Bir canlıya yakından ve sakin bakınca kimlik kartı açılır.</li>`;
 }
 $('simRotateExit').onclick = () => { fromEditor = false; openEditor(); };
 $('btnAgain').onclick = () => { audio.ui('select'); startSite(); };
@@ -1580,5 +1651,5 @@ window.__sim = {
     for (let i = 0; i < n; i++) { post.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
     return { ms: (performance.now() - t0) / n };
   },
-  renderer, post, wrist, editor, openEditor, MAPS, camera, get scene() { return scene; }, get world() { return world; },
+  renderer, post, wrist, editor, openEditor, MAPS, camera, get scene() { return scene; }, get world() { return world; }, get life() { return life; },
 };

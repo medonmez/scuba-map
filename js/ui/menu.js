@@ -82,7 +82,7 @@ const cycle = (arr, cur, d) => arr[(arr.indexOf(cur) + d + arr.length) % arr.len
 export function createMenu(opts) {
   const { cfg, prefs, sfx } = opts;
   cfgSite = () => cfg.site;
-  const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause'];
+  const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause', 'collection'];
   let cur = null, back = null, list = null, siteMode = 'start';
 
   const M = !!opts.mobile;   // dokunmatik: klavye ipuçları gizli, satırlara dokunulur
@@ -104,6 +104,7 @@ export function createMenu(opts) {
     list = new List($('titleList'), [
       { label: 'Dalışa Başla', action: () => sites('start') },
       { label: 'Dalış Noktaları', action: () => sites('browse') },
+      { label: 'Tür Koleksiyonu', action: () => collection() },
       { label: 'Ayarlar', action: () => settings('title') },
       { label: 'Kontroller', action: () => controls('title') },
     ], sfx);
@@ -134,6 +135,8 @@ export function createMenu(opts) {
     $('siteStats').innerHTML = [
       ['depth', s.depthRange], ['eye', `${s.visibility} m`], ['temp', `${s.temp}°C`], ['flow', Math.hypot(...s.current) > 0.08 ? 'Akıntı' : 'Sakin'],
     ].map(([ic, v]) => `<span><svg class="ic"><use href="#i-${ic}"/></svg>${esc(v)}</span>`).join('');
+    const life = opts.siteLife?.(cfg.site);
+    $('siteLife').innerHTML = life ? `<span>Beklenen canlılar</span>${esc(life)}` : '';
     $('siteDots').innerHTML = siteKeys().map((k, i) => `<i class="${i === idx ? 'on' : ''}" data-k="${esc(k)}"></i>`).join('');
     $('siteDots').querySelectorAll('i').forEach((d) => (d.onclick = () => pickSite(d.dataset.k)));
     $('siteIndex').textContent = `${String(idx + 1).padStart(2, '0')} / ${String(siteKeys().length).padStart(2, '0')}`;
@@ -204,6 +207,20 @@ export function createMenu(opts) {
     nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('←')}${K('→')} Değiştir &nbsp; ${K('Esc')} Geri`);
   }
 
+  // ---------------- Tür koleksiyonu (opts.collection(): [{ id, name, latin, invasive, color, seen, first, site, count }])
+  function collection() {
+    show('collection');
+    back = title;
+    list = null;
+    const items = opts.collection?.() || [];
+    const have = items.filter((x) => x.seen).length;
+    $('collCount').textContent = `${have} / ${items.length} tür`;
+    $('collGrid').innerHTML = items.map((x) => x.seen
+      ? `<li class="seen${x.invasive ? ' inv' : ''}"><i style="background:${esc(x.color)}"></i><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${esc(x.first || '')}${x.site ? ' · ' + esc(x.site) : ''}${x.count > 1 ? ` · ${x.count} dalış` : ''}</small></li>`
+      : `<li class="unseen"><i></i><b>? ? ?</b><em>${x.invasive ? 'istilacı tür' : 'henüz görülmedi'}</em></li>`).join('');
+    nav(`${K('Esc')} Geri`);
+  }
+
   // ---------------- Kontroller
   function controls(from) {
     show('controls');
@@ -264,7 +281,8 @@ export function createMenu(opts) {
   }
 
   return {
-    title, sites, gear, settings, controls, pause, key,
+    title, sites, gear, settings, controls, pause, key, collection,
+    refreshSite: () => { if (cur === 'sites') renderSite(); },
     close: () => { show(null); list = null; back = null; },
     get screen() { return cur; },
   };
