@@ -7,7 +7,7 @@ import { DiveComputer, PC_DEFAULTS } from './computer.js';
 import { Deco } from './physics/deco.js';
 import { UW, createSky, createSurface, PostFX } from './render/water.js';
 import { buildWorld } from './render/world.js';
-import { buildLife, createSnow, Bubbles, Silt } from './render/life.js';
+import { buildLife, Biolum, createSnow, Bubbles, Silt } from './render/life.js';
 import { AudioEngine } from './audio.js';
 import { Hud } from './hud.js';
 import { createMenu } from './ui/menu.js';
@@ -64,7 +64,7 @@ const audio = new AudioEngine();
 const hud = new Hud();
 const wrist = new Wrist(camera);
 
-let scene = null, world = null, life = null, snow = null, bubbles = null, silt = null, surface = null, sky = null, sun = null, hemi = null, torch = null, boatBeacon = null;
+let scene = null, world = null, life = null, biolum = null, snow = null, bubbles = null, silt = null, surface = null, sky = null, sun = null, hemi = null, torch = null, boatBeacon = null;
 let diver = null, comp = null, site = null, siteKey = null;
 let state = 'menu';            // menu | boat | dive | debrief | editor
 const isNight = () => state !== 'editor' && !!cfg.night;
@@ -224,6 +224,7 @@ function buildScene(key) {
   snow = createSnow(scene);
   bubbles = new Bubbles(scene);
   silt = new Silt(scene);
+  biolum = new Biolum(scene);
   silt.uniforms.uColor.value.setRGB(0.42, 0.4, 0.33);
   attract.y = null;
   applyLighting();
@@ -352,6 +353,8 @@ async function loadCatalog() {
 function applyLighting(editorView = 'natural') {
   if (!scene || !site) return;
   const night = isNight();
+  world?.setCreatureStaticsVisible?.(state === 'editor');
+  life?.setResidentsVisible?.(state !== 'editor');
   if (sky) sky.material.uniforms.uNight.value = night ? 1 : 0;
   if (surface) surface.uniforms.uNight.value = night ? 1 : 0;
   if (boatBeacon) boatBeacon.visible = night;
@@ -487,7 +490,7 @@ async function goMenu() {
   if (cfg.site && (siteKey !== cfg.site || !MAPS.has(cfg.site))) {
     try { await ensureMap(cfg.site); } catch { /* bozuk dosya */ }
     if (MAPS.has(cfg.site)) buildScene(cfg.site);
-  } else applyLighting();
+  } else { life?.rebuildResidents?.(); applyLighting(); }
   menu.title();
   fadeIn();
 }
@@ -683,15 +686,24 @@ function frame(now) {
     if (isMobile) watchFps(now);
     editor.update(dt);
     world.update(simTime, site.waves);
-    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false });
+    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false }, { night: false, torchOn: false });
+    if (biolum) biolum.update(dt, false, env.current);
     renderScene(dt);
     return;
   }
   if (state === 'menu') {
     simTime += dt;
     world.update(simTime, site.waves);
-    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false });
+    const night = isNight();
+    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false }, { night, torchOn: false });
     bubbles.update(dt, env.waterLevel, env.current);
+    if (biolum) {
+      const bioLvl = world?.map?.life?.biolum ?? 1;
+      if (night && bioLvl > 0 && Math.random() < dt * 4.5 * bioLvl) {
+        biolum.emit(camera.position.x + (Math.random() - 0.5) * 6, camera.position.y + (Math.random() - 0.5) * 2.5, camera.position.z + (Math.random() - 0.5) * 6, 2, 1.4);
+      }
+      biolum.update(dt, night && bioLvl > 0, env.current);
+    }
     renderScene(dt);
     return;
   }
@@ -819,7 +831,7 @@ function computePrompt() {
   return null;
 }
 
-let bubbleAcc = 0, dumpAcc = 0, siltAcc = 0;
+let bubbleAcc = 0, dumpAcc = 0, siltAcc = 0, bioAcc = 0;
 function postSim(dt, input) {
   const d = diver;
   if (d.inWater && d.depth > 0.18) {
@@ -867,7 +879,33 @@ function postSim(dt, input) {
     }
   }
   silt.update(dt, env.current, camera.position);
-  life.update(Math.min(dt, 0.1), simTime, { pos: d.pos, speed: Math.hypot(d.vel.x, d.vel.y, d.vel.z), kick: d.kickPower > 0.6 });
+  const night = isNight();
+  const spd = Math.hypot(d.vel.x, d.vel.y, d.vel.z);
+  camera.getWorldDirection(_v3);
+  life.update(Math.min(dt, 0.1), simTime, { pos: d.pos, speed: spd, kick: d.kickPower > 0.6 }, {
+    night, torchOn: torchOn && state === 'dive', camDir: _v3, silt,
+  });
+  if (biolum) {
+    const bioLvl = world?.map?.life?.biolum ?? 1;
+    const bioOn = night && d.inWater && d.depth > 0.5 && bioLvl > 0;
+    if (bioOn) {
+      // Palet vuruşu ve yüzme hareketi elektrik-mavi plankton parıltısı üretir
+      const agit = d.kickPower * 1.4 + spd * 0.9;
+      if (agit > 0.12) {
+        bioAcc += dt * (4 + agit * 18) * bioLvl;
+        while (bioAcc >= 1) {
+          bioAcc -= 1;
+          const p = d.finPos && d.kickPower > 0.18 ? d.finPos : d.pos;
+          biolum.emit(p.x, p.y, p.z, 2, 1.0);
+        }
+      }
+      // Hafif el/vücut çevresi parıltıları (özellikle fener kapalıyken fark edilir)
+      if (Math.random() < dt * 3.5 * bioLvl) {
+        biolum.emit(camera.position.x + _v3.x * (1.2 + Math.random() * 2.5), camera.position.y + (Math.random() - 0.5) * 1.4, camera.position.z + _v3.z * (1.2 + Math.random() * 2.5), 1, 1.2);
+      }
+    }
+    biolum.update(dt, bioOn, env.current);
+  }
 
   // Hava kontrolü hatırlatması (dönüş basıncı ve rezerv)
   gasCheck = Math.max(0, gasCheck - dt);
@@ -1080,6 +1118,13 @@ function renderScene(dt) {
   bubbles.uniforms.uPx.value = pxScale;
   bubbles.uniforms.uTime.value = t;
   silt.uniforms.uPx.value = pxScale;
+  if (biolum) {
+    biolum.uniforms.uPx.value = pxScale;
+    biolum.uniforms.uTorch.value = torchActive ? 1 : 0;
+    const bioLvl = world?.map?.life?.biolum ?? 1;
+    const warmK = 0.65 + (life?.ecosystem?.warmth ?? 0.5) * 0.55;
+    biolum.uniforms.uStrength.value = bioLvl * warmK;
+  }
   bubbles.uniforms.uColor.value.setRGB(0.55 + sc.x * 0.8, 0.72 + sc.y * 0.6, 0.8 + sc.z * 0.5);
 
   // Bilek: G basılıyken (teknede ve dalışta)

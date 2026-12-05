@@ -472,8 +472,11 @@ export function createEditor(engine) {
     else if (k in w) w[k] = v;
     else if (k === 'detail') { map.terrain.detail = v; clearTimeout(waterTimer); waterTimer = setTimeout(() => world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]), 250); }
     else if (k === 'rockTone') { map.terrain.rockTone = v; rebuild(); }
-    else if (k === 'fish') map.life.fish = v;
-    else if (k === 'turtle') map.life.turtle = v;
+    else if (k === 'fish') { map.life.fish = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
+    else if (k === 'turtle') { map.life.turtle = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250); }
+    else if (k === 'ecosystem') { map.life.ecosystem = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250); }
+    else if (k === 'invasives') { map.life.invasives = !!v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 250); }
+    else if (k === 'biolum') map.life.biolum = v;
     else if (k === 'farBoat') { map.farBoat = !!v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
     else if (k === 'kind' || k === 'description') map[k] = v;
     else if (k === 'region') { map.region = v || null; if (w.sunDate || w.sunTime) syncSun(); }

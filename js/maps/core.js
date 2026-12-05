@@ -29,6 +29,15 @@ export const OBJECTS = {
   anemone: { label: 'Deniz şakayığı', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.8] },
   fanworm: { label: 'Tüp kurdu', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.4] },
   cucumber: { label: 'Deniz hıyarı', group: 'Canlı', r: 0, cy: 0, scale: [0.8, 1.4] },
+  // Yerleşik / bölgeci deniz canlıları (editörde sabit seçilebilir; dalışta kendi habitatında canlanır)
+  orfoz: { label: 'Orfoz', group: 'Balık & Canlı', r: 0, cy: 0.65, scale: [0.7, 1.4], fp: 0.9, creature: true },
+  muren: { label: 'Müren', group: 'Balık & Canlı', r: 0, cy: 0.2, scale: [0.75, 1.35], fp: 0.9, creature: true },
+  ahtapot: { label: 'Ahtapot', group: 'Balık & Canlı', r: 0, cy: 0.16, scale: [0.7, 1.35], fp: 0.75, creature: true },
+  aslan: { label: 'Aslan balığı', group: 'Balık & Canlı', r: 0, cy: 0.85, scale: [0.75, 1.3], fp: 0.65, creature: true },
+  iskorpit: { label: 'İskorpit', group: 'Balık & Canlı', r: 0, cy: 0.12, scale: [0.75, 1.35], fp: 0.6, creature: true },
+  vatoz: { label: 'Dikenli vatoz', group: 'Balık & Canlı', r: 0, cy: 0.1, scale: [0.75, 1.4], fp: 1.0, creature: true },
+  bocek: { label: 'Böcek (Istakoz)', group: 'Balık & Canlı', r: 0, cy: 0.12, scale: [0.8, 1.3], fp: 0.6, creature: true },
+  caretta: { label: 'Caretta caretta', group: 'Balık & Canlı', r: 0, cy: 1.8, scale: [0.8, 1.25], fp: 1.1, creature: true },
   amphora: { label: 'Amfora', group: 'Kalıntı', r: 0.3, cy: 0.25, scale: [0.85, 1.15] },
   anchor: { label: 'Eski çapa', group: 'Kalıntı', r: 0.6, cy: 0.1, scale: [0.8, 1.6] },
   column: { label: 'Sütun parçası', group: 'Kalıntı', r: 0.5, cy: 0.22, scale: [0.8, 1.4] },
@@ -253,7 +262,7 @@ export function createMap({ id, name, size = 200, res, depth = 14, template = 'f
     format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region), official: !!official,
     size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default' },
     heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n),
-    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, turtle: true }, route: null,
+    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, turtle: true, ecosystem: 'auto', invasives: true, biolum: 1 }, route: null,
     updated: new Date().toISOString(),
   };
   const nz = new Noise2D(m.seed);
@@ -772,6 +781,9 @@ export const MIXES = {
   reef_mix: [['branching', 3], ['brain', 2], ['soft', 2], ['fan', 1], ['rock', 1.5], ['sponge', 0.5], ['algae', 1]],
   med_mix: [['rock', 3], ['algae', 4], ['soft', 1], ['fan', 1], ['sponge', 1], ['kelp', 0.6], ['urchin', 1.5], ['anemone', 0.6]],
   med_life: [['urchin', 4], ['starfish', 1.2], ['anemone', 1.5], ['fanworm', 1.2], ['cucumber', 1.5], ['pinna', 0.6]],
+  kas_fauna: [['orfoz', 2.2], ['muren', 1.8], ['aslan', 2.2], ['ahtapot', 1.2], ['iskorpit', 1.2], ['vatoz', 0.7]],
+  bodrum_fauna: [['orfoz', 2.0], ['muren', 1.8], ['ahtapot', 1.8], ['iskorpit', 1.6], ['aslan', 1.2], ['vatoz', 0.9]],
+  saros_fauna: [['muren', 2.2], ['bocek', 2.2], ['iskorpit', 2.0], ['ahtapot', 1.6], ['orfoz', 1.0], ['vatoz', 0.8]],
   rubble: [['rock', 4], ['slab', 1.5], ['boulder', 0.4], ['urchin', 1]],
 };
 export function scatter(m, { type, count, density, region, minDepth = -Infinity, maxDepth = Infinity, on = 'any', minSlope = 0, maxSlope = 90, scale, clump = 0.4, spacing = 0, seed } = {}) {
@@ -1029,7 +1041,7 @@ export function decode(j) {
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
     objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s, pitch, roll]) => setObjectTilt({ t, x, z, r, s }, pitch, roll)),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
-    boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ...(j.life || {}) }, updated: j.updated,
+    boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: { fish: 1, turtle: true, ecosystem: 'auto', invasives: true, biolum: 1, ...(j.life || {}) }, updated: j.updated,
     route: cleanRoute(j.route), entry: cleanEntry(j.entry), farBoat: typeof j.farBoat === 'boolean' ? j.farBoat : undefined,
   };
 }
@@ -1157,6 +1169,8 @@ const OBJ_COLORS = {
   fan: [235, 70, 90], soft: [245, 120, 170], sponge: [220, 120, 60], algae: [80, 170, 60], kelp: [140, 160, 40], amphora: [200, 110, 60],
   slab: [110, 102, 95], pinna: [170, 130, 90], urchin: [60, 30, 70], starfish: [230, 90, 40], anemone: [150, 200, 110], fanworm: [240, 200, 160],
   cucumber: [90, 60, 40], anchor: [120, 70, 50], column: [235, 230, 215], ribs: [100, 70, 45],
+  orfoz: [158, 130, 72], muren: [178, 140, 46], ahtapot: [182, 102, 78], aslan: [225, 76, 58],
+  iskorpit: [214, 82, 54], vatoz: [148, 134, 104], bocek: [200, 70, 42], caretta: [132, 118, 66],
   wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40], statue: [90, 200, 170],
   dakota_engine: [187, 165, 115], dakota_wing: [176, 155, 109], dakota_tail: [166, 145, 102],
 };

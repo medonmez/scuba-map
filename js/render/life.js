@@ -1,64 +1,64 @@
-// Deniz yaşamı (sürü balıklar, kaplumbağa) ve parçacıklar (deniz karı, kabarcık, tortu).
+// Türkiye deniz yaşamı (bölgesel/mevsimsel sürüler, yerleşik/bölgeci canlılar, gece ekolojisi, biyolüminesans)
+// ve su altı parçacıkları (deniz karı, kabarcık, tortu).
 import * as THREE from 'three';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
-import { merge, mat } from '../util/geom.js';
 import { patchMaterial } from './water.js';
 import { Q } from '../quality.js';
 import { ambientPressure } from '../config.js';
+import { layerAt } from '../maps/core.js';
+import { SCHOOL_SPECIES, RESIDENTS, ALL_SPECIES, buildEcosystemPlan } from './species.js';
+import { speciesGeometry } from './fauna-geo.js';
+import { speciesTexture } from './fauna-tex.js';
 
 // ---------------------------------------------------------------------------
-// Balık geometrisi: +z baş, -z kuyruk, birim uzunluk
-function fishGeometry({ height = 0.32, width = 0.13, stripes = 0, slender = 1 }) {
-  const body = new THREE.SphereGeometry(0.5, 14, 10);
-  body.scale(width, height, slender);
-  const tail = new THREE.BufferGeometry();
-  const tz = -0.5 * slender;
-  tail.setAttribute('position', new THREE.Float32BufferAttribute([
-    0, 0, tz + 0.06, 0, height * 0.75, tz - 0.22, 0, 0, tz - 0.12,
-    0, 0, tz + 0.06, 0, 0, tz - 0.12, 0, -height * 0.75, tz - 0.22,
-  ], 3));
-  tail.computeVertexNormals();
-  const dorsal = new THREE.BufferGeometry();
-  dorsal.setAttribute('position', new THREE.Float32BufferAttribute([
-    0, height * 0.42, 0.18 * slender, 0, height * 0.75, -0.05 * slender, 0, height * 0.4, -0.3 * slender,
-  ], 3));
-  dorsal.computeVertexNormals();
-  const shade = (p, i) => {
-    const y = p.getY(i), z = p.getZ(i);
-    let v = 0.55 + 0.6 * smoothstep(height * 0.35, -height * 0.4, y);
-    if (stripes && Math.sin(z * stripes * 6.28) > 0.55 && Math.abs(y) < height * 0.45) v *= 0.25;
-    if (z > 0.38 * slender && Math.abs(p.getX(i)) > width * 0.25 && Math.abs(y - height * 0.08) < 0.035) v = 0.05; // göz
-    return [v, v, v];
-  };
-  return merge([{ geo: body, color: shade }, { geo: tail, color: [0.7, 0.7, 0.7] }, { geo: dorsal, color: [0.6, 0.6, 0.6] }]);
+// Tür materyali önbelleği (su altı soğurma + prosedürel Canvas2D doku + GPU hareket yaması)
+const MAT_CACHE = new Map();
+
+export function speciesMaterial(id, animated = true) {
+  const key = `${id}:${animated ? 1 : 0}`;
+  if (MAT_CACHE.has(key)) return MAT_CACHE.get(key);
+  const sp = ALL_SPECIES[id];
+  if (!sp) return null;
+  const tex = speciesTexture(id);
+  const base = new THREE.MeshStandardMaterial({
+    map: tex || null,
+    vertexColors: true,
+    roughness: sp.shape === 'squid' ? 0.32 : sp.shape === 'lobster' ? 0.38 : 0.44,
+    metalness: sp.shape === 'fish' && !sp.invasive ? 0.08 : 0.02,
+    side: THREE.DoubleSide,
+  });
+  let opts = {};
+  if (animated) {
+    if (sp.shape === 'ray') opts = { ray: sp.wiggle };
+    else if (sp.shape === 'moray') opts = { moray: sp.wiggle };
+    else if (sp.shape === 'octopus' || sp.shape === 'lobster') opts = { sway: 0.04 };
+    else if (sp.shape !== 'turtle') opts = { fish: sp.wiggle };
+  }
+  const m = patchMaterial(base, opts);
+  MAT_CACHE.set(key, m);
+  return m;
 }
 
-const SPECIES = {
-  chromis:   { geo: { height: 0.36, width: 0.14 }, size: 0.11, color: [0.3, 0.62, 0.9], speed: [0.15, 0.9], wiggle: 16, ground: [0.8, 4] },
-  anthias:   { geo: { height: 0.34, width: 0.13 }, size: 0.1, color: [1.0, 0.42, 0.32], speed: [0.15, 0.9], wiggle: 16, ground: [0.5, 3] },
-  sergeant:  { geo: { height: 0.42, width: 0.12, stripes: 2.6 }, size: 0.17, color: [0.95, 0.88, 0.35], speed: [0.2, 1.0], wiggle: 12, ground: [0.6, 5] },
-  snapper:   { geo: { height: 0.3, width: 0.12, stripes: 0 }, size: 0.38, color: [0.95, 0.8, 0.45], speed: [0.25, 1.2], wiggle: 9, ground: [1, 7] },
-  jack:      { geo: { height: 0.34, width: 0.11 }, size: 0.62, color: [0.75, 0.8, 0.85], speed: [0.4, 1.8], wiggle: 8, ground: [3, 14] },
-  barracuda: { geo: { height: 0.14, width: 0.08, slender: 1 }, size: 1.15, color: [0.72, 0.78, 0.82], speed: [0.25, 1.6], wiggle: 5, ground: [6, 30] },
-  glassfish: { geo: { height: 0.3, width: 0.1 }, size: 0.06, color: [0.95, 0.85, 0.55], speed: [0.1, 0.7], wiggle: 20, ground: [0.3, 3] },
-  grouper:   { geo: { height: 0.36, width: 0.2, stripes: 0 }, size: 0.95, color: [0.45, 0.36, 0.3], speed: [0.1, 0.9], wiggle: 5, ground: [0.3, 2] },
-  parrot:    { geo: { height: 0.36, width: 0.16 }, size: 0.5, color: [0.25, 0.7, 0.6], speed: [0.2, 1.1], wiggle: 7, ground: [0.4, 3] },
-};
-
+// ---------------------------------------------------------------------------
+// Sürü balıkları (InstancedMesh: tür başına 1 draw call, gece/gündüz + fener tepkisi)
 class School {
-  constructor(scene, spec, cfg, rnd) {
-    this.spec = spec; this.cfg = cfg; this.rnd = rnd;
+  constructor(scene, sp, cfg, rnd) {
+    this.spec = sp; this.cfg = cfg; this.rnd = rnd;
     const n = cfg.count;
-    const geo = fishGeometry(spec.geo);
-    const m = patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.0 }), { fish: spec.wiggle });
+    const geo = speciesGeometry(sp.id);
+    const m = speciesMaterial(sp.id, true);
     this.mesh = new THREE.InstancedMesh(geo, m, n);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = spec.size > 0.3;
+    this.mesh.castShadow = sp.size > 0.28;
     this.mesh.userData.layer = 'life';
     scene.add(this.mesh);
-    this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3);
-    this.off = new Float32Array(n * 3); this.scale = new Float32Array(n);
+
+    this.pos = new Float32Array(n * 3);
+    this.vel = new Float32Array(n * 3);
+    this.off = new Float32Array(n * 3);
+    this.scale = new Float32Array(n);
+    this.sleepSeed = new Float32Array(n);
     const c = new THREE.Color();
     this.center = new THREE.Vector3().copy(cfg.home);
     this.cvel = new THREE.Vector3();
@@ -66,85 +66,160 @@ class School {
     for (let i = 0; i < n; i++) {
       const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, rr = Math.cbrt(rnd());
       const s = Math.sqrt(1 - u * u);
-      this.off[i * 3] = s * Math.cos(a) * rr; this.off[i * 3 + 1] = u * rr * 0.5; this.off[i * 3 + 2] = s * Math.sin(a) * rr;
+      this.off[i * 3] = s * Math.cos(a) * rr;
+      this.off[i * 3 + 1] = u * rr * 0.48;
+      this.off[i * 3 + 2] = s * Math.sin(a) * rr;
       this.pos[i * 3] = cfg.home.x + this.off[i * 3] * cfg.spread;
       this.pos[i * 3 + 1] = cfg.home.y + this.off[i * 3 + 1] * cfg.spread;
       this.pos[i * 3 + 2] = cfg.home.z + this.off[i * 3 + 2] * cfg.spread;
-      this.vel[i * 3] = (rnd() - 0.5) * 0.3; this.vel[i * 3 + 2] = (rnd() - 0.5) * 0.3;
-      this.scale[i] = spec.size * (0.8 + rnd() * 0.4);
-      const v = 0.85 + rnd() * 0.3;
-      this.mesh.setColorAt(i, c.setRGB(spec.color[0] * v, spec.color[1] * v, spec.color[2] * v));
+      this.vel[i * 3] = (rnd() - 0.5) * 0.3;
+      this.vel[i * 3 + 2] = (rnd() - 0.5) * 0.3;
+      this.sleepSeed[i] = rnd();
+      // Papaz yavruları: ~%18 küçük, elektrik mavisi parlak ton
+      const juv = sp.id === 'papaz' && i % 6 === 0;
+      this.scale[i] = sp.size * (juv ? 0.62 + rnd() * 0.18 : 0.82 + rnd() * 0.36);
+      const v = 0.9 + rnd() * 0.18;
+      if (juv) this.mesh.setColorAt(i, c.setRGB(0.45 * v, 0.95 * v, 1.85 * v));
+      else this.mesh.setColorAt(i, c.setRGB(v, v, v));
     }
-    this.m4 = new THREE.Matrix4(); this.tmp = new THREE.Vector3(); this.zero = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
+    this.m4 = new THREE.Matrix4();
+    this.tmp = new THREE.Vector3();
+    this.zero = new THREE.Vector3();
+    this.up = new THREE.Vector3(0, 1, 0);
   }
 
-  update(dt, t, diver, heightAt) {
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
+  }
+
+  update(dt, t, diver, heightAt, env) {
     const cfg = this.cfg, sp = this.spec;
-    // Sürü merkezi: ev noktası çevresinde gezinir
-    const w = t * cfg.wander + this.phase;
-    const tx = cfg.home.x + Math.sin(w) * cfg.range + Math.sin(w * 2.3) * cfg.range * 0.3;
-    const tz = cfg.home.z + Math.cos(w * 0.8) * cfg.range;
-    let ty = cfg.home.y + Math.sin(w * 1.7) * cfg.range * 0.15;
-    if (cfg.orbit) { // daire çizen sürü (barakuda/karanlık)
-      const a = t * cfg.orbit + this.phase;
-      this.tmp.set(cfg.home.x + Math.cos(a) * cfg.range, ty, cfg.home.z + Math.sin(a) * cfg.range);
-    } else this.tmp.set(tx, ty, tz);
+    const night = !!env.night;
+    const sleeping = (sp.active === 'day' && night) || (sp.active === 'night' && !night);
+    // Kalamar gündüz açık suda nadirdir (sürüyü tamamen gizle); kardinal gündüz kayaya siner
+    if (sp.id === 'kalamar' && !night) {
+      this.mesh.visible = false;
+      return;
+    }
+    this.mesh.visible = true;
+
+    const actMul = sleeping ? 0.32 : 1.0;
+    const rangeNow = cfg.range * (sleeping ? 0.35 : 1.0);
+    const spreadNow = cfg.spread * (sleeping ? 0.65 : 1.0);
+
+    // Sürü merkezi: ev noktası çevresinde gezinir (gece kalamarları fener konisinin kenarına merakla yaklaşır)
+    const w = t * cfg.wander * actMul + this.phase;
+    let tx = cfg.home.x + Math.sin(w) * rangeNow + Math.sin(w * 2.3) * rangeNow * 0.3;
+    let tz = cfg.home.z + Math.cos(w * 0.8) * rangeNow;
+    let ty = cfg.home.y + Math.sin(w * 1.7) * rangeNow * 0.15;
+
+    if (sp.id === 'kalamar' && night && env.torchOn && env.camDir) {
+      const distD = Math.hypot(this.center.x - diver.pos.x, this.center.z - diver.pos.z);
+      if (distD < 26) {
+        const orbitA = t * 0.32 + this.phase;
+        tx = diver.pos.x + env.camDir.x * 5.0 + Math.cos(orbitA) * 2.4;
+        tz = diver.pos.z + env.camDir.z * 5.0 + Math.sin(orbitA) * 2.4;
+        ty = Math.min(-1.8, diver.pos.y + 0.3 + Math.sin(orbitA * 1.3) * 0.7);
+      }
+    } else if (cfg.orbit) {
+      const a = t * cfg.orbit * actMul + this.phase;
+      tx = cfg.home.x + Math.cos(a) * rangeNow;
+      tz = cfg.home.z + Math.sin(a) * rangeNow;
+    }
+    this.tmp.set(tx, ty, tz);
+
     let gh = heightAt(this.tmp.x, this.tmp.z);
-    // Gezinti hedefi karaya ya da çok sığa (< 2.5 m) düşerse eve doğru geri çek: sürü sudan çıkmasın
-    for (let k = 0; k < 4 && gh > -2.5; k++) {
-      this.tmp.x = (this.tmp.x + cfg.home.x) / 2; this.tmp.z = (this.tmp.z + cfg.home.z) / 2;
+    for (let k = 0; k < 4 && gh > -2.2; k++) {
+      this.tmp.x = (this.tmp.x + cfg.home.x) / 2;
+      this.tmp.z = (this.tmp.z + cfg.home.z) / 2;
       gh = heightAt(this.tmp.x, this.tmp.z);
     }
-    this.tmp.y = Math.min(-1.5, Math.max(this.tmp.y, gh + sp.ground[0] + cfg.spread * 0.4));
-    // Dalgıçtan uzak dur
+    const minAbove = sleeping ? Math.min(0.45, sp.ground[0]) : sp.ground[0] + spreadNow * 0.35;
+    this.tmp.y = Math.min(-1.5, sleeping ? gh + minAbove + 0.3 : Math.max(this.tmp.y, gh + minAbove));
+
+    // Dalgıçtan kaçınma (aslan balığı ve kalamar çok daha cesurdur)
+    const bold = sp.shape === 'lionfish' || sp.id === 'kalamar';
     const dxc = this.center.x - diver.pos.x, dyc = this.center.y - diver.pos.y, dzc = this.center.z - diver.pos.z;
-    const dc = Math.hypot(dxc, dyc, dzc);
-    const avoidR = cfg.spread + 2 + diver.speed * 6;
-    if (dc < avoidR) { const k = (1 - dc / avoidR) * 3; this.tmp.x += dxc / dc * k * cfg.spread; this.tmp.z += dzc / dc * k * cfg.spread; }
+    const dc = Math.hypot(dxc, dyc, dzc) + 1e-4;
+    const avoidR = bold ? 1.8 : spreadNow + 2 + diver.speed * 5.5;
+    if (dc < avoidR) {
+      const k = (1 - dc / avoidR) * (bold ? 1.1 : 2.8);
+      this.tmp.x += (dxc / dc) * k * spreadNow;
+      this.tmp.z += (dzc / dc) * k * spreadNow;
+    }
     this.cvel.set(this.tmp.x - this.center.x, this.tmp.y - this.center.y, this.tmp.z - this.center.z).multiplyScalar(0.25);
-    const cs = this.cvel.length(); if (cs > sp.speed[1] * 0.5) this.cvel.multiplyScalar(sp.speed[1] * 0.5 / cs);
+    const cs = this.cvel.length();
+    const maxCs = sp.speed[1] * 0.55 * actMul;
+    if (cs > maxCs && cs > 1e-4) this.cvel.multiplyScalar(maxCs / cs);
     this.center.addScaledVector(this.cvel, dt);
 
     const n = cfg.count, P = this.pos, V = this.vel, O = this.off;
-    const threatR = 1.2 + diver.speed * 5 + sp.size * 1.5 + (diver.kick ? 1.2 : 0);
+    const threatR = bold ? (1.1 + diver.speed * 1.5) : (1.3 + diver.speed * 4.8 + sp.size * 1.4 + (diver.kick ? 1.2 : 0));
+    const torchStartle = night && env.torchOn && env.camDir && sp.size < 0.28 && sp.id !== 'kalamar';
+
     for (let i = 0; i < n; i++) {
+      // Gece uyuyan gündüz sürülerinin %55'i kayalara saklanır (ölçek 0)
+      if (sleeping && sp.active === 'day' && this.sleepSeed[i] < 0.55) {
+        this.m4.makeScale(0, 0, 0);
+        this.mesh.setMatrixAt(i, this.m4);
+        continue;
+      }
       const i3 = i * 3;
       const px = P[i3], py = P[i3 + 1], pz = P[i3 + 2];
-      // Kişisel hedef: merkez + ofset (zamanla yavaşça değişen)
-      const wob = Math.sin(t * 0.3 + i) * 0.25;
-      let gx = this.center.x + (O[i3] + wob) * cfg.spread - px;
-      let gy = this.center.y + O[i3 + 1] * cfg.spread - py;
-      let gz = this.center.z + (O[i3 + 2] - wob) * cfg.spread - pz;
+      const wob = Math.sin(t * 0.35 + i) * 0.25;
+      const gx = this.center.x + (O[i3] + wob) * spreadNow - px;
+      const gy = this.center.y + O[i3 + 1] * spreadNow - py;
+      const gz = this.center.z + (O[i3 + 2] - wob) * spreadNow - pz;
       const gl = Math.hypot(gx, gy, gz) + 1e-4;
-      const cruise = Math.min(sp.speed[1] * 0.6, sp.speed[0] + gl * 0.5);
-      let dx = gx / gl * cruise + this.cvel.x * 0.8, dy = gy / gl * cruise * 0.6, dz = gz / gl * cruise + this.cvel.z * 0.8;
-      // Kaçış
+      const cruise = Math.min(sp.speed[1] * 0.65 * actMul, sp.speed[0] * actMul + gl * 0.45);
+      let dx = (gx / gl) * cruise + this.cvel.x * 0.8;
+      let dy = (gy / gl) * cruise * 0.6;
+      let dz = (gz / gl) * cruise + this.cvel.z * 0.8;
+
+      // Dalgıç kaçışı
       const ex = px - diver.pos.x, ey = py - diver.pos.y, ez = pz - diver.pos.z;
       const ed = Math.hypot(ex, ey, ez);
       if (ed < threatR) {
-        const k = (1 - ed / threatR) * sp.speed[1] * 2.5 / (ed + 0.1);
+        const k = (1 - ed / threatR) * sp.speed[1] * (bold ? 1.2 : 2.5) / (ed + 0.12);
         dx += ex * k; dy += ey * k * 0.6; dz += ez * k;
       }
-      // Zemin ve yüzey
-      // Sığda zemin payı yüzeyin altında kalacak kadar küçülür; yüzey kuralı her zaman baskındır
-      const h = heightAt(px, pz), floor = Math.min(h + sp.ground[0], (h - 1.2) / 2);
-      if (py < floor) dy += (floor - py) * 2;
-      if (py > -1.2) dy -= (py + 1.2) * 2;
-      if (h > -1.5) { dx += (this.center.x - px) * 0.8; dz += (this.center.z - pz) * 0.8; }   // karaya yaklaşınca sürüye dön
-      // Yönelme
-      const turn = Math.min(1, dt * (ed < threatR ? 5 : 1.6));
-      V[i3] += (dx - V[i3]) * turn; V[i3 + 1] += (dy - V[i3 + 1]) * turn; V[i3 + 2] += (dz - V[i3 + 2]) * turn;
+      // Gece parlak fener konisinde küçük balıkların hafif yana sıçraması
+      if (torchStartle && ed < 6.5 && ed > 0.4) {
+        const dot = (ex * env.camDir.x + ey * env.camDir.y + ez * env.camDir.z) / ed;
+        if (dot > 0.94) {
+          const sx = -env.camDir.z, sz = env.camDir.x;
+          const sgn = (i % 2 ? 1 : -1) * sp.speed[1] * 1.1;
+          dx += sx * sgn; dz += sz * sgn;
+        }
+      }
+
+      // Zemin ve yüzey sınırı
+      const h = heightAt(px, pz);
+      const floor = Math.min(h + (sleeping ? 0.25 : sp.ground[0]), (h - 1.2) / 2);
+      if (py < floor) dy += (floor - py) * 2.2;
+      if (py > -1.2) dy -= (py + 1.2) * 2.2;
+      if (h > -1.4) { dx += (this.center.x - px) * 0.9; dz += (this.center.z - pz) * 0.9; }
+
+      const turn = Math.min(1, dt * (ed < threatR ? 5 : 1.7));
+      V[i3] += (dx - V[i3]) * turn;
+      V[i3 + 1] += (dy - V[i3 + 1]) * turn;
+      V[i3 + 2] += (dz - V[i3 + 2]) * turn;
       let s = Math.hypot(V[i3], V[i3 + 1], V[i3 + 2]);
-      const mx = sp.speed[1] * (ed < threatR ? 2 : 1);
-      if (s > mx) { V[i3] *= mx / s; V[i3 + 1] *= mx / s; V[i3 + 2] *= mx / s; s = mx; }
-      if (s < 0.05) { V[i3] += 0.05; s = 0.05; }
-      P[i3] += V[i3] * dt; P[i3 + 1] = Math.min(-0.5, P[i3 + 1] + V[i3 + 1] * dt); P[i3 + 2] += V[i3 + 2] * dt;
-      // Matris
-      this.tmp.set(V[i3], V[i3 + 1] * 0.5, V[i3 + 2]);
+      const mx = sp.speed[1] * (ed < threatR ? 2.0 : actMul);
+      if (s > mx && s > 1e-4) { V[i3] *= mx / s; V[i3 + 1] *= mx / s; V[i3 + 2] *= mx / s; s = mx; }
+      if (s < 0.03) { V[i3] += 0.03; }
+      P[i3] += V[i3] * dt;
+      P[i3 + 1] = Math.min(-0.5, P[i3 + 1] + V[i3 + 1] * dt);
+      P[i3 + 2] += V[i3 + 2] * dt;
+
+      this.tmp.set(V[i3], V[i3 + 1] * 0.45, V[i3 + 2]);
       this.m4.lookAt(this.tmp, this.zero, this.up);
       const sc = this.scale[i];
       const e = this.m4.elements;
-      e[0] *= sc; e[1] *= sc; e[2] *= sc; e[4] *= sc; e[5] *= sc; e[6] *= sc; e[8] *= sc; e[9] *= sc; e[10] *= sc;
+      e[0] *= sc; e[1] *= sc; e[2] *= sc;
+      e[4] *= sc; e[5] *= sc; e[6] *= sc;
+      e[8] *= sc; e[9] *= sc; e[10] *= sc;
       e[12] = P[i3]; e[13] = P[i3 + 1]; e[14] = P[i3 + 2];
       this.mesh.setMatrixAt(i, this.m4);
     }
@@ -153,96 +228,490 @@ class School {
 }
 
 // ---------------------------------------------------------------------------
-// Deniz kaplumbağası (resif)
-class Turtle {
-  constructor(scene, home) {
+// Yerleşik / Bölgeci Canlılar (Editörde yerleştirilen veya otomatik bölgesel aktörler)
+// Orfoz, Müren, Ahtapot, Aslan balığı, İskorpit, Dikenli Vatoz, Böcek, Caretta caretta
+class ResidentActor {
+  constructor(scene, sp, { x, z, rot = 0, scale = 1, placed = false }, heightAt, rnd) {
+    this.sp = sp;
+    this.placed = placed;
+    this.scale = sp.size * scale;
+    this.home = new THREE.Vector3(x, heightAt(x, z) + sp.groundOff * scale, z);
+    this.homeRot = rot;
+    this.pos = this.home.clone();
+    this.vel = new THREE.Vector3(Math.sin(rot) * 0.08, 0, Math.cos(rot) * 0.08);
+    this.yaw = rot;
+    this.phase = rnd() * Math.PI * 2;
+    this.rnd = rnd;
+    this.stateTimer = 0;
+    this.dartTarget = null;
+    this.gliding = false;
+    this.siltDone = false;
+
     this.g = new THREE.Group();
-    const shellM = patchMaterial(new THREE.MeshStandardMaterial({ color: 0x5a4a2a, roughness: 0.6 }), { detail: true });
-    const skinM = patchMaterial(new THREE.MeshStandardMaterial({ color: 0x7a7a5a, roughness: 0.7 }), { detail: true });
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 12), shellM);
-    shell.scale.set(0.75, 0.28, 1); shell.castShadow = true;
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 8), skinM);
-    belly.scale.set(0.7, 0.14, 0.95); belly.position.y = -0.05;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), skinM);
-    head.scale.set(1, 0.85, 1.3); head.position.set(0, 0.02, 0.6);
-    this.g.add(shell, belly, head);
-    this.fl = [];
-    const finG = new THREE.BoxGeometry(0.55, 0.03, 0.18); finG.translate(0.27, 0, 0);
-    const rfinG = new THREE.BoxGeometry(0.25, 0.03, 0.12); rfinG.translate(0.12, 0, 0);
-    for (const [s, z, g] of [[1, 0.25, finG], [-1, 0.25, finG], [1, -0.35, rfinG], [-1, -0.35, rfinG]]) {
-      const f = new THREE.Mesh(g, skinM);
-      f.position.set(s * 0.3, -0.02, z); f.scale.x = s;
-      this.g.add(f); this.fl.push(f);
-    }
-    this.g.scale.setScalar(1.1);
-    this.home = home.clone();
-    this.pos = home.clone();
-    this.vel = new THREE.Vector3(0.2, 0, 0);
-    this.t = 0;
     this.g.userData.layer = 'life';
+
+    if (sp.shape === 'turtle') {
+      this._buildTurtle(sp);
+    } else {
+      const mesh = new THREE.Mesh(speciesGeometry(sp.id), speciesMaterial(sp.id, true));
+      mesh.castShadow = this.scale > 0.35;
+      mesh.receiveShadow = true;
+      this.g.add(mesh);
+      this.bodyMesh = mesh;
+    }
+
+    this.g.scale.setScalar(this.scale);
+    this.g.position.copy(this.pos);
+    this.g.rotation.y = this.yaw;
     scene.add(this.g);
   }
 
-  update(dt, t, diver, heightAt) {
-    const a = t * 0.025;
-    const target = new THREE.Vector3(this.home.x + Math.sin(a) * 35, 0, this.home.z + Math.sin(a * 1.7) * 18);
-    const th = heightAt(target.x, target.z);
-    if (th > -3) target.set(this.home.x, this.home.y, this.home.z); else target.y = Math.min(-1.5, th + 2.2);
-    const d = new THREE.Vector3().subVectors(target, this.pos);
-    const dp = new THREE.Vector3(diver.pos.x, diver.pos.y, diver.pos.z);
-    const dd = dp.distanceTo(this.pos);
-    if (dd < 2.5 + diver.speed * 4) d.add(new THREE.Vector3().subVectors(this.pos, dp).multiplyScalar(2));
-    d.normalize().multiplyScalar(0.32);
-    this.vel.lerp(d, Math.min(1, dt * 0.5));
-    this.pos.addScaledVector(this.vel, dt);
+  _buildTurtle(sp) {
+    const tex = speciesTexture(sp.id);
+    const shellM = patchMaterial(new THREE.MeshStandardMaterial({ map: tex || null, color: 0xffffff, roughness: 0.52 }));
+    const skinM = patchMaterial(new THREE.MeshStandardMaterial({ color: 0x7a7652, roughness: 0.65 }), { detail: true });
+    const shellG = new THREE.SphereGeometry(0.5, 22, 14);
+    shellG.scale(0.74, 0.26, 0.96);
+    const spPos = shellG.attributes.position, suv = shellG.attributes.uv;
+    for (let i = 0; i < spPos.count; i++) {
+      suv.setXY(i, clamp(0.5 - spPos.getZ(i) / 0.98, 0.02, 0.98), clamp(0.5 + spPos.getX(i) / 0.78, 0.02, 0.98));
+    }
+    const shell = new THREE.Mesh(shellG, shellM);
+    shell.castShadow = true;
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 8), skinM);
+    belly.scale.set(0.68, 0.13, 0.92); belly.position.y = -0.055;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), skinM);
+    head.scale.set(0.95, 0.84, 1.32); head.position.set(0, 0.02, 0.58);
+    this.g.add(shell, belly, head);
+    this.fl = [];
+    const finG = new THREE.SphereGeometry(0.28, 12, 6);
+    finG.scale(1.05, 0.09, 0.34); finG.translate(0.24, 0, 0);
+    const rfinG = new THREE.SphereGeometry(0.14, 10, 6);
+    rfinG.scale(0.9, 0.09, 0.45); rfinG.translate(0.11, 0, 0);
+    for (const [s, z, g] of [[1, 0.24, finG], [-1, 0.24, finG], [1, -0.36, rfinG], [-1, -0.36, rfinG]]) {
+      const f = new THREE.Mesh(g, skinM);
+      f.position.set(s * 0.28, -0.02, z); f.scale.x = s;
+      this.g.add(f);
+      this.fl.push(f);
+    }
+  }
+
+  dispose() {
+    this.g.removeFromParent();
+  }
+
+  update(dt, t, diver, heightAt, env) {
+    const sp = this.sp;
+    const night = !!env.night;
+    const dxD = diver.pos.x - this.pos.x, dyD = diver.pos.y - this.pos.y, dzD = diver.pos.z - this.pos.z;
+    const dDist = Math.hypot(dxD, dyD, dzD);
     const gh = heightAt(this.pos.x, this.pos.z);
-    if (this.pos.y < gh + 1.2) this.pos.y += (gh + 1.2 - this.pos.y) * dt;
-    this.pos.y = Math.min(this.pos.y, -0.8);
+
+    if (sp.behavior === 'turtle') {
+      const R = sp.patrolR;
+      const a = t * 0.024 + this.phase;
+      const tx = this.home.x + Math.sin(a) * R;
+      const tz = this.home.z + Math.sin(a * 1.65) * R * 0.58;
+      const th = heightAt(tx, tz);
+      const tgt = new THREE.Vector3(th > -3 ? this.home.x : tx, th > -3 ? this.home.y : Math.min(-1.5, th + 2.3), th > -3 ? this.home.z : tz);
+      const d = tgt.sub(this.pos);
+      if (dDist < 2.6 + diver.speed * 4) d.add(new THREE.Vector3(-dxD, -dyD, -dzD).multiplyScalar(1.8));
+      d.normalize().multiplyScalar(night ? 0.16 : 0.34);
+      this.vel.lerp(d, Math.min(1, dt * 0.55));
+      this.pos.addScaledVector(this.vel, dt);
+      const curH = heightAt(this.pos.x, this.pos.z);
+      if (this.pos.y < curH + 1.1) this.pos.y += (curH + 1.1 - this.pos.y) * dt * 2;
+      this.pos.y = Math.min(this.pos.y, -0.9);
+      this.g.position.copy(this.pos);
+      this.g.lookAt(this.pos.x + this.vel.x, this.pos.y + this.vel.y * 0.5, this.pos.z + this.vel.z);
+      const fSpd = night ? 0.85 : 1.45;
+      const s = Math.sin(t * fSpd + this.phase);
+      this.fl[0].rotation.z = s * 0.58; this.fl[1].rotation.z = -s * 0.58;
+      this.fl[0].rotation.y = Math.cos(t * fSpd + this.phase) * 0.28; this.fl[1].rotation.y = -Math.cos(t * fSpd + this.phase) * 0.28;
+      this.fl[2].rotation.z = s * 0.2; this.fl[3].rotation.z = -s * 0.2;
+      return;
+    }
+
+    if (sp.behavior === 'den') {
+      // Müren & Böcek: gündüz yuvasında bekleyip gözler; gece dışarı çıkıp gezinir!
+      const activeOut = night;
+      if (!activeOut) {
+        const homeY = Math.min(-0.6, heightAt(this.home.x, this.home.z) + sp.groundOff);
+        this.pos.lerp(new THREE.Vector3(this.home.x, homeY, this.home.z), Math.min(1, dt * 1.5));
+        // Dalgıç yaklaşınca başını hafifçe ona çevirir
+        let targetYaw = this.homeRot + Math.sin(t * 0.5 + this.phase) * 0.14;
+        if (dDist < 4.5) targetYaw = Math.atan2(dxD, dzD);
+        this.yaw += Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw)) * Math.min(1, dt * 2.2);
+        this.g.position.copy(this.pos);
+        // Mürenin hafif nefes/çene kıpırtısı
+        this.g.position.y += Math.sin(t * 2.2 + this.phase) * 0.015;
+        this.g.rotation.set(0, this.yaw, 0);
+        return;
+      }
+      // Gece aktif devriye
+      const a = t * (sp.id === 'muren' ? 0.14 : 0.07) + this.phase;
+      const tx = this.home.x + Math.sin(a) * sp.patrolR;
+      const tz = this.home.z + Math.cos(a * 0.78) * sp.patrolR * 0.85;
+      const th = heightAt(tx, tz);
+      const ty = Math.min(-0.8, th + (sp.id === 'muren' ? 0.42 : 0.1));
+      this._steerTo(tx, ty, tz, dt, sp.speed[1] * 0.6, sp.id === 'muren' ? 0.35 : 0.1);
+      return;
+    }
+
+    if (sp.behavior === 'ambush') {
+      // İskorpit: kaya üzerinde hareketsiz pusuda yatar; 1.6 m içine girince kısa bir hamleyle sıçrayıp yeniden konar
+      this.stateTimer = Math.max(0, this.stateTimer - dt);
+      if (dDist < 1.65 && this.stateTimer <= 0) {
+        const ang = Math.atan2(-dxD, -dzD) + (this.rnd() - 0.5) * 0.9;
+        const hop = 1.6 + this.rnd() * 1.0;
+        let nx = this.pos.x + Math.sin(ang) * hop, nz = this.pos.z + Math.cos(ang) * hop;
+        // Yuvasından 4 m'den fazla uzaklaşma
+        if (Math.hypot(nx - this.home.x, nz - this.home.z) > 4.2) {
+          nx = this.home.x + (this.rnd() - 0.5) * 2.2;
+          nz = this.home.z + (this.rnd() - 0.5) * 2.2;
+        }
+        if (heightAt(nx, nz) < -1.2) {
+          this.dartTarget = new THREE.Vector3(nx, heightAt(nx, nz) + sp.groundOff, nz);
+          this.stateTimer = 4.5;
+        }
+      }
+      if (this.dartTarget) {
+        const to = this.dartTarget.clone().sub(this.pos);
+        const dist = to.length();
+        if (dist < 0.12) {
+          this.pos.copy(this.dartTarget);
+          this.dartTarget = null;
+        } else {
+          to.normalize().multiplyScalar(Math.min(dist / Math.max(dt, 0.01), sp.speed[1]));
+          this.pos.addScaledVector(to, dt);
+          this.pos.y = Math.max(heightAt(this.pos.x, this.pos.z) + sp.groundOff, this.pos.y + Math.sin(Math.min(1, dist) * Math.PI) * 0.18 * dt);
+          this.yaw = Math.atan2(to.x, to.z);
+        }
+      } else {
+        this.pos.y = Math.min(-0.6, gh + sp.groundOff);
+      }
+      this.g.position.copy(this.pos);
+      this.g.rotation.set(0, this.yaw, 0);
+      return;
+    }
+
+    if (sp.behavior === 'glide') {
+      // Dikenli vatoz: kumda dinlenir; dalgıç yaklaşınca veya gece zarifçe havalanıp daire çizer
+      const trigger = dDist < 4.8 || (night && Math.sin(t * 0.08 + this.phase) > 0.1);
+      if (trigger && !this.gliding) {
+        this.gliding = true;
+        this.stateTimer = 14 + this.rnd() * 8;
+        if (!this.siltDone && env.silt) {
+          env.silt.emit(this.pos.x, gh + 0.12, this.pos.z, 2.2);
+          this.siltDone = true;
+        }
+      }
+      if (this.gliding) {
+        this.stateTimer -= dt;
+        const a = t * 0.13 + this.phase;
+        const tx = this.home.x + Math.cos(a) * sp.patrolR;
+        const tz = this.home.z + Math.sin(a) * sp.patrolR * 0.78;
+        const ty = Math.min(-1.2, heightAt(tx, tz) + 1.05);
+        this._steerTo(tx, ty, tz, dt, sp.speed[1] * 0.78, 0.8);
+        if (this.stateTimer <= 0 && dDist > 6.5) { this.gliding = false; this.siltDone = false; }
+      } else {
+        const ty = Math.min(-0.7, gh + sp.groundOff);
+        this.pos.y += (ty - this.pos.y) * Math.min(1, dt * 1.5);
+        this.g.position.copy(this.pos);
+        this.g.rotation.set(0, this.yaw, 0);
+      }
+      return;
+    }
+
+    if (sp.behavior === 'crawl') {
+      // Ahtapot: gündüz kaya dibinde çömelir, gece açıkta kollarını sürüyerek gezer
+      if (!night) {
+        const ty = Math.min(-0.6, heightAt(this.home.x, this.home.z) + sp.groundOff);
+        this.pos.lerp(new THREE.Vector3(this.home.x, ty, this.home.z), Math.min(1, dt * 1.2));
+        const crouch = dDist < 3.0 ? 0.86 : 1.0;
+        this.g.scale.set(this.scale * (2 - crouch), this.scale * crouch, this.scale * (2 - crouch));
+        this.g.position.copy(this.pos);
+        this.g.rotation.set(0, this.homeRot + Math.sin(t * 0.4 + this.phase) * 0.1, 0);
+        return;
+      }
+      this.g.scale.setScalar(this.scale);
+      const a = t * 0.11 + this.phase;
+      const tx = this.home.x + Math.sin(a) * sp.patrolR;
+      const tz = this.home.z + Math.cos(a * 0.82) * sp.patrolR;
+      const ty = Math.min(-0.8, heightAt(tx, tz) + sp.groundOff + 0.08);
+      this._steerTo(tx, ty, tz, dt, sp.speed[1] * 0.55, 0.12);
+      return;
+    }
+
+    if (sp.behavior === 'hover') {
+      // Aslan balığı: duvar/kaya kenarında neredeyse asılı durur, dalgıçtan pek korkmaz
+      const r = sp.patrolR * (night ? 1.45 : 0.75);
+      const a = t * (night ? 0.11 : 0.055) + this.phase;
+      const tx = this.home.x + Math.sin(a) * r;
+      const tz = this.home.z + Math.cos(a * 0.7) * r;
+      const ty = Math.min(-1.2, heightAt(tx, tz) + sp.groundOff + Math.sin(t * 0.6 + this.phase) * 0.25);
+      this._steerTo(tx, ty, tz, dt, sp.speed[1] * (night ? 0.8 : 0.5), 0.45);
+      return;
+    }
+
+    // Orfoz ('patrol'): kayasının çevresinde devriye, sakin dalgıcı merakla izler, hızlı harekette yuvasına siner
+    const scared = dDist < 1.9 + diver.speed * 3.5;
+    if (night) {
+      const ty = Math.min(-0.9, heightAt(this.home.x, this.home.z) + 0.35);
+      this._steerTo(this.home.x, ty, this.home.z, dt, sp.speed[0], 0.25);
+      return;
+    }
+    if (scared) {
+      const ty = Math.min(-1.0, heightAt(this.home.x, this.home.z) + 0.45);
+      this._steerTo(this.home.x, ty, this.home.z, dt, sp.speed[1], 0.35);
+      return;
+    }
+    const a = t * 0.12 + this.phase;
+    let tx = this.home.x + Math.sin(a) * sp.patrolR;
+    let tz = this.home.z + Math.cos(a * 0.85) * sp.patrolR;
+    // Sakin dalgıç 2.5–6 m mesafedeyse hafifçe yönelip merakla izler
+    if (dDist > 2.6 && dDist < 6.5 && diver.speed < 0.45) {
+      tx = this.pos.x + dxD * 0.15;
+      tz = this.pos.z + dzD * 0.15;
+    }
+    const ty = Math.min(-1.2, heightAt(tx, tz) + sp.groundOff + Math.sin(t * 0.5 + this.phase) * 0.2);
+    this._steerTo(tx, ty, tz, dt, sp.speed[1] * 0.52, 0.4);
+  }
+
+  _steerTo(tx, ty, tz, dt, maxSpd, minAbove) {
+    const gx = tx - this.pos.x, gy = ty - this.pos.y, gz = tz - this.pos.z;
+    const d = Math.hypot(gx, gy, gz) + 1e-4;
+    const spd = Math.min(maxSpd, d * 0.55);
+    const desX = (gx / d) * spd, desY = (gy / d) * spd * 0.65, desZ = (gz / d) * spd;
+    const turn = Math.min(1, dt * 1.8);
+    this.vel.x += (desX - this.vel.x) * turn;
+    this.vel.y += (desY - this.vel.y) * turn;
+    this.vel.z += (desZ - this.vel.z) * turn;
+    this.pos.addScaledVector(this.vel, dt);
+    this.pos.y = Math.min(-0.6, Math.max(this.pos.y, this.home.y - 8));
+    if (Math.hypot(this.vel.x, this.vel.z) > 0.025) {
+      const targetYaw = Math.atan2(this.vel.x, this.vel.z);
+      this.yaw += Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw)) * Math.min(1, dt * 3.0);
+    }
     this.g.position.copy(this.pos);
-    this.g.lookAt(this.pos.clone().add(this.vel));
-    const s = Math.sin(t * 1.4);
-    this.fl[0].rotation.z = s * 0.6; this.fl[1].rotation.z = -s * 0.6;
-    this.fl[0].rotation.y = Math.cos(t * 1.4) * 0.3; this.fl[1].rotation.y = -Math.cos(t * 1.4) * 0.3;
-    this.fl[2].rotation.z = s * 0.2; this.fl[3].rotation.z = -s * 0.2;
+    const pitch = clamp(-Math.atan2(this.vel.y, Math.hypot(this.vel.x, this.vel.z) + 0.15), -0.35, 0.35);
+    this.g.rotation.set(pitch, this.yaw, 0);
   }
 }
 
 // ---------------------------------------------------------------------------
+// Habitat eşlemeli nokta seçici + Ekosistem kurucusu
 export function buildLife(siteKey, scene, world) {
-  const rnd = mulberry32(99 + siteKey.length);
-  const schools = [];
+  const rnd = mulberry32(99 + siteKey.length * 37 + (world.map?.seed || 0));
   const H = world.heightAt;
-  const add = (sp, count, x, z, aboveGround, spread, range, wander, orbit = 0) => {
-    const y = Math.min(-1.5, H(x, z) + aboveGround);
-    schools.push(new School(scene, SPECIES[sp], { count: Math.max(1, Math.round(count * Q.fish)), home: new THREE.Vector3(x, y, z), spread, range, wander, orbit }, rnd));
-  };
-  let turtle = null;
-  {
-    // Balık sürüleri mercan/kaya kümelerinin çevresinde; yoğunluk haritadan
-    const m = world.map, dens = m.life?.fish ?? 1;
-    // Ev noktası: en az 4 m sudaki nesneler (dalgakıran / kıyı kayaları ve sığ yosunlar sürü yeri olmaz)
-    const hosts = m.objects.filter((o) => o.t !== 'grass' && H(o.x, o.z) < -4);
-    const pickHost = () => {
-      if (hosts.length) { const o = hosts[Math.floor(rnd() * hosts.length)]; return [o.x, o.z]; }
-      for (let k = 0; k < 40; k++) { const x = (rnd() - 0.5) * m.size * 0.6, z = (rnd() - 0.5) * m.size * 0.6; if (H(x, z) < -4) return [x, z]; }
-      return [0, 0];
-    };
-    if (dens > 0) {
-      const plan = [['chromis', 60, 2, 3.5, 5, 0.03], ['anthias', 45, 1.5, 3, 4, 0.035], ['sergeant', 25, 2, 3, 8, 0.02], ['snapper', 22, 3, 4, 12, 0.015], ['chromis', 45, 1.8, 3, 5, 0.03], ['parrot', 3, 1.2, 6, 22, 0.01], ['grouper', 2, 0.8, 5, 16, 0.008]];
-      for (const [sp, cnt, above, spread, range, wander] of plan) {
-        const [x, z] = pickHost();
-        add(sp, Math.max(1, Math.round(cnt * dens)), x, z, above, spread, range, wander);
-      }
-      if (dens > 1.2) { const [x, z] = pickHost(); schools.push(new School(scene, SPECIES.barracuda, { count: Math.round(30 * dens * Q.fish), home: new THREE.Vector3(x, Math.min(-4, H(x, z) + 8), z), spread: 5, range: 9, wander: 0, orbit: 0.035 }, rnd)); }
-    }
-    if (m.life?.turtle) { const [x, z] = pickHost(); turtle = new Turtle(scene, new THREE.Vector3(x, Math.min(-2, H(x, z) + 3), z)); }
+  const R = world.rockAt;
+  const map = world.map;
+  const plan = buildEcosystemPlan(map);
+
+  // Habitat aday havuzları (kayalık/nesne, Posidonia çayırı, kumluk, açık su)
+  const rockPts = [], grassPts = [], sandPts = [], openPts = [];
+  for (const o of map.objects) {
+    if (RESIDENTS[o.t] || o.t === 'grass') continue;
+    const d = -H(o.x, o.z);
+    if (d >= 3.0) rockPts.push([o.x, o.z, d]);
   }
+  const mh = map.size * 0.44;
+  for (let k = 0; k < 220; k++) {
+    const x = (rnd() * 2 - 1) * mh, z = (rnd() * 2 - 1) * mh;
+    const d = -H(x, z);
+    if (d < 2.5) continue;
+    const rk = R(x, z);
+    const sg = layerAt(map, 'seagrass', x, z);
+    if (sg > 0.35) grassPts.push([x, z, d]);
+    if (rk > 0.45) rockPts.push([x, z, d]);
+    else if (sg < 0.25) sandPts.push([x, z, d]);
+    if (d >= 5.5) openPts.push([x, z, d]);
+  }
+
+  const pickPoint = (habitat, depthRange) => {
+    const [dMin, dMax] = depthRange || [3, 35];
+    const pool = habitat === 'seagrass' && grassPts.length ? grassPts
+      : habitat === 'sand' && sandPts.length ? sandPts
+      : habitat === 'open' && openPts.length ? openPts
+      : rockPts.length ? rockPts : openPts;
+    if (pool.length) {
+      const inBand = pool.filter((p) => p[2] >= dMin && p[2] <= dMax);
+      const src = inBand.length ? inBand : pool;
+      const p = src[Math.floor(rnd() * src.length)];
+      return [p[0], p[1]];
+    }
+    for (let k = 0; k < 30; k++) {
+      const x = (rnd() - 0.5) * map.size * 0.6, z = (rnd() - 0.5) * map.size * 0.6;
+      if (H(x, z) < -3) return [x, z];
+    }
+    return [0, 0];
+  };
+
+  // 1. Sürüler (bölge + mevsim + kalite çarpanı)
+  const schools = [];
+  for (const item of plan.schools) {
+    const sp = SCHOOL_SPECIES[item.species];
+    if (!sp) continue;
+    const count = Math.max(1, Math.round(item.count * Q.fish));
+    const [x, z] = pickPoint(item.habitat, item.depth);
+    const y = Math.min(-1.5, H(x, z) + item.above);
+    schools.push(new School(scene, sp, {
+      count,
+      home: new THREE.Vector3(x, y, z),
+      spread: item.spread,
+      range: item.range,
+      wander: item.wander,
+      orbit: item.orbit,
+    }, rnd));
+  }
+
+  // 2. Yerleşik / bölgeci canlılar (hem haritada elle yerleştirilenler hem otomatik bölge türleri)
+  // Ayrı ebeveyn grup: editörün applyLayers taramasından etkilenmeden simülasyon/editör geçişini yönetir.
+  const residentsGroup = new THREE.Group();
+  scene.add(residentsGroup);
+  let residents = [];
+  let residentsVisible = true;
+  const buildResidents = () => {
+    for (const r of residents) r.dispose();
+    residents = [];
+    const lrnd = mulberry32(411 + (map.seed || 1));
+    let hasPlacedTurtle = false;
+    for (const o of map.objects) {
+      const sp = RESIDENTS[o.t];
+      if (!sp) continue;
+      if (sp.id === 'caretta') hasPlacedTurtle = true;
+      residents.push(new ResidentActor(residentsGroup, sp, { x: o.x, z: o.z, rot: o.r || 0, scale: o.s || 1, placed: true }, H, lrnd));
+    }
+    // Haritada eksik kalan tipik bölge türlerinden 1-2 doğal bölgeci canlı
+    for (const ar of plan.autoResidents) {
+      const sp = RESIDENTS[ar.species];
+      if (!sp) continue;
+      for (let k = 0; k < ar.count; k++) {
+        const [x, z] = pickPoint(ar.habitat, ar.depth);
+        residents.push(new ResidentActor(residentsGroup, sp, { x, z, rot: lrnd() * Math.PI * 2, scale: 0.85 + lrnd() * 0.35, placed: false }, H, lrnd));
+      }
+    }
+    // Kaplumbağa: harita ayarında açıksa ve elle yerleştirilmediyse 1 Caretta caretta
+    if (map.life?.turtle && !hasPlacedTurtle) {
+      const [x, z] = pickPoint('open', [3, 25]);
+      residents.push(new ResidentActor(residentsGroup, RESIDENTS.caretta, { x, z, rot: lrnd() * Math.PI * 2, scale: 1.0, placed: false }, H, lrnd));
+    }
+    residentsGroup.visible = residentsVisible;
+  };
+  buildResidents();
+
   return {
-    update(dt, t, diver) {
-      for (const s of schools) s.update(dt, t, diver, H);
-      if (turtle) turtle.update(dt, t, diver, H);
+    ecosystem: plan.eco,
+    setResidentsVisible(v) {
+      residentsVisible = !!v;
+      residentsGroup.visible = residentsVisible;
+    },
+    rebuildResidents: buildResidents,
+    update(dt, t, diver, env = {}) {
+      for (const s of schools) s.update(dt, t, diver, H, env);
+      if (residentsVisible) {
+        for (const r of residents) r.update(dt, t, diver, H, env);
+      }
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Gece Biyolüminesansı (Noctiluca scintillans): karanlıkta hareket/paletle parlayan elektrik-mavi planktonlar
+export class Biolum {
+  constructor(scene) {
+    this.N = 700;
+    this.pos = new Float32Array(this.N * 3);
+    this.vel = new Float32Array(this.N * 3);
+    this.age = new Float32Array(this.N);
+    this.life = new Float32Array(this.N);
+    this.size = new Float32Array(this.N);
+    this.alpha = new Float32Array(this.N);
+    this.cursor = 0;
+    const g = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.sizeAttr = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
+    this.alphaAttr = new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.posAttr);
+    g.setAttribute('size', this.sizeAttr);
+    g.setAttribute('alpha', this.alphaAttr);
+    this.uniforms = {
+      uPx: { value: 600 },
+      uTorch: { value: 0 },
+      uStrength: { value: 1 },
+    };
+    const m = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */`
+        attribute float size; attribute float alpha;
+        uniform float uPx; uniform float uTorch; uniform float uStrength;
+        varying float vA;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float d = max(-mv.z, 0.12);
+          gl_PointSize = alpha > 0.002 ? clamp(size * uPx * 0.022 / d, 1.2, 16.0) : 0.0;
+          // Fener açıkken göz kamaşması nedeniyle soluklaşır; fener kapanınca parlak elektrik mavisi parlar
+          float dim = mix(1.0, 0.14, clamp(uTorch, 0.0, 1.0));
+          vA = alpha * dim * uStrength * smoothstep(14.0, 1.8, d) * smoothstep(0.12, 0.45, d);
+        }`,
+      fragmentShader: /* glsl */`
+        varying float vA;
+        void main() {
+          if (vA <= 0.004) discard;
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          if (r > 1.0) discard;
+          float core = smoothstep(0.65, 0.0, r);
+          float halo = pow(1.0 - r, 2.2);
+          vec3 col = mix(vec3(0.08, 0.62, 1.0), vec3(0.55, 0.96, 1.0), core);
+          gl_FragColor = vec4(col * (halo * 0.9 + core * 0.85) * vA, halo * vA);
+        }`,
+    });
+    this.points = new THREE.Points(g, m);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 7;
+    this.points.visible = false;
+    scene.add(this.points);
+  }
+
+  emit(x, y, z, count = 4, spread = 0.7) {
+    for (let k = 0; k < count; k++) {
+      const i = this.cursor; this.cursor = (this.cursor + 1) % this.N;
+      this.pos[i * 3] = x + (Math.random() - 0.5) * spread;
+      this.pos[i * 3 + 1] = Math.min(-0.4, y + (Math.random() - 0.5) * spread * 0.7);
+      this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * spread;
+      this.vel[i * 3] = (Math.random() - 0.5) * 0.16;
+      this.vel[i * 3 + 1] = (Math.random() - 0.5) * 0.08;
+      this.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.16;
+      this.age[i] = 0;
+      this.life[i] = 1.4 + Math.random() * 1.9;
+      this.size[i] = 0.6 + Math.random() * 1.4;
+      this.alpha[i] = 0;
+    }
+  }
+
+  update(dt, active, current) {
+    this.points.visible = !!active;
+    if (!active) return;
+    for (let i = 0; i < this.N; i++) {
+      if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
+      const i3 = i * 3;
+      this.age[i] += dt;
+      const k = this.age[i] / this.life[i];
+      if (k >= 1) { this.life[i] = 0; this.alpha[i] = 0; continue; }
+      this.vel[i3] *= Math.exp(-dt * 1.6);
+      this.vel[i3 + 1] *= Math.exp(-dt * 1.6);
+      this.vel[i3 + 2] *= Math.exp(-dt * 1.6);
+      this.pos[i3] += (this.vel[i3] + current.x * 0.5) * dt;
+      this.pos[i3 + 1] += this.vel[i3 + 1] * dt;
+      this.pos[i3 + 2] += (this.vel[i3 + 2] + current.z * 0.5) * dt;
+      // Hızlı parlayıp yumuşak sönen biyolüminesans eğrisi
+      this.alpha[i] = smoothstep(0, 0.08, k) * Math.pow(1 - k, 1.7);
+    }
+    this.posAttr.needsUpdate = true;
+    this.sizeAttr.needsUpdate = true;
+    this.alphaAttr.needsUpdate = true;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -345,50 +814,35 @@ export class Bubbles {
         void main(){
           if (vA <= 0.004) discard;
           vec2 p = (gl_PointCoord - 0.5) * 2.25;
-          // Küçük kabarcıklar parlak inci noktalar; orta/büyük kabarcıklar yassılaşıp dalgalanan gümüş hava cepleri
           float big = smoothstep(3.5, 11.0, vPx);
           float squash = 1.0 + vFlat * 0.42 * big;
           vec2 q = vec2(p.x / (1.0 + vFlat * 0.14 * big), p.y * squash);
-          // Büyük kabarcığın alt kısmı hafif yassı (mantar başlığı / mercek profili)
           if (q.y > 0.0) q.y *= 1.0 + 0.18 * vFlat * big;
           float ang = atan(q.y, q.x);
           float wob = (sin(ang * 2.0 + uTime * 5.2 + vSeed * 6.28) * 0.055
                     + sin(ang * 3.0 - uTime * 3.9 + vSeed * 11.3) * 0.032) * vFlat * big;
           float r = length(q) + wob;
           if (r > 1.0) discard;
-
-          // Yumuşak kenar anti-aliasing
           float aa = max(0.06, 2.2 / max(vPx, 2.0));
           float mask = 1.0 - smoothstep(1.0 - aa, 1.0, r);
-
-          // Mikro kabarcık modu: parlak, hafif gümüşi küre
           float microRim = smoothstep(0.15, 0.9, r);
           float microSpec = smoothstep(0.55, 0.0, length(q - vec2(-0.22, -0.25)));
           vec3 microCol = uColor * (0.85 + 0.45 * microRim) + vec3(0.45, 0.52, 0.56) * microSpec;
           float microA = (0.38 + 0.48 * microRim + 0.45 * microSpec) * mask;
-
-          // Optik büyük kabarcık: tam iç yansıma (TIR) gümüş halka + kırılan koyu iç göbek + üst güneş hilali + alt kostik parıltı
           float fres = pow(clamp(r, 0.0, 1.0), 2.8);
           float outerRim = smoothstep(0.58, 0.93, r) * mask;
           float innerDark = smoothstep(0.18, 0.68, r) * (1.0 - smoothstep(0.72, 0.94, r));
-
-          // Üst güneş hilali (Snell penceresi yansıması)
           vec2 topC = (q - vec2(-0.14, -0.44)) * vec2(0.85, 2.2);
           float topHl = smoothstep(0.48, 0.05, length(topC)) * smoothstep(0.96, 0.55, r);
-          // İkinci ufak keskin nokta parıltı
           float pinHl = smoothstep(0.24, 0.02, length(q - vec2(-0.28, -0.34)));
-          // Alt kenar iç yansıma hilali
           vec2 botC = (q - vec2(0.08, 0.54)) * vec2(0.75, 2.6);
           float botHl = smoothstep(0.52, 0.08, length(botC)) * smoothstep(0.98, 0.68, r);
-
-          // Gövde rengi: kenarlarda parlak gümüş-turkuaz, içte suyun koyu kırılması
           vec3 darkTint = uColor * 0.24;
           vec3 rimCol = mix(uColor * 1.15, vec3(0.92, 0.98, 1.0), 0.55 + 0.25 * clamp(-q.y, 0.0, 1.0));
           vec3 bigCol = mix(darkTint, rimCol, clamp(fres * 1.1 + outerRim * 0.75, 0.0, 1.0));
           bigCol += vec3(0.95, 0.99, 1.0) * (topHl * 0.75 + pinHl * 0.65);
           bigCol += mix(uColor, vec3(0.8, 0.96, 1.0), 0.45) * botHl * 0.42;
           float bigA = clamp(0.10 + innerDark * 0.22 + outerRim * 0.78 + topHl * 0.65 + pinHl * 0.5 + botHl * 0.35, 0.0, 0.94) * mask;
-
           vec3 col = mix(microCol, bigCol, big);
           float a = mix(microA, bigA, big) * vA;
           gl_FragColor = vec4(col, a);
@@ -423,7 +877,6 @@ export class Bubbles {
       const i3 = i * 3;
       const y = this.pos[i3 + 1];
       const r = Math.min(0.042, this.r0[i] * Math.cbrt(this.P0[i] / ambientPressure(-y)));
-      // Gerçekçi boyut-hız eğrisi: mikro kabarcık ~0.10 m/s, orta ~0.22 m/s, büyük yassı kabarcık ~0.38 m/s
       const vt = r < 0.0025 ? 0.085 + r * 36
         : r < 0.0085 ? 0.175 + (r - 0.0025) * 20
         : Math.min(0.44, 0.295 + (r - 0.0085) * 9.5);
@@ -432,13 +885,11 @@ export class Bubbles {
       this.vel[i3] *= dragH;
       this.vel[i3 + 2] *= dragH;
       this.vel[i3 + 1] += (vt - this.vel[i3 + 1]) * dragV;
-      // Sarmal / zikzak yükselme kararsızlığı (r > 1.5 mm kabarcıklarda)
       const wf = this.wobFreq[i], ph = this.wobPhase[i];
       const wobK = smoothstep(0.0014, 0.006, r);
       const wobAmp = wobK * (0.045 + r * 7.2);
       const wx = Math.sin(a * wf + ph) * wobAmp + Math.sin(a * wf * 0.43 + ph * 2.1) * wobAmp * 0.35;
       const wz = Math.cos(a * wf * 0.82 + ph * 1.3) * wobAmp + Math.cos(a * wf * 0.37 - ph) * wobAmp * 0.35;
-      // Büyük kabarcık yassılaşması + periyodik titreşim
       const baseFlat = smoothstep(0.0032, 0.015, r);
       this.flat[i] = clamp(baseFlat * (0.82 + 0.24 * Math.sin(a * wf * 1.35 + ph)), 0, 1);
 
@@ -447,7 +898,6 @@ export class Bubbles {
       this.pos[i3 + 2] += (this.vel[i3 + 2] + current.z + wz) * dt;
       this.size[i] = r;
 
-      // Büyük kabarcıklar yükselirken zaman zaman arkasından mikro uydu kabarcık bırakır
       if (r > 0.011 && a > 0.25 && a < 8 && Math.random() < dt * 0.45) {
         this.emit(this.pos[i3] + (Math.random() - 0.5) * r * 1.5, this.pos[i3 + 1] - r * 1.2, this.pos[i3 + 2] + (Math.random() - 0.5) * r * 1.5,
           0.0012 + Math.random() * 0.0022, (Math.random() - 0.5) * 0.08, 0.04, (Math.random() - 0.5) * 0.08);

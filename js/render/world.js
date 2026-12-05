@@ -9,6 +9,9 @@ import { heightFn, baseHeight, layerAt, hasFarBoat, OBJECTS as MAP_OBJECTS } fro
 import { surface } from './surfaces.js';
 import { propGeometries } from './props.js';
 import { DAKOTA_COLLIDERS, DAKOTA_WING_BOXES, dakotaGeometries } from './dakota.js';
+import { RESIDENTS } from './species.js';
+import { speciesGeometry } from './fauna-geo.js';
+import { speciesMaterial } from './life.js';
 
 // ---------------------------------------------------------------------------
 // Prosedürel mercan geometrileri (yerel birim boyut)
@@ -286,6 +289,7 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // --- Mercan ve kaya dağılımı ---
   const geos = { ...coralGeometries(rnd), ...propGeometries(rnd) };
+  for (const id of Object.keys(RESIDENTS)) geos[id] = speciesGeometry(id);
   const S = (name, scale, o = {}) => ({ tex: surface(name), scale, ...o });
   const std = (o = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...o });
   const coralMat = patchMaterial(std(), { surface: S('polyp', 4, { normal: 1.2, amount: 0.8 }) });
@@ -313,7 +317,8 @@ export function buildWorld(siteKey, scene, map = null) {
     dakota_engine: dakotaMat, dakota_wing: dakotaMat, dakota_tail: dakotaMat,
     mrope: patchMaterial(std({ roughness: 0.8 })), mbuoy: patchMaterial(std({ roughness: 0.45 })),
   };
-  const NO_SHADOW = new Set(['soft', 'grass', 'algae', 'kelp', 'urchin', 'starfish', 'anemone', 'fanworm', 'cucumber', 'mrope']);
+  for (const id of Object.keys(RESIDENTS)) MATS[id] = speciesMaterial(id, false);
+  const NO_SHADOW = new Set(['soft', 'grass', 'algae', 'kelp', 'urchin', 'starfish', 'anemone', 'fanworm', 'cucumber', 'mrope', 'muren', 'ahtapot', 'aslan', 'iskorpit', 'bocek']);
   const newPlacements = () => Object.fromEntries(Object.keys(geos).map((k) => [k, []]));
   let placements = newPlacements();
 
@@ -398,6 +403,12 @@ export function buildWorld(siteKey, scene, map = null) {
         }
         return;
       }
+      if (RESIDENTS[type]) {
+        const sp = RESIDENTS[type];
+        const y = Math.min(-0.5, heightAt(o.x, o.z) + sp.groundOff * o.s);
+        placements[type].push({ x: o.x, y, z: o.z, s: o.s * sp.size, ry: o.r, rx: 0, rz: 0, q, oi, creature: true });
+        return;
+      }
       const y = heightAt(o.x, o.z) - 0.05 * o.s;
       const rx = type === 'amphora' ? 1.35 + (r() - 0.5) * 0.3 : (r() - 0.5) * 0.15;
       placements[type].push({ x: o.x, y, z: o.z, s: o.s, ry: o.r, rx, rz: (r() - 0.5) * 0.15, q, oi });
@@ -431,9 +442,10 @@ export function buildWorld(siteKey, scene, map = null) {
   // Ağır kaya ve Posidonia gruplarını bölerek kamera ve gölge kamerasının kendi alanlarını elemesine izin ver.
   const tmpM = new THREE.Matrix4(), tq = new THREE.Quaternion(), te = new THREE.Euler(), tv = new THREE.Vector3(), ts = new THREE.Vector3();
   const tcol = new THREE.Color();
-  const wideInstances = new THREE.Group(), tiledInstances = new THREE.Group();
+  const wideInstances = new THREE.Group(), tiledInstances = new THREE.Group(), creatureStatics = new THREE.Group();
   tiledInstances.visible = false;
-  group.add(wideInstances, tiledInstances);
+  creatureStatics.visible = false;
+  group.add(wideInstances, tiledInstances, creatureStatics);
   let instMeshes = [];
   let instanceVersion = 0;
   const buildInstances = () => {
@@ -464,7 +476,7 @@ export function buildWorld(siteKey, scene, map = null) {
           if (tiles.size > 1) batches = [...tiles.values()];
         }
         if (grass && !geo.boundingBox) geo.computeBoundingBox();
-        const pal = (ROCKY.has(type) && ROCK_PAL) || PALETTES[type] || [[1, 1, 1]];
+        const pal = RESIDENTS[type] ? [[1, 1, 1]] : ((ROCKY.has(type) && ROCK_PAL) || PALETTES[type] || [[1, 1, 1]]);
         const ordered = batches ? batches.flat() : sub;
         const merged = new THREE.InstancedMesh(geo, material, ordered.length);
         let maxScale = 0;
@@ -477,7 +489,7 @@ export function buildWorld(siteKey, scene, map = null) {
           merged.setMatrixAt(i, tmpM);
           maxScale = Math.max(maxScale, p.s);
           const c = pal[Math.floor(pr() * pal.length)];
-          const v = 0.85 + pr() * 0.3;
+          const v = RESIDENTS[type] ? 1.0 : 0.85 + pr() * 0.3;
           merged.setColorAt(i, tcol.setRGB(c[0] * v, c[1] * v, c[2] * v));
         });
         const addInstances = (im, parent, indices) => {
@@ -494,7 +506,7 @@ export function buildWorld(siteKey, scene, map = null) {
           instMeshes.push(im);
         };
         const indices = ordered.map((p) => p.oi ?? -1);
-        addInstances(merged, batches ? wideInstances : group, indices);
+        addInstances(merged, RESIDENTS[type] ? creatureStatics : (batches ? wideInstances : group), indices);
         if (!batches) return;
         // Genel görünüm tek çağrıda çizer; dar görüşte parçalar aynı matris/renk dizilerini paylaşır.
         let start = 0;
@@ -734,7 +746,7 @@ export function buildWorld(siteKey, scene, map = null) {
       buildShells();
     },
     /** Editörde tıklanabilir nesne örnekleri (userData.oi: örnek → map.objects indeksi) */
-    objectMeshes() { return instMeshes.filter((m) => m.parent.visible && m.userData.oi?.some((v) => v >= 0)); },
+    objectMeshes() { return instMeshes.filter((m) => m.visible && m.parent.visible && m.userData.oi?.some((v) => v >= 0)); },
     setBoat(x, z, yaw) {
       boatPos.set(x, 0, z); boatYaw = yaw;
       boat.position.x = x; boat.position.z = z;
@@ -754,6 +766,7 @@ export function buildWorld(siteKey, scene, map = null) {
   return {
     group, heightAt, rockAt, collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
     setTiledInstances(enabled) { tiledInstances.visible = enabled; wideInstances.visible = !enabled; },
+    setCreatureStaticsVisible(enabled) { creatureStatics.visible = !!enabled; },
     get lineBottom() { return lineBottom; }, edit, size: SIZE, map,
     // Tekne kıçındaki dalış platformu (dünya uzayı) ve bakış yönü
     deckPose() {

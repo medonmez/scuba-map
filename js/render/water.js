@@ -87,14 +87,14 @@ export function patchMaterial(mat, opts = {}) {
         diffuseColor.rgb *= 0.68 + 0.64 * dn;
       }`);
     }
-    if (opts.sway || opts.fish || opts.fade) {
+    if (opts.sway || opts.fish || opts.ray || opts.moray || opts.fade) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uwTime;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 uwIp = instanceMatrix[3].xyz;
         #else
-          vec3 uwIp = vec3(0.0);
+          vec3 uwIp = modelMatrix[3].xyz;
         #endif
         float uwPh = uwIp.x * 0.73 + uwIp.z * 1.31 + uwIp.y * 0.37;
         ${opts.fade ? `
@@ -111,11 +111,19 @@ export function patchMaterial(mat, opts = {}) {
         ` : ''}
         ${opts.fish ? `
           float uwTail = clamp(0.35 - position.z, 0.0, 1.4);
-          transformed.x += sin(uwTime * ${opts.fish.toFixed(2)} + uwPh * 5.0 - position.z * 4.0) * 0.11 * uwTail * uwTail;
+          transformed.x += sin(uwTime * ${opts.fish.toFixed(2)} + uwPh * 5.0 - position.z * 4.5) * 0.105 * uwTail * uwTail;
+        ` : ''}
+        ${opts.ray ? `
+          float uwWing = smoothstep(0.08, 0.44, abs(position.x));
+          transformed.y += sin(uwTime * ${opts.ray.toFixed(2)} + uwPh * 4.0 - position.z * 5.5) * 0.095 * uwWing;
+        ` : ''}
+        ${opts.moray ? `
+          float uwBody = clamp(0.45 - position.z, 0.0, 1.1);
+          transformed.x += sin(uwTime * ${opts.moray.toFixed(2)} + uwPh * 4.0 - position.z * 6.5) * 0.085 * uwBody;
         ` : ''}`);
     }
   };
-  mat.customProgramCacheKey = () => 'uw' + (opts.sway || 0) + '_' + (opts.fish || 0) + '_' + (opts.fade || '') + (opts.detail ? 'd' : '')
+  mat.customProgramCacheKey = () => 'uw' + (opts.sway || 0) + '_' + (opts.fish || 0) + '_' + (opts.ray || 0) + '_' + (opts.moray || 0) + '_' + (opts.fade || '') + (opts.detail ? 'd' : '')
     + (opts.ground ? 'G' : '') + (opts.surface ? 'S' : '') + (opts.shell ? 'H' : '');
   return mat;
 }

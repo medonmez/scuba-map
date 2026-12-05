@@ -305,8 +305,8 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
-    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), balık yoğunluğu (fish 0..3), kaplumbağa, uzakta demirli süs teknesi (far_boat).',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
+    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), canlı ayarları (fish 0..3, turtle, ecosystem auto|kas|bodrum|ibrice, invasives, biolum 0..2), uzakta demirli süs teknesi (far_boat).',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, fish: { type: 'number' }, turtle: { type: 'boolean' }, ecosystem: { type: 'string', enum: ['auto', 'kas', 'bodrum', 'ibrice'], description: 'Bölgesel canlı ekosistemi (varsayılan auto: haritanın bölgesine göre)' }, invasives: { type: 'boolean', description: 'İstilacı Lessepsiyen türler (aslan, balon, sokar, külah) açık mı' }, biolum: { type: 'number', description: 'Gece biyolüminesans yoğunluğu (0..2)' }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
   },
   {
     name: 'render_preview',
@@ -583,6 +583,9 @@ const HANDLERS = {
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
     if (a.fish !== undefined) m.life.fish = a.fish;
     if (a.turtle !== undefined) m.life.turtle = a.turtle;
+    if (a.ecosystem !== undefined) m.life.ecosystem = a.ecosystem;
+    if (a.invasives !== undefined) m.life.invasives = !!a.invasives;
+    if (a.biolum !== undefined) m.life.biolum = a.biolum;
     if (a.far_boat !== undefined) m.farBoat = !!a.far_boat;
     if (a.official !== undefined) m.official = !!a.official;
     store(m);

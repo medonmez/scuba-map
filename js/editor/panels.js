@@ -200,7 +200,13 @@ export function createPanels(ctx) {
         <p class="ed-note">Dosya: <code>maps/${esc(map.id)}.json</code></p>`
         + sec('Zemin görünümü') + `<div class="ed-lbl">Kaya tonu</div>` + chips('rockTone', Object.entries(M.ROCK_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.rockTone)
         + sl('detail', 'Zemin ayrıntısı', 0, 2, 0.1, map.terrain.detail, 'Kum dalgacıkları ve kaya pürüzü')
-        + sec('Canlılar') + sl('fish', 'Balık yoğunluğu', 0, 3, 0.1, map.life.fish) + toggle('turtle', 'Kaplumbağa', map.life.turtle) + toggle('farBoat', 'Uzakta demirli tekne (süs)', M.hasFarBoat(map))
+        + sec('Canlılar')
+        + `<div class="ed-lbl">Ekosistem profili</div>` + chips('ecosystem', [['auto', 'Otomatik', 'Haritanın bölgesine göre tür seçer'], ['kas', 'Kaş', 'Akdeniz · sıcak su & yoğun istilacı'], ['bodrum', 'Bodrum', 'Ege · resif, batık ve pelajik'], ['ibrice', 'İbrice', 'Saros · Kuzey Ege, böcek & kalamar']], map.life.ecosystem || 'auto', 2)
+        + sl('fish', 'Balık yoğunluğu', 0, 3, 0.1, map.life.fish)
+        + toggle('invasives', 'İstilacı türler (aslan, balon, sokar)', map.life.invasives !== false)
+        + toggle('turtle', 'Kaplumbağa (Caretta caretta)', map.life.turtle)
+        + sl('biolum', 'Gece biyolüminesans', 0, 2, 0.1, map.life.biolum ?? 1, 'Gece dalışında fener kapalıyken parlayan plankton yoğunluğu')
+        + toggle('farBoat', 'Uzakta demirli tekne (süs)', M.hasFarBoat(map))
         + sec('Özet') + `<dl class="ed-stats"><dt>Derinlik</dt><dd>${st.minDepth} – ${st.maxDepth} m</dd><dt>Ortalama</dt><dd>${st.meanDepth} m</dd><dt>Kaya</dt><dd>%${st.rockPct}</dd><dt>Posidonia</dt><dd>%${st.seagrassPct}</dd><dt>Nesne</dt><dd>${st.objectTotal}</dd></dl>`
         + (v.issues.length ? `<ul class="ed-issues">${v.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : note('Harita oynanabilir görünüyor.', 'ok'));
     } else if (tool === 'measure') {

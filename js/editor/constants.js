@@ -105,7 +105,7 @@ export const BRUSH_TOOLS = [...SCULPT, ...PAINT, 'scatter', 'erase', 'ramp'];
 export const ANCHOR_TOOLS = ['pin', 'contour'];
 export const LINE_TOOLS = ['contour', 'carve', 'line'];
 export const PANEL_ONLY = ['water', 'info', 'ref'];
-export const MIX_LABELS = { coral_mix: 'Mercan karışık', reef_mix: 'Resif karışık', med_mix: 'Akdeniz kayalığı', med_life: 'Akdeniz canlıları', rubble: 'Kaya döküntüsü' };
+export const MIX_LABELS = { coral_mix: 'Mercan karışık', reef_mix: 'Resif karışık', med_mix: 'Akdeniz kayalığı', med_life: 'Akdeniz canlıları', kas_fauna: 'Kaş canlıları', bodrum_fauna: 'Bodrum canlıları', saros_fauna: 'Saros canlıları', rubble: 'Kaya döküntüsü' };
 export const CONTOUR_PRESETS = [1, 2, 3, 5, 10];
 export const LAYERS = [
   ['objects', 'Nesneler', 'Kayalar, mercanlar, yapılar'],
@@ -149,7 +149,7 @@ export const FMT = {
   density: (v) => `${(+v).toFixed(1)} / 100 m²`, scaleMul: (v) => `×${(+v).toFixed(2)}`,
   visibility: (v) => `${v} m`, speed: (v) => `${(+v).toFixed(2)} m/s`,
   heading: (v) => `${v}° ${compass(v)}`, surge: (v) => (+v).toFixed(2), waves: (v) => (+v).toFixed(2), sunElev: (v) => `${v}°`, sunAz: (v) => `${v}° ${compass(v)}`,
-  particles: (v) => (+v).toFixed(1), fish: (v) => `×${(+v).toFixed(1)}`, detail: (v) => `×${(+v).toFixed(1)}`, boatHeading: (v) => `${v}° ${compass(v)}`, entryHeading: (v) => `${v}° ${compass(v)}`,
+  particles: (v) => (+v).toFixed(1), fish: (v) => `×${(+v).toFixed(1)}`, biolum: (v) => `×${(+v).toFixed(1)}`, detail: (v) => `×${(+v).toFixed(1)}`, boatHeading: (v) => `${v}° ${compass(v)}`, entryHeading: (v) => `${v}° ${compass(v)}`,
   refOpacity: (v) => `%${Math.round(v * 100)}`, refSize: (v) => `${(+v).toFixed(0)} m`, refX: (v) => `${(+v).toFixed(1)} m`, refZ: (v) => `${(+v).toFixed(1)} m`, refRot: (v) => `${(+v).toFixed(1)}°`,
   cropSize: (v) => `${(+v).toFixed(0)} × ${(+v).toFixed(0)} m`, cropX: (v) => `${+v > 0 ? '+' : ''}${(+v).toFixed(0)} m`, cropZ: (v) => `${+v > 0 ? '+' : ''}${(+v).toFixed(0)} m`,
 };
