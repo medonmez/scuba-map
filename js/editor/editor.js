@@ -16,6 +16,8 @@ import { createRefImage } from './ref-image.js';
 import { createTouchController } from './touch.js';
 import { createPanels } from './panels.js';
 import { createWelcome } from './welcome.js';
+import { createBriefingTour } from './briefing.js';
+import { openBriefingCardModal } from './briefing-card.js';
 
 export function createEditor(engine) {
   const { camera, canvas } = engine;
@@ -158,10 +160,22 @@ export function createEditor(engine) {
     getUnlockPw: () => unlockPw, setUnlockPw: (v) => { unlockPw = v; },
     load: (m, s) => load(m, s), setMeta: () => setMeta(), toast, modal: (h, b, c) => modal(h, b, c),
     passwordModal: (o, cb) => passwordModal(o, cb), checkServer: () => checkServer(), groupMaps: (l) => groupMaps(l),
-    closeMenu: () => closeMenu(), openById: (id) => openById(id), downloadMap: (m) => downloadMap(m),
+    closeMenu: () => closeMenu(), openById: (id, opts) => openById(id, opts), downloadMap: (m) => downloadMap(m),
     uniqueId: (n) => uniqueId(n), shortcutsDialog: () => panels.shortcutsDialog(),
+    openBriefingCard: (m) => openBriefingCardModal(m, { modal, toast }),
   });
   const { pushRecent, writeDraft, clearDraft, restoreDraft, cardMenu, ctxAction, deleteFlow, renderWelcome, showOnboarding } = welcome;
+
+  const briefing = createBriefingTour({
+    camera, canvas, brush, layers,
+    getRoot: () => root, getControls: () => controls, getMap: () => map, getWorld: () => world,
+    getView: () => view, setView: (v) => { view = v; }, applyView: () => applyView(),
+    applyLayers: () => applyLayers(), updateNavUi: () => updateNavUi(), miniDirty: (f) => miniDirty(f),
+    setControlsEnabled: (on) => { if (controls) controls.enabled = on; },
+    exitModesBeforeBriefing: () => { if (diverPrev) exitDiver(); if (fly) exitFly(); closeDrawers(); closeMenu(); },
+    openBriefingCard: () => openBriefingCardModal(map, { modal, toast }),
+    toast,
+  });
 
   const panels = createPanels({
     engine, brush, layers, cropCfg, undo, redo, refImg, touch, welcome,
@@ -207,6 +221,8 @@ export function createEditor(engine) {
         <button class="ed-ico" data-act="frame" title="Haritayı ortala (F)">${ico(ICON.frame)}</button>
         <button class="ed-ico" data-act="fly" id="edFlyBtn" title="Uçuş modu (G): sağ tık basılı bak, WASD ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri">${ico(ICON.fly)}</button>
         <button class="ed-ico" data-act="diver" id="edDiverBtn" title="Su altı bakışı (H): imlecin altındaki noktaya dalgıç gözüyle in, oyundaki ışık ve renklerle etrafa bak">${ico(ICON.diver)}</button>
+        <button class="ed-ico" data-act="briefTour" id="edBriefBtn" title="Brifing turu: rota boyunca otomatik su altı ve üstten tur">${ico(ICON.briefTour)}</button>
+        <button class="ed-ico" data-act="briefCard" id="edCardBtn" title="Brifing kartı: tek sayfa PNG indir / paylaş / PDF yazdır">${ico(ICON.briefCard)}</button>
         <button class="ed-ico" data-act="mini" id="edMiniBtn" title="Mini harita (N)">${ico(ICON.mini)}</button>
         <div class="ed-dd"><button class="ed-ico" data-pop="edLayers" title="Katmanlar: nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı geçici gizle">${ico(ICON.layers)}</button><div class="ed-pop ed-menu hidden" id="edLayers" role="menu"></div></div>
         </span>
@@ -225,6 +241,9 @@ export function createEditor(engine) {
             <button role="menuitem" data-act="open"><b>Haritalar…</b><small>Resmî haritaları ve Çalışmalarım'ı aç ya da sil</small></button>
             <button role="menuitem" data-act="saveas"><b>Kopyasını kaydet…</b><small>Yeni adla Çalışmalarım'a ayrı bir harita olarak sakla</small></button>
             <button role="menuitem" data-act="publish"><b>Resmî haritalara ekle…</b><small>Bu çalışmayı bölgenin resmî haritası yap (ana şifre)</small></button>
+            <div class="ed-msep">Dalış brifingi</div>
+            <button role="menuitem" data-act="briefTour"><b>Brifing turu</b><small>Rota boyunca su altı ve üstten otomatik tur</small></button>
+            <button role="menuitem" data-act="briefCard"><b>Brifing kartı (PNG / PDF)</b><small>Tek sayfa harita, derinlik kesiti ve rota tablosu</small></button>
             <div class="ed-msep">Dosya olarak taşı</div>
             <button role="menuitem" data-act="export"><b>Bilgisayara indir (.json)</b><small>Yedek almak ya da başkasıyla paylaşmak için</small></button>
             <button role="menuitem" data-act="import"><b>Bilgisayardan yükle (.json)</b><small>İndirilmiş bir harita dosyasını editörde aç</small></button>
@@ -238,6 +257,9 @@ export function createEditor(engine) {
             <button role="menuitem" data-pop="edLayers"><b>Katmanlar</b><small>Nesneleri, Posidonia'yı, balıkları geçici gizle</small></button>
             <button role="menuitem" data-pop="edContourPop"><b>Eş derinlik çizgileri</b><small>Kontur aralığı ve derinlik rakamları</small></button>
             <button role="menuitem" data-pop="edHist"><b>Geçmiş</b><small>Adımlar listesi, birine dokununca oraya dön</small></button>
+            <div class="ed-msep">Brifing</div>
+            <button role="menuitem" data-act="briefTour"><b>Brifing turu</b><small>Rota boyunca su altı / üstten tur</small></button>
+            <button role="menuitem" data-act="briefCard"><b>Brifing kartı</b><small>PNG indir, paylaş ya da PDF yazdır</small></button>
             <div class="ed-msep">Kamera</div>
             <button role="menuitem" data-act="frame"><b>Haritayı ortala</b></button>
             <button role="menuitem" data-act="fly"><b>Uçuş modu</b></button>
@@ -292,6 +314,7 @@ export function createEditor(engine) {
       <button class="ed-minishow ed-monly" data-act="mini" title="Mini haritayı göster" aria-label="Mini haritayı göster">${ico(ICON.mini)}</button>
       <div class="ed-depthchip ed-monly" id="edDepthChip" aria-live="off"><b></b><small></small></div>
       <div class="ed-flyhud hidden" id="edFlyHud"></div>
+      <div class="ed-brief hidden" id="edBrief" role="region" aria-label="Dalış brifingi turu"></div>
       <div class="ed-ask hidden" id="edAsk"><label for="edAskIn">Derinlik</label><input id="edAskIn" type="number" step="0.5" min="-5" max="400"><span>m</span><small>Enter: tamam · Esc: vazgeç</small></div>
       <section class="ed-welcome hidden" id="edWelcome" aria-label="Başlangıç"></section>
       <div class="ed-modal hidden" id="edModal"></div>
@@ -576,14 +599,15 @@ export function createEditor(engine) {
     if (!root) return;
     $('#edFlyBtn', root).classList.toggle('on', fly && !diverPrev);
     $('#edDiverBtn', root).classList.toggle('on', !!diverPrev);
+    $('#edBriefBtn', root)?.classList.toggle('on', briefing.active);
     $('#edMiniBtn', root).classList.toggle('on', brush.mini);
     $('#edMini', root).classList.toggle('hidden', !brush.mini);
     const hud = $('#edFlyHud', root);
-    hud.classList.toggle('hidden', !fly || isMobile);
+    hud.classList.toggle('hidden', !fly || isMobile || briefing.active);
     root.classList.toggle('ed-flying', fly);
     root.classList.toggle('ed-mini-off', !brush.mini);
     if (!fly && joy.fast) { joy.fast = false; $('.ed-joy-fast', root)?.classList.remove('on'); }
-    $('#edJoy', root).classList.toggle('hidden', !fly);
+    $('#edJoy', root).classList.toggle('hidden', !fly || briefing.active);
     hud.innerHTML = diverPrev ? '<b>Su altı bakışı</b> WASD yüz · Q/E alçal/yüksel · sağ tık bak · Shift hızlı · <kbd>H</kbd> çık'
       : '<b>Uçuş</b> WASD ilerle · Q/E alçal/yüksel · sağ tık bak · tekerlek ileri/geri · Shift hızlı · <kbd>G</kbd> çık';
   }
@@ -1586,7 +1610,7 @@ export function createEditor(engine) {
 
   // Eylemler: düğmeler, komut paleti ve kısayollar aynı yerden çalışır
   function doAct(act, b = null) {
-    const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
+    const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'briefTour', 'briefCard', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
     if (!map && MAP_ACTS.has(act)) return;
     if (isMobile && (act === 'test' || act === 'menu')) return;   // mobilde simülasyon yok
     switch (act) {
@@ -1609,6 +1633,8 @@ export function createEditor(engine) {
       case 'top': return topView();
       case 'fly': return toggleFly();
       case 'diver': return diverPrev ? exitDiver() : enterDiver();
+      case 'briefTour': return briefing.active ? briefing.stop() : briefing.start();
+      case 'briefCard': return openBriefingCardModal(map, { modal, toast });
       case 'mini': brush.mini = !brush.mini; savePrefs(); updateNavUi(); return miniDirty(true);
       case 'frame': return frameCamera();
       case 'undo': return doUndo(false);
@@ -1865,11 +1891,16 @@ export function createEditor(engine) {
     };
   }
 
-  async function openById(id) {
+  async function openById(id, { startBriefing = false } = {}) {
     const go = async () => {
-      try { const m = await engine.loadMap(id); $('#edModal', root).classList.add('hidden'); load(m, true); } catch (err) { toast(err.message, 'bad'); }
+      try {
+        const m = await engine.loadMap(id);
+        $('#edModal', root).classList.add('hidden');
+        load(m, true, { skipOnboarding: startBriefing });
+        if (startBriefing) briefing.start();
+      } catch (err) { toast(err.message, 'bad'); }
     };
-    return map && map.id !== id ? confirmLeave(go) : map ? undefined : go();
+    return map && map.id !== id ? confirmLeave(go) : map ? (startBriefing ? briefing.start() : undefined) : go();
   }
 
   async function openDialog() {
@@ -1955,6 +1986,7 @@ export function createEditor(engine) {
   }
 
   function showWelcome() {
+    if (briefing.active) briefing.stop();
     if (diverPrev) exitDiver();
     if (fly) exitFly();
     map = null; world = null;
@@ -1976,7 +2008,8 @@ export function createEditor(engine) {
   }
   function closeMap() { showWelcome(); }
 
-  function load(m, saved = true) {
+  function load(m, saved = true, { skipOnboarding = false } = {}) {
+    if (briefing.active) briefing.stop();
     map = m; onDisk = saved; dirty = false;
     view = 'depth';   // harita her açılışta Derinlik görünümünde başlar
     root.classList.remove('ed-nomap');
@@ -1998,7 +2031,7 @@ export function createEditor(engine) {
     updateUndoUi();
     renderPanel();
     restoreRef();
-    setTimeout(() => { if (active && map) showOnboarding(false); }, 180);
+    if (!skipOnboarding) setTimeout(() => { if (active && map && !briefing.active) showOnboarding(false); }, 180);
   }
 
   // ------------------------------------------------------------------ yaşam döngüsü
@@ -2044,6 +2077,7 @@ export function createEditor(engine) {
 
   function close() {
     if (!active) return;
+    if (briefing.active) briefing.stop();
     active = false;
     camSave = map && !diverPrev && !fly && controls ? { pos: camera.position.clone(), target: controls.target.clone() } : null;
     cancelDrag(); painting = false; boatDrag = null; cropDrag = null; spacePan = false; held.clear();
@@ -2083,7 +2117,7 @@ export function createEditor(engine) {
     }
     const mod = e.ctrlKey || e.metaKey;
     const md = $('#edModal', root), modalOpen = !md.classList.contains('hidden');
-    if (e.code === 'Space' && !mod && !modalOpen && map && !fly) {
+    if (e.code === 'Space' && !mod && !modalOpen && map && !fly && !briefing.active) {
       e.preventDefault();
       if (!spacePan) { spacePan = true; syncOrbitButtons(); }
       return true;
@@ -2108,7 +2142,8 @@ export function createEditor(engine) {
     if (mod) return true;
     if (modalOpen) { if (e.code === 'Escape') md.classList.add('hidden'); return true; }
     if (e.code === 'Escape') {
-      if (diverPrev) exitDiver();
+      if (briefing.active) briefing.stop();
+      else if (diverPrev) exitDiver();
       else if (fly) exitFly();
       else if (tool === 'select' && sel.size) { sel.clear(); renderPanel(); }
       else if (!cancelDrag()) {
@@ -2143,6 +2178,7 @@ export function createEditor(engine) {
       if (e.key === '-' || e.key === '_') { selTransform(0, 0.9); return true; }
       if (e.key === '=' || e.key === '+') { selTransform(0, 1.1); return true; }
     }
+    if (briefing.active && briefing.handleKey(e)) return true;
     held.add(e.code);
     if (fly && (e.code === 'KeyQ' || e.code === 'KeyE')) return true;   // uçuşta alçal/yüksel
     if (e.code === 'KeyG' && !e.repeat) { toggleFly(); return true; }
@@ -2174,6 +2210,15 @@ export function createEditor(engine) {
   let lastPending = false;
   function update(dt) {
     if (!active || !world) return;
+    if (briefing.active) {
+      briefing.update(dt);
+      drawMiniOverlay();
+      updateGuides();
+      updateNorth();
+      updateScale();
+      if (appliedInstanceVersion !== world.edit.instanceVersion) applyLayers();
+      return;
+    }
     if (fly) flyStep(dt);
     // WASD: hedef + kamera zemin düzleminde kayar
     const mv = fly ? new THREE.Vector3() : new THREE.Vector3((held.has('KeyD') ? 1 : 0) - (held.has('KeyA') ? 1 : 0), 0, (held.has('KeyS') ? 1 : 0) - (held.has('KeyW') ? 1 : 0));
@@ -2253,9 +2298,9 @@ export function createEditor(engine) {
     rebuildScene() { if (map && world) rebuild(); },
     get active() { return active; },
     get view() { return view; },
-    get diverEye() { return !!diverPrev; },
+    get diverEye() { return !!diverPrev || briefing.isUnderwater; },
     get showSurface() { return layers.surface; },
-    get focus() { return controls ? controls.target : camera.position; },
+    get focus() { return briefing.active ? briefing.focus : controls ? controls.target : camera.position; },
     get map() { return map; },
   };
 }

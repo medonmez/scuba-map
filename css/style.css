@@ -667,8 +667,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .ew-card:hover .ew-more, .ew-more:focus-visible { opacity: 1; }
 .ew-more:hover { background: var(--e-bg3); }
 
-@media (max-width: 1400px) { #editor { --ed-right: 300px; } .ed-meta { display: none; } .ed-cmd { width: 150px; } }
-@media (max-width: 1220px) {
+@media (max-width: 1440px) { #editor { --ed-right: 300px; } .ed-meta { display: none; } .ed-cmd { width: 130px; } }
+@media (max-width: 1340px) {
   #editor { --ed-left: 152px; --ed-right: 280px; }
   .ed-cmd span, .ed-cmd kbd { display: none; } .ed-cmd { width: auto; }
   .ed-close { padding: 0 8px; font-size: 0; gap: 0; } .ed-close svg { width: 15px; height: 15px; }
@@ -856,3 +856,71 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .ed-depthchip b { font: 600 22px/1.1 "Barlow Condensed", var(--ui); color: #fff; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .ed-depthchip small { font: 500 11px var(--ui); color: var(--e-tx2); }
 .is-mobile #editor.ed-flying:not(.ed-nomap) .ed-depthchip { display: flex; }
+
+/* ------------------------------------------------------------------ DALIŞ BRİFİNGİ TURU + KART */
+.is-mobile .ed-top .ed-icos [data-act="briefCard"] { display: none; }
+#editor.ed-briefing { --ed-left: 0px; --ed-right: 0px; }
+#editor.ed-briefing .ed-tools, #editor.ed-briefing .ed-panel, #editor.ed-briefing .ed-drawer-tab,
+#editor.ed-briefing .ed-tiltbar, #editor.ed-briefing .ed-applybar, #editor.ed-briefing .ed-status { display: none; }
+#editor.ed-briefing .ed-mini { left: max(12px, var(--sa-l, 0px)); top: calc(var(--ed-top) + 60px); bottom: auto; width: 148px; height: 148px; }
+.is-mobile #editor.ed-briefing .ed-mini { width: 118px; height: 118px; }
+
+#editor .ed-brief {
+  position: absolute; left: 50%; bottom: max(14px, var(--sa-b, 0px)); transform: translateX(-50%); z-index: 8;
+  width: min(740px, calc(100vw - 24px - var(--sa-l, 0px) - var(--sa-r, 0px)));
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px;
+  background: rgba(18, 23, 28, .88); color: var(--e-tx);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .1);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+#editor .ed-brief.hidden { display: none; }
+.ed-br-head { display: flex; align-items: center; gap: 12px; }
+.ed-br-badge { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--e-accbg); color: var(--e-acctx); font: 700 13px/1.1 "Barlow Condensed", var(--ui); letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.ed-br-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ed-br-title b { font: 600 15px/1.2 var(--ui); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-br-title small { font: 500 12px/1.1 var(--ui); color: var(--e-tx3); font-variant-numeric: tabular-nums; }
+.ed-br-metrics { flex: none; display: flex; gap: 14px; }
+.ed-br-m { display: flex; flex-direction: column; align-items: flex-end; }
+.ed-br-m small { font: 600 10.5px/1 var(--ui); text-transform: uppercase; letter-spacing: .05em; color: var(--e-tx3); }
+.ed-br-m b { font: 700 16px/1.2 "Barlow Condensed", var(--ui); color: #78e8f5; font-variant-numeric: tabular-nums; }
+
+.ed-br-track { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.ed-br-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.ed-br-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #5fe0f0, #ff9d3d); transition: width .12s linear; }
+.ed-br-stops { display: flex; align-items: center; gap: 4px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.ed-br-stops::-webkit-scrollbar { display: none; }
+.ed-br-dot { flex: 1 0 26px; max-width: 44px; height: 26px; border-radius: 7px; background: rgba(255, 255, 255, .06); color: var(--e-tx3); font: 700 12px/1 "Barlow Condensed", var(--ui); display: grid; place-items: center; transition: background .12s, color .12s; }
+.ed-br-dot:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.ed-br-dot.done { background: rgba(95, 224, 240, .14); color: #9eeaf4; }
+.ed-br-dot.on { background: #ff9d3d; color: #12161a; }
+
+.ed-br-ctrls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ed-br-grp { display: flex; align-items: center; gap: 6px; }
+.ed-br-play { min-width: 96px; justify-content: center; }
+.ed-br-ctrls button { height: 34px; }
+.ed-br-ctrls .ed-ico { width: 34px; }
+.is-mobile .ed-br-ctrls button { height: 40px; }
+.is-mobile .ed-br-ctrls .ed-ico { width: 40px; }
+.is-mobile .ed-br-dot { height: 32px; flex-basis: 32px; font-size: 13px; }
+.is-mobile #editor .ed-brief { padding: 10px 12px; gap: 8px; }
+.is-mobile .ed-br-metrics { gap: 10px; }
+.is-mobile .ed-br-m b { font-size: 14px; }
+
+/* Brifing Kartı önizleme modalı */
+.ed-dialog.ed-bc-modal { width: min(980px, calc(100vw - 28px)); max-width: none; }
+.ed-bc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.ed-bc-head h3 { margin: 0; }
+.ed-bc-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--e-tx3); }
+.ed-bc-preview { border-radius: 10px; overflow: hidden; background: #0c151d; box-shadow: inset 0 0 0 1px var(--e-line2); max-height: 62vh; display: grid; place-items: center; }
+.ed-bc-preview img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; }
+.ed-bc-acts { margin-top: 14px; flex-wrap: wrap; }
+.ed-bc-acts button { display: inline-flex; align-items: center; gap: 6px; }
+.ed-bc-acts svg { width: 15px; height: 15px; }
+
+/* CSP-uyumlu tam sayfa A4 yatay yazdırma (PDF) */
+.ed-print-sheet { display: none; }
+@media print {
+  @page { size: landscape; margin: 0; }
+  body > *:not(.ed-print-sheet) { display: none !important; }
+  .ed-print-sheet { display: block !important; width: 100vw; height: 100vh; object-fit: contain; margin: 0; padding: 0; }
+}

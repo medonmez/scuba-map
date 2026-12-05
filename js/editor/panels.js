@@ -395,6 +395,8 @@ export function createPanels(ctx) {
       add('Dosya', 'Bilgisayara indir (.json)', ctx.exportMap);
       add('Dosya', 'Haritayı kapat', () => ctx.confirmLeave(ctx.closeMap));
       if (!isMobile) add('Dalış', 'Dalışı dene', () => ctx.doAct('test'));
+      add('Brifing', 'Brifing turu (su altı / üstten)', () => ctx.doAct('briefTour'));
+      add('Brifing', 'Brifing kartı (PNG / PDF)', () => ctx.doAct('briefCard'));
       for (const t of ALL_TOOLS) add('Araç', t.label, () => ctx.setTool(t.id), t.key);
       for (const [v, l] of [['depth', 'Derinlik'], ['clear', 'Net'], ['natural', 'Doğal']]) add('Görünüm', l, () => { ctx.setView(v); ctx.applyView(); });
       for (const s of CONTOUR_PRESETS) add('Kontur', `Kontur aralığı: ${s} m`, () => { ctx.setView('depth'); ctx.setContourStep(s); ctx.applyView(); });
@@ -465,7 +467,7 @@ export function createPanels(ctx) {
       <div><h4>Kamera</h4>${rows([['Boşluk (basılı)', 'Geçici El (Gez) aracı'], ['Sol-tık (El aracı)', 'Haritayı kaydır'], ['Sağ-tık', 'Döndür (basılı sürükle)'], ['Orta-tık W A S D', 'Kaydır'], ['Tekerlek', 'Yakınlaş / uzaklaş'], ['T', 'Üstten bak'], ['F', 'Haritayı ortala'], ['G', 'Uçuş modu'], ['H', 'Su altı bakışı'], ['Q E', 'Uçuşta alçal / yüksel'], ['N', 'Mini harita'], ['Tab', 'Görünüm: Derinlik → Doğal → Net']])}
         <h4>Düzenleme</h4>${rows([[`${MOD}Z`, 'Geri al'], [`${MOD}⇧Z`, 'Yinele'], [`${MOD}S`, 'Kaydet'], ['[ ]', 'Fırça boyutu (Shift+tekerlek de olur)'], ['Alt-tık', 'Düzle: hedef derinliği seç · iğne: sil'], ['Enter', 'Çizgiyi / işaretleri uygula'], ['⌫', 'Son noktayı ya da seçimi sil'], ['Esc', 'İptal / seçimi bırak']])}
         <h4>Seçim</h4>${rows([[`${MOD}C ${MOD}V`, 'Kopyala / yapıştır'], [`${MOD}D`, 'Çoğalt'], [`${MOD}A`, 'Hepsini seç'], [', .', 'Döndür (Shift ile 5°)'], ['- =', 'Küçült / büyüt']])}
-        <h4>Genel</h4>${rows([[`${MOD}K`, 'Komut paleti'], [`${MOD}O`, 'Haritalar'], ['?', 'Bu pencere']])}</div>
+        <h4>Genel</h4>${rows([[`${MOD}K`, 'Komut paleti'], [`${MOD}O`, 'Haritalar'], ['?', 'Bu pencere'], ['Boşluk / ← →', 'Brifing turunda oynat / durak atla']])}</div>
     </div><div class="ed-actions"><button class="ed-btn" data-close>Kapat</button></div>`, () => {}, 'wide');
   }
 

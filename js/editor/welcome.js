@@ -47,7 +47,11 @@ export function createWelcome(ctx) {
     const root = ctx.getRoot();
     const m = ctx.getMapList().find((x) => x.id === id), ctxEl = $('#edCtx', root);
     if (!m) return;
-    ctxEl.innerHTML = `<button data-ctx="open" data-id="${esc(id)}">Aç</button><button data-ctx="copy" data-id="${esc(id)}">Kopyasını oluştur</button>`
+    ctxEl.innerHTML = `<button data-ctx="open" data-id="${esc(id)}">Aç</button>`
+      + `<button data-ctx="briefTour" data-id="${esc(id)}">Brifing turu</button>`
+      + `<button data-ctx="briefCard" data-id="${esc(id)}">Brifing kartı (PNG / PDF)</button>`
+      + `<div class="ed-msep"></div>`
+      + `<button data-ctx="copy" data-id="${esc(id)}">Kopyasını oluştur</button>`
       + `<button data-ctx="export" data-id="${esc(id)}">Bilgisayara indir (.json)</button>`
       + (ctx.engine.staticHosting && m.official ? '' : `<div class="ed-msep"></div><button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`);
     ctxEl.classList.remove('hidden');
@@ -60,8 +64,10 @@ export function createWelcome(ctx) {
     ctx.closeMenu();
     const meta = ctx.getMapList().find((x) => x.id === id);
     if (a === 'open') return ctx.openById(id);
+    if (a === 'briefTour') return ctx.openById(id, { startBriefing: true });
     try {
       const src = await ctx.engine.getMap(id);
+      if (a === 'briefCard') return ctx.openBriefingCard(src);
       if (a === 'export') return ctx.downloadMap(src);
       if (a === 'copy') {
         const m = M.decode(M.encode(src));
