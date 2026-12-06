@@ -705,11 +705,91 @@ function canvasToBlob(cv) {
   return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
 }
 
-function printDataUrls(urls) {
+function dataUrlToBytes(dataUrl) {
+  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Sıfır bağımlılıkla, her sayfası tam A4 yatay (297×210 mm) olan çok sayfalı PDF üretir.
+ * Tarayıcıların dikey A4'e sıkıştırma sorununu kökten çözer; çevrimdışı ve CSP uyumludur.
+ */
+export function buildLandscapePdf(canvases, { theme = 'light' } = {}) {
+  const enc = new TextEncoder();
+  const pw = 841.89, ph = 595.28; // A4 yatay (pt)
+  const bg = theme === 'dark' ? '0.047 0.082 0.114' : '0.957 0.969 0.980';
+  const chunks = [];
+  let len = 0;
+  const push = (v) => {
+    const u = typeof v === 'string' ? enc.encode(v) : v;
+    chunks.push(u);
+    len += u.length;
+  };
+  push('%PDF-1.4\n');
+  push(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+
+  const n = canvases.length;
+  const offsets = new Array(3 + n * 3);
+  const kidRefs = [];
+  for (let i = 0; i < n; i++) kidRefs.push(`${3 + i * 3} 0 R`);
+
+  offsets[1] = len;
+  push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  offsets[2] = len;
+  push(`2 0 obj\n<< /Type /Pages /Kids [${kidRefs.join(' ')}] /Count ${n} >>\nendobj\n`);
+
+  for (let i = 0; i < n; i++) {
+    const cv = canvases[i];
+    const pId = 3 + i * 3, cId = pId + 1, imgId = pId + 2;
+    const jpg = dataUrlToBytes(cv.toDataURL('image/jpeg', 0.93));
+    const iw = cv.width || 1920, ih = cv.height || 1080;
+    const scale = Math.min(pw / iw, ph / ih);
+    const dw = iw * scale, dh = ih * scale;
+    const dx = (pw - dw) / 2, dy = (ph - dh) / 2;
+    const streamStr = `q ${bg} rg 0 0 ${pw.toFixed(2)} ${ph.toFixed(2)} re f ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${dx.toFixed(2)} ${dy.toFixed(2)} cm /Im0 Do Q\n`;
+
+    offsets[pId] = len;
+    push(`${pId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${cId} 0 R >>\nendobj\n`);
+    offsets[cId] = len;
+    push(`${cId} 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}endstream\nendobj\n`);
+    offsets[imgId] = len;
+    push(`${imgId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);
+    push(jpg);
+    push('\nendstream\nendobj\n');
+  }
+
+  const xrefAt = len;
+  const totalObjs = 3 + n * 3;
+  push(`xref\n0 ${totalObjs}\n0000000000 65535 f \n`);
+  for (let id = 1; id < totalObjs; id++) {
+    push(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
+  }
+  push(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`);
+
+  const out = new Uint8Array(len);
+  let pos = 0;
+  for (const c of chunks) { out.set(c, pos); pos += c.length; }
+  return new Blob([out], { type: 'application/pdf' });
+}
+
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function printDataUrls(urls, theme = 'light') {
   document.querySelectorAll('.ed-print-sheet').forEach((n) => n.remove());
+  const bg = theme === 'dark' ? '#0c151d' : '#f4f7fa';
   const imgs = urls.map((url, idx) => {
     const img = document.createElement('img');
     img.className = 'ed-print-sheet';
+    img.style.backgroundColor = bg;
     img.alt = `Dalış Brifing Kartı · Sayfa ${idx + 1}`;
     img.src = url;
     return img;
@@ -753,7 +833,7 @@ function openStandaloneModal(html, bind, cls = '') {
 
 /**
  * Çok sayfalı Brifing Kartı önizleme modalını açar (Sayfa 1: Harita & Rota, Sayfa 2..N: Canlılar).
- * Anında "yükleniyor" durumuyla açılır; map nesnesi ya da { name, load: () => Promise<map> } alabilir.
+ * Tek kompakt üst çubuk, maksimum kart alanı, yakınlaştır/gezin (çift dokunma + pinch) ve gerçek yatay A4 PDF.
  */
 export function openBriefingCardModal(mapOrLoader, ctx = {}) {
   if (!mapOrLoader) return;
@@ -764,6 +844,7 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
   let totalPages = map ? 1 + Math.max(1, Math.ceil(allSpecies.length / SPECIES_PER_PAGE)) : 2;
   let theme = 'light';
   let page = 1;
+  let zoom = 1, panX = 0, panY = 0;
   const cache = new Map(); // `${page}:${theme}` -> { cv, url }
   const canShareFiles = !!(navigator.share && navigator.canShare);
 
@@ -782,55 +863,86 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
   const notify = (msg, kind) => ctx.toast?.(msg, kind);
 
   openModal(`
-    <div class="ed-bc-head">
-      <div><h3>Dalış Brifing Kartı</h3><p id="edBcSub">${esc(initialName)} · Yükleniyor…</p></div>
-      <div class="ed-bc-toggles">
-        <div class="ed-seg" id="edBcPage" role="tablist" aria-label="Brifing sayfası"></div>
+    <div class="ed-bc-bar">
+      <div class="ed-seg ed-bc-pages" id="edBcPage" role="tablist" aria-label="Brifing sayfası"></div>
+      <div class="ed-bc-tools">
         <div class="ed-seg" id="edBcTheme" role="group" aria-label="Kart teması">
           <button type="button" data-bct="light" class="on">Açık</button>
           <button type="button" data-bct="dark">Koyu</button>
         </div>
+        <button type="button" class="ed-btn ed-bc-zoombtn" id="edBcZoom" title="Yakınlaştır / sıfırla (çift dokunma)" aria-label="Yakınlaştır">1×</button>
+        <button type="button" class="ed-go ed-bc-act" data-a="pdf" title="Tüm sayfaları yatay A4 PDF olarak indir" disabled>${ico(ICON.download)}<span>PDF</span></button>
+        <button type="button" class="ed-btn ed-bc-act" data-a="png" title="Bu sayfayı PNG olarak indir" disabled><span>PNG</span></button>
+        ${canShareFiles ? `<button type="button" class="ed-btn ed-bc-ico" data-a="share" title="PDF paylaş" aria-label="PDF paylaş" disabled>${ico(ICON.share)}</button>` : ''}
+        <button type="button" class="ed-btn ed-bc-ico ed-bc-printbtn" data-a="print" title="Yazdır (A4 yatay)" aria-label="Yazdır" disabled>${ico(ICON.print)}</button>
+        <button type="button" class="ed-btn ed-bc-ico ed-bc-close" data-close title="Kapat (Esc)" aria-label="Kapat">×</button>
       </div>
     </div>
     <div class="ed-bc-preview" id="edBcPreview">
       <div class="ed-bc-loading" id="edBcLoading"><span class="ed-spin" aria-hidden="true"></span><span id="edBcLoadTxt">Brifing kartı hazırlanıyor…</span></div>
-      <img id="edBcImg" class="hidden" alt="${esc(initialName)} brifing kartı">
-    </div>
-    <div class="ed-actions ed-bc-acts">
-      <button type="button" class="ed-go" data-a="download" disabled>${ico(ICON.download)}PNG indir</button>
-      ${canShareFiles ? `<button type="button" class="ed-btn" data-a="share" disabled>${ico(ICON.share)}Paylaş</button>` : ''}
-      <button type="button" class="ed-btn" data-a="print" disabled>${ico(ICON.print)}Yazdır / PDF</button>
-      <button type="button" class="ed-btn" data-close>Kapat</button>
+      <img id="edBcImg" class="hidden" alt="${esc(initialName)} brifing kartı" draggable="false">
+      <button type="button" class="ed-bc-nav l hidden" id="edBcPrev" aria-label="Önceki sayfa">‹</button>
+      <button type="button" class="ed-bc-nav r hidden" id="edBcNext" aria-label="Sonraki sayfa">›</button>
     </div>`, (md, close) => {
     const imgEl = md.querySelector('#edBcImg');
     const loadEl = md.querySelector('#edBcLoading');
     const loadTxt = md.querySelector('#edBcLoadTxt');
-    const subEl = md.querySelector('#edBcSub');
     const pageBar = md.querySelector('#edBcPage');
     const previewEl = md.querySelector('#edBcPreview');
-    const dlBtn = md.querySelector('[data-a="download"]');
+    const zoomBtn = md.querySelector('#edBcZoom');
+    const prevBtn = md.querySelector('#edBcPrev');
+    const nextBtn = md.querySelector('#edBcNext');
+    const pdfBtn = md.querySelector('[data-a="pdf"]');
+    const pngBtn = md.querySelector('[data-a="png"]');
     const shareBtn = md.querySelector('[data-a="share"]');
     const printBtn = md.querySelector('[data-a="print"]');
     let reqSeq = 0;
+
+    function applyZoom() {
+      const box = previewEl.getBoundingClientRect();
+      const maxX = Math.max(0, (box.width * (zoom - 1)) / 2);
+      const maxY = Math.max(0, (box.height * (zoom - 1)) / 2);
+      panX = Math.max(-maxX, Math.min(maxX, panX));
+      panY = Math.max(-maxY, Math.min(maxY, panY));
+      imgEl.style.transform = zoom > 1.01 ? `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px) scale(${zoom.toFixed(3)})` : '';
+      previewEl.classList.toggle('zoomed', zoom > 1.01);
+      zoomBtn.textContent = zoom > 1.01 ? `${zoom.toFixed(1).replace('.0', '')}×` : '1×';
+      zoomBtn.classList.toggle('on', zoom > 1.01);
+    }
+    function resetZoom() { zoom = 1; panX = 0; panY = 0; applyZoom(); }
+    function toggleZoom() {
+      if (zoom > 1.05) resetZoom();
+      else { zoom = 2.2; panX = 0; panY = 0; applyZoom(); }
+    }
 
     function setLoading(on, msg = 'Brifing kartı hazırlanıyor…') {
       loadTxt.textContent = msg;
       loadEl.classList.toggle('hidden', !on);
     }
 
+    function stepPage(d) {
+      if (!map || totalPages < 2) return;
+      page = ((page - 1 + d + totalPages) % totalPages) + 1;
+      resetZoom();
+      refresh();
+    }
+
     function renderPageTabs() {
       const spPages = totalPages - 1;
       const html = [];
-      html.push(`<button type="button" data-bcp="1" class="${page === 1 ? 'on' : ''}" role="tab" aria-selected="${page === 1}">1 · Harita</button>`);
+      html.push(`<button type="button" data-bcp="1" class="${page === 1 ? 'on' : ''}" role="tab" aria-selected="${page === 1}">1·Harita</button>`);
       for (let i = 0; i < spPages; i++) {
         const p = i + 2;
-        const lbl = spPages === 1 ? '2 · Canlılar' : (i === 0 ? `${p} · Canlılar` : `${p}`);
+        const lbl = spPages === 1 ? '2·Canlılar' : (i === 0 ? `${p}·Canlılar` : `${p}`);
         html.push(`<button type="button" data-bcp="${p}" class="${page === p ? 'on' : ''}" role="tab" aria-selected="${page === p}" title="Canlılar (${i + 1} / ${spPages})">${lbl}</button>`);
       }
       pageBar.innerHTML = html.join('');
       pageBar.querySelectorAll('[data-bcp]').forEach((b) => {
-        b.onclick = () => { const p = +b.dataset.bcp; if (p !== page) { page = p; refresh(); } };
+        b.onclick = () => { const p = +b.dataset.bcp; if (p !== page) { page = p; resetZoom(); refresh(); } };
       });
+      const multi = totalPages > 1;
+      prevBtn.classList.toggle('hidden', !multi);
+      nextBtn.classList.toggle('hidden', !multi);
     }
 
     async function refresh() {
@@ -860,51 +972,119 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
     md.querySelectorAll('[data-bct]').forEach((b) => {
       b.onclick = () => { const th = b.dataset.bct; if (th !== theme) { theme = th; refresh(); } };
     });
+    zoomBtn.onclick = toggleZoom;
+    prevBtn.onclick = () => stepPage(-1);
+    nextBtn.onclick = () => stepPage(1);
 
-    // Mobilde yatay kaydırma ile sayfalar arası geçiş
-    let start = null;
-    previewEl.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') start = { ...viewPoint(e), id: e.pointerId }; });
-    previewEl.addEventListener('pointerup', (e) => {
-      if (!start || e.pointerId !== start.id || !map) return;
-      const { x, y } = viewPoint(e), dx = x - start.x, dy = y - start.y;
-      start = null;
-      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        const d = dx < 0 ? 1 : -1;
-        page = ((page - 1 + d + totalPages) % totalPages) + 1;
-        refresh();
+    // Yakınlaştır (çift tık / pinch / tekerlek), gezin (yakınken sürükle) ve sayfa değiştir (1×'te yatay kaydır)
+    const ptrs = new Map();
+    let swipeStart = null, panStart = null, pinchStart = null, lastTap = 0;
+    previewEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      const p = viewPoint(e);
+      ptrs.set(e.pointerId, p);
+      try { previewEl.setPointerCapture(e.pointerId); } catch { /* yok */ }
+      if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        pinchStart = { dist: Math.max(12, Math.hypot(a.x - b.x, a.y - b.y)), zoom };
+        swipeStart = null; panStart = null;
+      } else if (ptrs.size === 1) {
+        if (zoom > 1.01) panStart = { id: e.pointerId, x: p.x, y: p.y, px: panX, py: panY };
+        else if (e.pointerType === 'touch') swipeStart = { id: e.pointerId, x: p.x, y: p.y };
       }
     });
+    previewEl.addEventListener('pointermove', (e) => {
+      if (!ptrs.has(e.pointerId)) return;
+      const p = viewPoint(e);
+      ptrs.set(e.pointerId, p);
+      if (pinchStart && ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        const dist = Math.max(12, Math.hypot(a.x - b.x, a.y - b.y));
+        zoom = Math.max(1, Math.min(3.2, pinchStart.zoom * (dist / pinchStart.dist)));
+        applyZoom();
+      } else if (panStart && panStart.id === e.pointerId) {
+        panX = panStart.px + (p.x - panStart.x);
+        panY = panStart.py + (p.y - panStart.y);
+        applyZoom();
+      }
+    });
+    const endPtr = (e) => {
+      const p = viewPoint(e);
+      ptrs.delete(e.pointerId);
+      if (ptrs.size < 2) pinchStart = null;
+      if (panStart && panStart.id === e.pointerId) {
+        const moved = Math.hypot(p.x - panStart.x, p.y - panStart.y);
+        panStart = null;
+        if (moved < 8) {
+          const now = performance.now();
+          if (now - lastTap < 300) { lastTap = 0; toggleZoom(); }
+          else lastTap = now;
+        }
+        return;
+      }
+      if (swipeStart && swipeStart.id === e.pointerId) {
+        const dx = p.x - swipeStart.x, dy = p.y - swipeStart.y;
+        swipeStart = null;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          stepPage(dx < 0 ? 1 : -1);
+          return;
+        }
+        if (Math.hypot(dx, dy) < 10) {
+          const now = performance.now();
+          if (now - lastTap < 300) { lastTap = 0; toggleZoom(); }
+          else lastTap = now;
+        }
+      }
+    };
+    previewEl.addEventListener('pointerup', endPtr);
+    previewEl.addEventListener('pointercancel', endPtr);
+    previewEl.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleZoom(); });
+    previewEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoom = Math.max(1, Math.min(3.2, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      if (zoom < 1.03) { zoom = 1; panX = 0; panY = 0; }
+      applyZoom();
+    }, { passive: false });
 
-    dlBtn.onclick = async () => {
+    pdfBtn.onclick = async () => {
+      if (!map) return;
+      setLoading(true, `${totalPages} sayfa yatay A4 PDF hazırlanıyor…`);
+      try {
+        const pages = await Promise.all(Array.from({ length: totalPages }, (_, i) => ensurePage(i + 1, theme)));
+        const blob = buildLandscapePdf(pages.map((p) => p.cv), { theme });
+        const fname = `${map.id}-brifing.pdf`;
+        downloadBlob(blob, fname);
+        notify(`${fname} indirildi (${totalPages} sayfa yatay A4)`, 'good');
+      } finally {
+        setLoading(false);
+      }
+    };
+    pngBtn.onclick = async () => {
       if (!map) return;
       const entry = await ensurePage(page, theme);
       const blob = await canvasToBlob(entry.cv);
       const fname = page === 1 ? `${map.id}-brifing.png` : `${map.id}-canlilar-${page - 1}.png`;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = fname;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      downloadBlob(blob, fname);
       notify(`${fname} indirildi`, 'good');
     };
     if (shareBtn) {
       shareBtn.onclick = async () => {
         if (!map) return;
-        setLoading(true, 'Tüm sayfalar paylaşım için hazırlanıyor…');
+        setLoading(true, `${totalPages} sayfa PDF paylaşım için hazırlanıyor…`);
         try {
           const pages = await Promise.all(Array.from({ length: totalPages }, (_, i) => ensurePage(i + 1, theme)));
-          const blobs = await Promise.all(pages.map((p) => canvasToBlob(p.cv)));
-          const files = blobs.map((b, i) => new File([b], i === 0 ? `${map.id}-brifing.png` : `${map.id}-canlilar-${i}.png`, { type: 'image/png' }));
+          const pdfBlob = buildLandscapePdf(pages.map((p) => p.cv), { theme });
+          const pdfFile = new File([pdfBlob], `${map.id}-brifing.pdf`, { type: 'application/pdf' });
           setLoading(false);
-          if (navigator.canShare({ files })) {
-            await navigator.share({ title: `${map.name} · Dalış Brifingi`, files });
+          if (navigator.canShare({ files: [pdfFile] })) {
+            await navigator.share({ title: `${map.name} · Dalış Brifingi`, files: [pdfFile] });
             return;
           }
         } catch (err) {
           setLoading(false);
           if (err?.name === 'AbortError') return;
         }
-        dlBtn.click();
+        pdfBtn.click();
       };
     }
     printBtn.onclick = async () => {
@@ -913,7 +1093,7 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
       try {
         const pages = await Promise.all(Array.from({ length: totalPages }, (_, i) => ensurePage(i + 1, theme)));
         setLoading(false);
-        printDataUrls(pages.map((p) => p.url));
+        printDataUrls(pages.map((p) => p.url), theme);
       } catch {
         setLoading(false);
       }
@@ -929,14 +1109,12 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
         }
         allSpecies = collectBriefingSpecies(map);
         totalPages = 1 + Math.max(1, Math.ceil(allSpecies.length / SPECIES_PER_PAGE));
-        subEl.textContent = `${map.name} · ${totalPages} sayfa · 1920×1080 PNG / A4 yatay PDF`;
-        printBtn.innerHTML = `${ico(ICON.print)}${totalPages} Sayfa Yazdır / PDF`;
-        dlBtn.disabled = false;
+        pdfBtn.disabled = false;
+        pngBtn.disabled = false;
         if (shareBtn) shareBtn.disabled = false;
         printBtn.disabled = false;
         renderPageTabs();
         await refresh();
-        // 2. sayfayı arka planda hazırla
         if (totalPages >= 2) ensurePage(2, theme).catch(() => {});
       } catch (err) {
         notify(err?.message || 'Brifing kartı hazırlanamadı', 'bad');
