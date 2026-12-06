@@ -277,19 +277,7 @@ export function renderBriefingCard(map, { theme = 'light', totalPages = 1 } = {}
   });
   ry += ch * 2 + gap + 18;
 
-  // 2) Harita açıklaması (varsa)
-  if (map.description?.trim()) {
-    g.font = '500 15.5px "Inter", sans-serif';
-    const descLines = wrapText(g, map.description, rw - 28, 2);
-    const descH = 18 + descLines.length * 22;
-    g.fillStyle = T.cardAlt; g.strokeStyle = T.border; g.lineWidth = 1;
-    roundRect(g, rx, ry, rw, descH, 10); g.fill(); g.stroke();
-    g.fillStyle = T.text;
-    descLines.forEach((ln, i) => g.fillText(ln, rx + 14, ry + 24 + i * 22));
-    ry += descH + 16;
-  }
-
-  // 3) Derinlik Kesit Profili
+  // 2) Derinlik Kesit Profili
   const profH = 184;
   g.fillStyle = T.card; g.strokeStyle = T.border; g.lineWidth = 1.2;
   roundRect(g, rx, ry, rw, profH, 12); g.fill(); g.stroke();
