@@ -577,7 +577,43 @@ export async function renderBriefingSpeciesCard(map, { theme = 'light', speciesP
       g.strokeStyle = T.border; g.lineWidth = 1.3; g.stroke();
 
       const inner = 12;
-      const photoH = Math.round(ch * (rows === 1 ? 0.46 : 0.45));
+      const tx = x + inner + 2;
+      const tw = cw - inner * 2 - 4;
+      const hasCaution = !!sp.caution;
+
+      // Uzun açıklamalarda "..." kesilmesi olmaması için metni ölçüp gerekirse fotoğraf yüksekliğini ve puntayı hafifçe uyarla
+      const descText = sp.detail || sp.note || '';
+      const measureFit = (photoRatio, descPx, descLh, cautPx, cautLh) => {
+        const pH = Math.round(ch * photoRatio);
+        let cLines = [], cH = 0;
+        if (hasCaution) {
+          g.font = `600 ${cautPx}px "Inter", sans-serif`;
+          cLines = wrapText(g, sp.caution, tw - 18, 3);
+          cH = 10 + cLines.length * cautLh;
+        }
+        const metaH = 26 + 18 + 11 + 22 + 16 + (sp.seas ? 18 : 0);
+        const startY = y + inner + pH + metaH;
+        const limitY = y + ch - inner - (hasCaution ? cH + 6 : 2);
+        const maxLines = Math.max(2, Math.floor((limitY - startY + descLh * 0.85) / descLh));
+        g.font = `400 ${descPx}px "Inter", sans-serif`;
+        const allLines = wrapText(g, descText, tw, 12);
+        return { pH, cLines, cH, descPx, descLh, cautPx, cautLh, maxLines, lines: allLines, fits: allLines.length <= maxLines };
+      };
+      const baseRatio = rows === 1 ? 0.46 : 0.45;
+      const tries = [
+        [baseRatio, 13, 17.5, 12, 15.5],
+        [baseRatio - 0.04, 12.6, 16.5, 11.6, 14.8],
+        [baseRatio - 0.07, 12, 15.6, 11.2, 14.2],
+        [baseRatio - 0.10, 11.5, 14.8, 11, 13.8],
+      ];
+      let fit = null;
+      for (const t of tries) {
+        const cand = measureFit(...t);
+        fit = cand;
+        if (cand.fits) break;
+      }
+
+      const photoH = fit.pH;
       const px = x + inner, py = y + inner, pw = cw - inner * 2;
 
       const photo = photos[i];
@@ -608,8 +644,6 @@ export async function renderBriefingSpeciesCard(map, { theme = 'light', speciesP
       }
 
       // Metin alanı
-      const tx = x + inner + 2;
-      const tw = cw - inner * 2 - 4;
       let ty = py + photoH + 26;
 
       // 1) Tür adı + Latince
@@ -643,52 +677,39 @@ export async function renderBriefingSpeciesCard(map, { theme = 'light', speciesP
         g.fillText(f, fx + 7, ty + 15);
         fx += fw + 6;
       }
-      ty += pillH + 17;
+      ty += pillH + 16;
 
       // 3) Denizler (Türkiye dağılımı)
       if (sp.seas) {
         g.fillStyle = T.muted;
         g.font = '600 12px "Inter", sans-serif';
         g.fillText(fitText(g, `Denizler: ${sp.seas}`, tw), tx, ty);
-        ty += 19;
+        ty += 18;
       }
 
-      // 4) Zengin saha rehberi açıklaması (varsa uyarı bandı için altta yer bırak)
-      const hasCaution = !!sp.caution;
-      let cautionH = 0;
-      let cautionLines = [];
-      if (hasCaution) {
-        g.font = '600 12px "Inter", sans-serif';
-        cautionLines = wrapText(g, sp.caution, tw - 18, 2);
-        cautionH = 12 + cautionLines.length * 16;
-      }
-      const descLimitY = y + ch - inner - (hasCaution ? cautionH + 8 : 2);
-      const lh = 17.5;
-      const maxDescLines = Math.max(2, Math.floor((descLimitY - ty + 14) / lh));
-
+      // 4) Zengin saha rehberi açıklaması (kesilmeden tam metin)
       g.fillStyle = isLight ? '#233b4a' : '#cde0eb';
-      g.font = '400 13px "Inter", sans-serif';
-      const descLines = wrapText(g, sp.detail || sp.note, tw, maxDescLines);
+      g.font = `400 ${fit.descPx}px "Inter", sans-serif`;
+      const descLines = fit.fits ? fit.lines : wrapText(g, descText, tw, fit.maxLines);
       for (const ln of descLines) {
-        if (ty > descLimitY) break;
         g.fillText(ln, tx, ty);
-        ty += lh;
+        ty += fit.descLh;
       }
 
       // 5) Zehirli / Koruma uyarı bandı (simülasyon tür kartıyla tutarlı)
-      if (hasCaution && cautionLines.length) {
-        const cy = y + ch - inner - cautionH;
+      if (hasCaution && fit.cLines.length) {
+        const cy = y + ch - inner - fit.cH;
         const isVenom = sp.cautionKind === 'venom';
-        roundRect(g, tx, cy, tw, cautionH, 6);
+        roundRect(g, tx, cy, tw, fit.cH, 6);
         g.fillStyle = isVenom
           ? (isLight ? 'rgba(185, 38, 44, 0.10)' : 'rgba(255, 93, 93, 0.14)')
           : (isLight ? 'rgba(16, 128, 86, 0.10)' : 'rgba(102, 232, 168, 0.12)');
         g.fill();
         g.fillStyle = isVenom ? '#c62828' : '#128558';
-        roundRect(g, tx, cy, 4, cautionH, 2); g.fill();
+        roundRect(g, tx, cy, 4, fit.cH, 2); g.fill();
         g.fillStyle = isVenom ? (isLight ? '#7c1a1e' : '#ffd2d2') : (isLight ? '#0d5338' : '#caf5e0');
-        g.font = '600 12px "Inter", sans-serif';
-        cautionLines.forEach((ln, idx) => g.fillText(ln, tx + 11, cy + 16 + idx * 16));
+        g.font = `600 ${fit.cautPx}px "Inter", sans-serif`;
+        fit.cLines.forEach((ln, idx) => g.fillText(ln, tx + 11, cy + fit.cautLh + idx * fit.cautLh));
       }
     });
   }

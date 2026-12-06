@@ -1378,8 +1378,12 @@ function renderScene(dt) {
   const deep = under && camera.position.y < wl - 0.7;
   const k = post.uniforms.uK.value;
   const far = deep ? Math.min(state === 'menu' ? 100 : FAR, Math.max(40, 4.2 / (Math.min(k.x, k.y, k.z) + post.uniforms.uB.value))) : FAR;
+  const near = state === 'editor' && !editor.diverEye ? 0.35 : 0.06;
   if (sky) sky.visible = !deep;   // su altında gökyüzü yalnız su yüzeyinin penceresinden görünür (yüzey kendisi çizer)
-  if (Math.abs(camera.fov - fov) > 0.01 || camera.far !== far) { camera.fov = fov; camera.far = far; camera.updateProjectionMatrix(); }
+  if (Math.abs(camera.fov - fov) > 0.01 || camera.far !== far || camera.near !== near) {
+    camera.fov = fov; camera.far = far; camera.near = near; camera.updateProjectionMatrix();
+  }
+  post.uniforms.uHazeStr.value = edClear ? 0 : 1;
 
   // Yakın editör görünümünde ve su altında kadraj dışındaki yoğun parçaları ele; geniş görünümü toplu çiz.
   const narrow = state === 'editor' && camera.position.distanceTo(editor.focus)

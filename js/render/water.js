@@ -551,6 +551,7 @@ export class PostFX {
       uDark: { value: 0 },
       uSplash: { value: 0 },
       uHaze: { value: new THREE.Color(0.62, 0.76, 0.9) },
+      uHazeStr: { value: 1 },
       uWB: { value: new THREE.Vector3(1, 1, 1) },
       // Maske
       uFog: { value: 0 },
@@ -605,13 +606,13 @@ export class PostFX {
 
 const POST_FRAG = /* glsl */`
 precision highp float;
-uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tNoise;
+uniform sampler2D tColor; uniform highp sampler2D tDepth; uniform sampler2D tNoise;
 uniform mat4 uProjInv; uniform mat4 uViewInv;
 uniform vec3 uCamPos; uniform float uUnder;
 uniform vec3 uK; uniform float uB; uniform vec3 uSunRefr; uniform vec3 uSunE;
 uniform float uTime; uniform float uExposure; uniform float uShafts; uniform float uShaftSteps; uniform float uTorch;
 uniform float uPain; uniform float uNarc; uniform float uVertigo; uniform vec2 uRes;
-uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform vec3 uWB;
+uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform float uHazeStr; uniform vec3 uWB;
 uniform float uFog; uniform float uWet; uniform float uFish; uniform float uTanHalf;
 uniform float uSurfMode; uniform float uWaveT; uniform vec4 uWa[4]; uniform vec2 uWb[4];
 varying vec2 vUv;
@@ -748,7 +749,7 @@ void main() {
   float depth = texture2D(tDepth, uv).r;
   vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 vp = uProjInv * ndc; vp /= vp.w;
-  float r = depth >= 0.99999 ? 1e4 : length(vp.xyz);
+  float r = depth >= 0.999999 ? 1e4 : length(vp.xyz);
 
   if (under) {
     vec3 wp = (uViewInv * vp).xyz;
@@ -791,7 +792,7 @@ void main() {
     }
     col *= uWB;
   } else {
-    if (r < 1e4) col = mix(col, uHaze * 1.5, 1.0 - exp(-r * 0.00035));
+    if (r < 1e4 && uHazeStr > 0.0) col = mix(col, uHaze * 1.5, (1.0 - exp(-r * 0.00035)) * uHazeStr);
   }
 
   col *= uExposure;
