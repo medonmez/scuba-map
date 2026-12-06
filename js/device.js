@@ -19,13 +19,15 @@ if (isMobile) document.documentElement.classList.add('is-mobile');
 
 let wanted = null, turn = 0;
 function syncView() {
-  if (!wanted) return;
-  const landscape = innerWidth > innerHeight;
-  const mismatch = landscape !== (wanted === 'landscape');
-  const direction = wanted === 'landscape' ? 1 : -1;
-  const angle = screen.orientation?.angle ?? window.orientation ?? 0;
-  const reverse = landscape ? angle === 270 || angle === -90 : angle === 180;
-  const next = mismatch && innerWidth !== innerHeight ? direction * (reverse ? -1 : 1) : 0;
+  let next = 0;
+  if (wanted) {
+    const landscape = innerWidth > innerHeight;
+    const mismatch = landscape !== (wanted === 'landscape');
+    const direction = wanted === 'landscape' ? 1 : -1;
+    const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+    const reverse = landscape ? angle === 270 || angle === -90 : angle === 180;
+    next = mismatch && innerWidth !== innerHeight ? direction * (reverse ? -1 : 1) : 0;
+  }
   if (turn === next) return;
   turn = next;
   const root = document.documentElement;
@@ -34,21 +36,80 @@ function syncView() {
   window.dispatchEvent(new Event('vieworientation'));
 }
 function lockView() {
-  if (!wanted) return;
+  if (!wanted) {
+    try { screen.orientation?.unlock?.(); } catch { /* yok */ }
+    return;
+  }
   try { screen.orientation?.lock?.(wanted)?.catch(() => {}); } catch { /* Uygulama görünümü yönü karşılar. */ }
 }
 
 export function setViewOrientation(orientation) {
   if (!isMobile || wanted === orientation) return;
-  wanted = orientation;
+  wanted = orientation || null;
   syncView();
   lockView();
+}
+
+// CSS 90° döndürülmüş görünümde (view-cw / view-ccw) yerel kaydırma fiziksel eksenle çakıştığı için
+// parmak sürüklemesini döndürülmüş eksenlere çevirip en yakın kaydırılabilir kapsayıcıyı kaydırır.
+function setupRotatedScroll() {
+  let sc = null, lx = 0, ly = 0, x0 = 0, y0 = 0, vx = 0, vy = 0, lt = 0, moved = false, raf = 0;
+  const scrollable = (start) => {
+    for (let el = start; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      const canY = /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 2;
+      const canX = /(auto|scroll)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 2;
+      if (canY || canX) return { el, canX, canY };
+    }
+    return null;
+  };
+  const stopInertia = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } };
+  document.addEventListener('touchstart', (e) => {
+    stopInertia();
+    sc = null; moved = false;
+    if (!turn || e.touches.length !== 1) return;
+    if (e.target.closest?.('canvas, input[type="range"], .ed-joy, .ed-tiltbar, #touch')) return;
+    const hit = scrollable(e.target);
+    if (!hit) return;
+    const p = viewPoint(e.touches[0]);
+    sc = hit; lx = x0 = p.x; ly = y0 = p.y; vx = vy = 0; lt = performance.now();
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!sc || !turn || e.touches.length !== 1) return;
+    const p = viewPoint(e.touches[0]);
+    const dx = p.x - lx, dy = p.y - ly;
+    if (!moved && Math.hypot(p.x - x0, p.y - y0) < 7) return;
+    moved = true;
+    e.preventDefault();
+    if (sc.canY) sc.el.scrollTop -= dy;
+    if (sc.canX) sc.el.scrollLeft -= dx;
+    const now = performance.now(), dt = Math.max(8, now - lt);
+    vx = dx / dt * 16; vy = dy / dt * 16;
+    lx = p.x; ly = p.y; lt = now;
+  }, { passive: false, capture: true });
+  document.addEventListener('touchend', () => {
+    if (!sc) return;
+    const target = sc; sc = null;
+    if (!moved) return;
+    const glide = () => {
+      vx *= 0.91; vy *= 0.91;
+      if (Math.hypot(vx, vy) < 0.35) { raf = 0; return; }
+      if (target.canY) target.el.scrollTop -= vy;
+      if (target.canX) target.el.scrollLeft -= vx;
+      raf = requestAnimationFrame(glide);
+    };
+    if (Math.hypot(vx, vy) > 1.2) raf = requestAnimationFrame(glide);
+  }, { passive: true, capture: true });
+  document.addEventListener('click', (e) => {
+    if (moved) { moved = false; e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 }
 
 if (isMobile) {
   addEventListener('resize', syncView);
   screen.orientation?.addEventListener?.('change', syncView);
   document.addEventListener('fullscreenchange', lockView);
+  setupRotatedScroll();
   syncView();
 }
 

@@ -100,6 +100,7 @@ export function createMenu(opts) {
     $('ui').classList.toggle('hidden', !name);
     $('ui').dataset.screen = name || '';
     cur = name;
+    opts.onScreen?.(name);
   }
 
   // ---------------- Başlık (dalış simülasyonu menüsü; uygulamanın ana ekranı harita editörüdür)

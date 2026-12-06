@@ -222,6 +222,19 @@ export function solidInstance(o, seed, baseH, slopeH) {
       const wx = o.x + (M[0] * lx + M[2] * lz) * s, wz = o.z + (M[6] * lx + M[8] * lz) * s;
       y = Math.min(y, baseH(wx, wz) + (0.12 - M[3] * lx - M[5] * lz) * s);
     }
+  } else if (slopeH && stone) {
+    // Sırt ve yamaç kırıklarında kayanın taban çevresi havada kalmasın: zemine oturacak kadar göm
+    const pr = T.radius * 0.78, ly = T.minY, ryS = sy / s;
+    let sink = 0;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * TAU, lx = Math.cos(ang) * pr, lz = Math.sin(ang) * pr;
+      const wx = o.x + (M[0] * lx + M[1] * ly * ryS + M[2] * lz) * s;
+      const wz = o.z + (M[6] * lx + M[7] * ly * ryS + M[8] * lz) * s;
+      const wy = y + M[3] * lx * s + M[4] * ly * sy + M[5] * lz * s;
+      const gap = wy - baseH(wx, wz);
+      if (gap > sink) sink = gap;
+    }
+    if (sink > 0) y -= Math.min(sink + 0.06 * s, s * (o.t === 'slab' ? 0.34 : 0.58));
   }
   const R = followsSlope ? Math.hypot(T.radius * s, Math.max(-T.minY, T.maxY) * sy) : T.radius * s * 1.02;
   return { x: o.x, y, z: o.z, s, sy, rx, ry: o.r, rz, cr: c, sr: d, M, T, R, k, followsSlope };

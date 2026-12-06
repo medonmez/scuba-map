@@ -97,7 +97,7 @@ function resize() {
   post.setSize(s.x, s.y);
 }
 window.addEventListener('resize', resize);
-window.addEventListener('vieworientation', resize);
+window.addEventListener('vieworientation', () => { resize(); requestAnimationFrame(resize); });
 resize();
 
 // Mobil kalite: elle seçilir (⋯ › Görüntü kalitesi) ya da kare hızı uzun süre düşükse bir kademe kısılır.
@@ -477,10 +477,50 @@ function previewSite(k) {
 
 // ---------------------------------------------------------------------------
 // Menü
+// Ana menüde tüm resmî haritaları sırayla önizle (kullanıcının seçtiği cfg.site değişmez)
+const SHOWCASE_ORDER = ['oasis-banko', 'bodrum-pacoz', 'ibrice-cehennem', 'ibrice-cennet'];
+let showcaseBusy = false, showcaseToken = 0;
+function officialSiteKeys() {
+  const keys = SHOWCASE_ORDER.map((id) => 'map:' + id).filter((k) => SITES[k]?.official);
+  for (const k of Object.keys(SITES)) if (SITES[k]?.official && !keys.includes(k)) keys.push(k);
+  return keys;
+}
+function updateTitleShowcase() {
+  const box = $('titleShowcase');
+  if (!box) return;
+  const s = siteKey ? SITES[siteKey] : null;
+  const show = state === 'menu' && menu.screen === 'title' && !!s?.official;
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  $('tsName').textContent = s.name;
+  $('tsRegion').textContent = MAP.regionLabel(s.region);
+}
+async function advanceShowcase() {
+  if (showcaseBusy || state !== 'menu' || menu.screen !== 'title') return;
+  const keys = officialSiteKeys();
+  if (keys.length < 2) return;
+  const next = keys[(keys.indexOf(siteKey) + 1) % keys.length];
+  showcaseBusy = true;
+  const tok = ++showcaseToken;
+  try {
+    await ensureMap(next);
+    if (tok !== showcaseToken || state !== 'menu' || menu.screen !== 'title') return;
+    buildScene(next);
+    setMenuFade(0);
+    updateTitleShowcase();
+  } catch { /* bozuk ya da çevrimdışı eksik harita */ }
+  finally { showcaseBusy = false; }
+}
+
 const menu = createMenu({
   cfg, prefs, save,
   sfx: (k) => audio.ui(k),
   onPreviewSite: previewSite,
+  onScreen: (scr) => {
+    showcaseToken++;
+    updateTitleShowcase();
+    if ((scr === 'sites' || scr === 'gear') && cfg.site && siteKey !== cfg.site) previewSite(cfg.site);
+  },
   onPrefs: applyPrefs,
   onStart: () => startSite(),
   onResume: () => resume(),
@@ -554,11 +594,14 @@ async function goMenu() {
   state = 'menu';
   splash = wet = fog = 0;
   resetMenuCamera();
-  if (cfg.site && (siteKey !== cfg.site || !MAPS.has(cfg.site))) {
-    try { await ensureMap(cfg.site); } catch { /* bozuk dosya */ }
-    if (MAPS.has(cfg.site)) buildScene(cfg.site);
+  const officialKeys = officialSiteKeys();
+  const initialKey = officialKeys.length ? (officialKeys.includes(cfg.site) ? cfg.site : officialKeys[0]) : cfg.site;
+  if (initialKey && (siteKey !== initialKey || !MAPS.has(initialKey))) {
+    try { await ensureMap(initialKey); } catch { /* bozuk dosya */ }
+    if (MAPS.has(initialKey)) buildScene(initialKey);
   } else { life?.rebuildResidents?.(); applyLighting(); }
   menu.title();
+  updateTitleShowcase();
   fadeIn();
 }
 
@@ -1171,13 +1214,21 @@ function attractCamera(now, dt) {
   let t = still ? 0 : elapsed;
   const H = world.surfaceAt;
   const views = site.official && MENU_VIEWS[site.mapId];
+  const cyclingTitle = menu.screen === 'title' && !still && officialSiteKeys().length > 1;
   if (views) {
+    const totalDur = views.length * MENU_SHOT_SECONDS;
+    if (cyclingTitle && elapsed >= totalDur) {
+      setMenuFade(0);
+      advanceShowcase();
+      return;
+    }
     let index = 0, opacity = 1;
-    if (views.length > 1 && !still) {
+    if ((views.length > 1 || cyclingTitle) && !still) {
       const shot = Math.floor(elapsed / MENU_SHOT_SECONDS);
       index = shot % views.length;
       t = elapsed % MENU_SHOT_SECONDS;
-      opacity = Math.min(1, shot > 0 ? t / MENU_FADE_SECONDS : 1, (MENU_SHOT_SECONDS - t) / MENU_FADE_SECONDS);
+      const fadeInEdge = (shot > 0 || cyclingTitle) ? t / MENU_FADE_SECONDS : 1;
+      opacity = Math.min(1, fadeInEdge, (MENU_SHOT_SECONDS - t) / MENU_FADE_SECONDS);
     }
     setMenuFade(opacity);
     const [[px, py, pz], [lx, ly, lz]] = views[index];

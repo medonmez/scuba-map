@@ -36,7 +36,7 @@ export function createEditor(engine) {
     rampMode: 'terrain', rampFrom: 5, rampTo: 20, rampStrength: 1,
     objType: 'branching', density: 3, scaleMul: 1, eraseAll: true, on: 'any',
     lineSpacing: 2.5, lineJitter: 0.3, lineAlign: true,
-    mini: true, contourStep: 3, multiSel: false,
+    mini: true, north: true, contourStep: 3, multiSel: false,
     bendRadius: 25, pinDepth: 10, carveMode: 'channel', carveWidth: 8, carveHeight: 3, carveProfile: 'u',
   };
   try {
@@ -265,6 +265,7 @@ export function createEditor(engine) {
             <button role="menuitem" data-act="frame"><b>Haritayı ortala</b></button>
             <button role="menuitem" data-act="fly"><b>Uçuş modu</b></button>
             <button role="menuitem" data-act="mini"><b>Mini harita</b></button>
+            <button role="menuitem" data-act="north"><b>Pusula</b></button>
             <div class="ed-msep">Diğer</div>
             <button role="menuitem" data-act="palette"><b>Ara</b><small>Araç, eylem ya da harita</small></button>
             <button role="menuitem" data-pop="edQualPop"><b>Görüntü kalitesi</b><small id="edQualNow"></small></button>
@@ -291,7 +292,7 @@ export function createEditor(engine) {
       <button class="ed-drawer-tab ed-tab-panel ed-monly" data-act="drawerPanel" title="Araç ayarları" aria-label="Araç ayarları">${ico(ICON.sliders)}</button>
       <div class="ed-joy ed-monly hidden" id="edJoy">
         <div class="ed-joy-pad" id="edJoyPad"><i></i></div>
-        <div class="ed-joy-side"><button class="ed-joy-x" data-act="flyExit">Çık</button><button class="ed-joy-fast" data-act="flyFast" aria-pressed="false" aria-label="Hızlı yüz">${ico('M4 7l6 5-6 5M12 7l6 5-6 5')}</button><button data-hold="KeyE" aria-label="Yüksel">${ico('M6 15l6-6 6 6')}</button><button data-hold="KeyQ" aria-label="Alçal">${ico('M6 9l6 6 6-6')}</button></div>
+        <div class="ed-joy-side"><button class="ed-joy-x" data-act="flyExit">Çık</button><button class="ed-joy-fast" data-hold="ShiftLeft" aria-label="Hızlı yüz (basılı tut)">${ico('M4 7l6 5-6 5M12 7l6 5-6 5')}</button><button data-hold="KeyE" aria-label="Yüksel">${ico('M6 15l6-6 6 6')}</button><button data-hold="KeyQ" aria-label="Alçal">${ico('M6 9l6 6 6-6')}</button></div>
       </div>
       <button class="ed-barshow ed-monly" data-act="barShow" title="Üst çubuğu göster" aria-label="Üst çubuğu göster">${ico(ICON.chevDown)}</button>
       <div class="ed-tiltbar ed-monly" id="edTilt" title="Eğim: yukarı/aşağı sürükle" aria-label="Kamera eğimi"><i></i><span>Eğim</span></div>
@@ -300,7 +301,12 @@ export function createEditor(engine) {
       <div class="ed-scale" id="edScale"><i></i><span></span></div>
       <div class="ed-pal hidden" id="edPal"><div class="ed-palbox" role="dialog" aria-label="Komut paleti">${ico(ICON.search)}<input id="edPalIn" placeholder="Araç, eylem ya da harita ara…" spellcheck="false" autocomplete="off"><ul id="edPalList" role="listbox"></ul></div></div>
       <div class="ed-ctx hidden" id="edCtx" role="menu"></div>
-      <div class="ed-north" id="edNorth" title="Kuzey">${ico(ICON.north)}<span>K</span></div>
+      <div class="ed-north" id="edNorth" title="Pusula">
+        <div class="ed-north-dial">${ico(ICON.north)}<span>K</span></div>
+        <small id="edNorthDeg"></small>
+        <button class="ed-northclose" data-act="north" title="Pusulayı gizle" aria-label="Pusulayı gizle">${ico(ICON.close)}</button>
+      </div>
+      <button class="ed-northshow" data-act="north" title="Pusulayı göster" aria-label="Pusulayı göster">${ico(ICON.north)}</button>
       <div class="ed-tip hidden" id="edTip"></div>
       <div class="ed-toast" id="edToast"></div>
       <div class="ed-lbls" id="edLbls"></div>
@@ -318,6 +324,7 @@ export function createEditor(engine) {
       <div class="ed-brief hidden" id="edBrief" role="region" aria-label="Dalış brifingi turu"></div>
       <div class="ed-ask hidden" id="edAsk"><label for="edAskIn">Derinlik</label><input id="edAskIn" type="number" step="0.5" min="-5" max="400"><span>m</span><small>Enter: tamam · Esc: vazgeç</small></div>
       <section class="ed-welcome hidden" id="edWelcome" aria-label="Başlangıç"></section>
+      <div class="ed-load hidden" id="edLoad" role="status" aria-live="polite"><div class="ed-load-box"><span class="ed-spin" aria-hidden="true"></span><b id="edLoadTitle">Harita yükleniyor…</b><small id="edLoadSub"></small></div></div>
       <div class="ed-modal hidden" id="edModal"></div>
       <input type="file" id="edFile" accept=".json,application/json" hidden>
       <input type="file" id="edImg" accept="image/*" hidden>`;
@@ -627,11 +634,16 @@ export function createEditor(engine) {
     $('#edBriefBtn', root)?.classList.toggle('on', briefing.active);
     $('#edMiniBtn', root).classList.toggle('on', brush.mini);
     $('#edMini', root).classList.toggle('hidden', !brush.mini);
+    $('#edNorth', root).classList.toggle('hidden', !brush.north);
     const hud = $('#edFlyHud', root);
     hud.classList.toggle('hidden', !fly || isMobile || briefing.active);
     root.classList.toggle('ed-flying', fly);
     root.classList.toggle('ed-mini-off', !brush.mini);
-    if (!fly && joy.fast) { joy.fast = false; $('.ed-joy-fast', root)?.classList.remove('on'); }
+    root.classList.toggle('ed-north-off', !brush.north);
+    if (!fly) {
+      held.delete('ShiftLeft');
+      root.querySelectorAll('[data-hold].on').forEach((b) => b.classList.remove('on'));
+    }
     $('#edJoy', root).classList.toggle('hidden', !fly || briefing.active);
     hud.innerHTML = diverPrev ? '<b>Su altı bakışı</b> WASD yüz · Q/E alçal/yüksel · sağ tık bak · Shift hızlı · <kbd>H</kbd> çık'
       : '<b>Uçuş</b> WASD ilerle · Q/E alçal/yüksel · sağ tık bak · tekerlek ileri/geri · Shift hızlı · <kbd>G</kbd> çık';
@@ -640,7 +652,7 @@ export function createEditor(engine) {
     const c = camera.position, H = world.surfaceAt;
     const ground = H(c.x, c.z), alt = c.y - ground;
     let sp = diverPrev ? 2.2 : clamp(Math.max(alt, 2) * 0.9, 4, 90);
-    if (held.has('ShiftLeft') || held.has('ShiftRight') || joy.fast) sp *= 3;
+    if (held.has('ShiftLeft') || held.has('ShiftRight')) sp *= 3;
     camera.rotation.set(flyPitch, flyYaw, 0);
     camera.getWorldDirection(fwd);
     right.set(Math.cos(flyYaw), 0, -Math.sin(flyYaw));
@@ -1040,13 +1052,25 @@ export function createEditor(engine) {
   }
 
   function updateNorth() {
+    if (!brush.north) return;
     const el = $('#edNorth', root);
-    const t = controls.target;
-    const a = t.clone().project(camera), b = t.clone().add(new THREE.Vector3(0, 0, -10)).project(camera);
-    const dx = b.x - a.x, dy = -(b.y - a.y) * (canvas.clientHeight / canvas.clientWidth);
-    if (Math.hypot(dx, dy) < 1e-5) return;
-    const ang = Math.atan2(dx, -dy);
+    let ang, degText = '';
+    if (fly) {
+      camera.getWorldDirection(fwd);
+      const hdg = Math.atan2(fwd.x, -fwd.z);
+      ang = -hdg;
+      const deg = Math.round(((hdg * 180 / Math.PI) % 360 + 360) % 360) % 360;
+      degText = `${String(deg).padStart(3, '0')}° ${compass(deg)}`;
+    } else {
+      const t = controls.target;
+      const a = t.clone().project(camera), b = t.clone().add(new THREE.Vector3(0, 0, -10)).project(camera);
+      const dx = b.x - a.x, dy = -(b.y - a.y) * (canvas.clientHeight / canvas.clientWidth);
+      if (Math.hypot(dx, dy) < 1e-5) return;
+      ang = Math.atan2(dx, -dy);
+    }
     if (Math.abs(ang - (updateNorth.last ?? 99)) > 0.002) { el.style.setProperty('--rot', `${ang}rad`); updateNorth.last = ang; }
+    const degEl = $('#edNorthDeg', root);
+    if (degEl && degEl.textContent !== degText) degEl.textContent = degText;
   }
 
   const snapState = () => ({ size: map.size, res: map.res, nox: map.terrain?.noiseOx || 0, noz: map.terrain?.noiseOz || 0, h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), sd: map.sand ? map.sand.slice() : null, o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, rt: map.route ? structuredClone(map.route) : null, refX: ref.x, refZ: ref.z });
@@ -1639,7 +1663,7 @@ export function createEditor(engine) {
 
   // Eylemler: düğmeler, komut paleti ve kısayollar aynı yerden çalışır
   function doAct(act, b = null) {
-    const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'briefTour', 'briefCard', 'mini', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
+    const MAP_ACTS = new Set(['closeMap', 'publish', 'lockInfo', 'top', 'fly', 'diver', 'briefTour', 'briefCard', 'mini', 'north', 'frame', 'undo', 'redo', 'save', 'saveas', 'export', 'test', 'focusBoat']);
     if (!map && MAP_ACTS.has(act)) return;
     if (isMobile && act === 'test') return;   // mobilde simülasyona yalnız ana ekrandan girilir
     switch (act) {
@@ -1649,7 +1673,6 @@ export function createEditor(engine) {
       case 'panelPin': return togglePanelPin();
       case 'guide': return showOnboarding(true);
       case 'barHide': case 'barShow': return setBarHidden(act === 'barHide');
-      case 'flyFast': { joy.fast = !joy.fast; const fb = $('.ed-joy-fast', root); fb.classList.toggle('on', joy.fast); fb.setAttribute('aria-pressed', joy.fast); return; }
       case 'flyExit': return diverPrev ? exitDiver() : exitFly();
       case 'mApply': case 'mUndoPt': case 'mCancel': return mobileEdit(act);
       case 'palette': return openPalette();
@@ -1674,6 +1697,7 @@ export function createEditor(engine) {
       case 'briefTour': return briefing.active ? briefing.stop() : briefing.start();
       case 'briefCard': return openBriefingCardModal(map, { modal, toast });
       case 'mini': brush.mini = !brush.mini; savePrefs(); updateNavUi(); return miniDirty(true);
+      case 'north': brush.north = !brush.north; savePrefs(); updateNavUi(); return;
       case 'frame': return frameCamera();
       case 'undo': return doUndo(false);
       case 'redo': return doUndo(true);
@@ -1929,14 +1953,41 @@ export function createEditor(engine) {
     };
   }
 
+  let loadHideTimer = 0;
+  function showLoading(title = 'Harita yükleniyor…', sub = '') {
+    if (!root) return;
+    clearTimeout(loadHideTimer);
+    const el = $('#edLoad', root);
+    $('#edLoadTitle', root).textContent = title;
+    $('#edLoadSub', root).textContent = sub;
+    el.classList.remove('hidden', 'out');
+  }
+  function hideLoading() {
+    if (!root) return;
+    const el = $('#edLoad', root);
+    if (el.classList.contains('hidden')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      el.classList.add('out');
+      clearTimeout(loadHideTimer);
+      loadHideTimer = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('out'); }, 220);
+    }));
+  }
+
   async function openById(id, { startBriefing = false } = {}) {
     const go = async () => {
+      const meta = mapList.find((x) => x.id === id);
+      showLoading(meta?.name || 'Harita yükleniyor…', startBriefing ? 'Brifing hazırlanıyor' : 'Harita hazırlanıyor');
+      // Yükleniyor perdesi boyanmadan yön dönüşü ve ağır kurulum başlamasın (yarım siyah ekran önlenir)
+      await new Promise((r) => requestAnimationFrame(r));
       try {
         const m = await engine.loadMap(id);
         $('#edModal', root).classList.add('hidden');
+        setViewOrientation('landscape');
+        await new Promise((r) => requestAnimationFrame(r));
         load(m, true, { skipOnboarding: startBriefing });
         if (startBriefing) briefing.start();
       } catch (err) { toast(err.message, 'bad'); }
+      finally { hideLoading(); }
     };
     return map && map.id !== id ? confirmLeave(go) : map ? (startBriefing ? briefing.start() : undefined) : go();
   }
@@ -2024,7 +2075,7 @@ export function createEditor(engine) {
   }
 
   function showWelcome() {
-    setViewOrientation('portrait');
+    setViewOrientation(isPhone() ? 'portrait' : null);
     if (briefing.active) briefing.stop();
     if (diverPrev) exitDiver();
     if (fly) exitFly();

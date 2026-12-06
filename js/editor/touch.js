@@ -9,7 +9,7 @@ export function createTouchController(ctx) {
   const ALT_TOOLS = ['flatten', 'pin', 'route'];
   const tp = new Map();
   let tg = null;
-  const joy = { x: 0, y: 0, fast: false };
+  const joy = { x: 0, y: 0 };
   const grabPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const tv = new THREE.Vector3(), tOff = new THREE.Vector3(), tNdc = new THREE.Vector2(), tSph = new THREE.Spherical(), UP = new THREE.Vector3(0, 1, 0);
 
@@ -237,8 +237,22 @@ export function createTouchController(ctx) {
     pad.addEventListener('pointermove', (e) => { if (e.pointerId === jid) setJoy(e); });
     for (const ev of ['pointerup', 'pointercancel']) pad.addEventListener(ev, (e) => { if (e.pointerId === jid) endJoy(); });
     root.querySelectorAll('[data-hold]').forEach((b) => {
-      const k = b.dataset.hold, off = () => held.delete(k);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); held.add(k); cap(b, e); });
+      const k = b.dataset.hold;
+      let pid = null;
+      const off = (e) => {
+        if (e && pid !== null && e.pointerId !== pid) return;
+        pid = null;
+        held.delete(k);
+        b.classList.remove('on');
+      };
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pid = e.pointerId;
+        held.add(k);
+        b.classList.add('on');
+        cap(b, e);
+      });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off);
     });
     const tilt = $('#edTilt', root);
