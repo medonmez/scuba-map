@@ -118,7 +118,11 @@ test('elle tür listesi: seviyeler, kapalı türler ve yerleşik adetleri uygula
 
 test('koleksiyon: 23 tür, her birinin kimlik notu var, aslan balığı tek tür sayılır', () => {
   assert.equal(COLLECTION_IDS.length, 23);
-  for (const id of COLLECTION_IDS) assert.ok(SPECIES_NOTES[id]?.length > 20, `not eksik: ${id}`);
+  for (const id of COLLECTION_IDS) {
+    assert.ok(SPECIES_NOTES[id]?.length > 20, `not eksik: ${id}`);
+    const info = speciesInfo(id);
+    assert.ok(info.seas?.length > 5 && info.sizeCm?.length > 3 && info.detail?.length > 80, `rehber eksik: ${id}`);
+  }
   assert.equal(canonicalSpecies('aslan_gezici'), 'aslan');
   assert.equal(speciesInfo('aslan_gezici').id, 'aslan');
   assert.equal(speciesInfo('balon').invasive, true);

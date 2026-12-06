@@ -9,7 +9,7 @@ export class Hud {
     for (const id of ['hud', 'prompt', 'banner', 'warp', 'titleCard', 'tcKind', 'tcName', 'lockHint',
       'status', 'depthBox', 'depthVal', 'vsRow', 'vsVal', 'infoRow', 'gBC', 'bcFill', 'bcPct', 'trimDot',
       'gAir', 'airFill', 'airVal', 'gEar', 'earFill', 'earTxt',
-      'specCard', 'scSwatch', 'scKind', 'scName', 'scLatin', 'scNote']) this.el[id] = $(id);
+      'spotRing', 'spotArc', 'specCard', 'scSwatch', 'scKind', 'scName', 'scLatin', 'scNote']) this.el[id] = $(id);
     this.specTimer = 0;
     this.vis = { bc: 0, air: 0, ear: 0 };
     this.cache = {};
@@ -112,8 +112,18 @@ export class Hud {
   titleCardOpacity(opacity) { this.el.titleCard.style.opacity = opacity; }
   hideTitleCard() { this.el.titleCard.classList.add('hidden'); }
 
+  /** Canlı tanıma odak halkası (0..1; 0 iken gizli) */
+  spotProgress(p) {
+    const ring = this.el.spotRing, arc = this.el.spotArc;
+    if (!ring || !arc) return;
+    const on = p > 0.02 && p < 1;
+    ring.classList.toggle('on', on);
+    if (on) arc.style.strokeDashoffset = (87.96 * (1 - Math.min(1, p))).toFixed(2);
+  }
+
   /** Tür kimlik kartı (info: species.js speciesInfo) — fresh: koleksiyona ilk kez giriyor */
   species(info, fresh) {
+    this.spotProgress(0);
     const e = this.el;
     if (!e.specCard || !info) return;
     e.scSwatch.style.background = info.color;
@@ -143,6 +153,7 @@ export class Hud {
 
   reset() {
     this.prompt(null);
+    this.spotProgress(0);
     this.specTimer = 0;
     this.el.specCard?.classList.remove('on');
     this.el.banner.classList.remove('on');

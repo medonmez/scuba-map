@@ -436,12 +436,128 @@ export const SPECIES_NOTES = {
   caretta: 'Koruma altındadır. En az 3 m mesafe koru, yolunu kesme ve dokunma.',
 };
 
-/** Kimlik kartı verisi: ad, Latince ad, istilacı mı, not, kartın vurgu rengi */
+// Tür koleksiyonu detay kartı için kısa, dengeli saha rehberi (Türkiye denizlerindeki gerçek dağılım ve boy).
+export const HABITAT_LABELS = { rock: 'Kayalık', seagrass: 'Posidonia', sand: 'Kumluk', open: 'Açık su' };
+export const ACTIVE_LABELS = { day: 'Gündüz', night: 'Gece', both: 'Gündüz / Gece' };
+
+export const SPECIES_GUIDE = {
+  papaz: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '10–14 cm',
+    detail: 'Erişkinleri koyu kahverengi–siyah tonlardadır; kayalık sırtların üzerinde planktonla beslenen yoğun bulutlar oluşturur. Yavruları yaz aylarında kayaların hemen yanında parlayan elektrik mavisi rengiyle kolayca seçilir. Tehlike sezince tüm sürü aynı anda kaya çatlaklarına çekilir.',
+  },
+  karagoz: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '20–35 cm',
+    detail: 'Gümüşi gövdesinde enseden solungaç arkasına inen ve kuyruk sapını saran iki belirgin siyah bantla benzerlerinden hemen ayrılır. Kayalık zemin ve Posidonia kenarlarında küçük gruplar halinde dolaşır. Sakin dalgıçlara merakla yaklaşıp kumdan kalkan canlıları yoklar.',
+  },
+  sargoz: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '20–35 cm',
+    detail: 'Gövdesinde 8–9 ince koyu dikey çizgi ve kuyruk sapında siyah bir leke bulunur; karagözde olduğu gibi ensede kalın bant yoktur. Dalgalı sığ kayalıklardan orta derinlikteki duvarlara kadar yaygındır. Güçlü dişleriyle midye, deniz kestanesi ve kabukluları kırarak beslenir.',
+  },
+  sarpa: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '20–35 cm',
+    detail: 'Gümüşi gövdesi boyunca uzanan 10–12 parlak altın sarısı yatay çizgiyle uzaktan bile tanınır. Posidonia çayırları ve yosunlu kayalar üzerinde senkronize hareket eden büyük sürüler kurar. Akdeniz\'in yerli otçul balıklarından biridir; alg ve deniz çayırı filizleriyle beslenir.',
+  },
+  kupa: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '15–25 cm',
+    detail: 'İnce, silindirik gövdesi ve başa oranla oldukça iri gözleriyle açık su sürüleri arasında kolayca seçilir. Gündüzleri kıyıdan açık suya uzanan geniş katmanlarda planktonla beslenir. Gece yüzeye doğru yükselir; barakuda ve akya gibi avcıların başlıca besinidir.',
+  },
+  gelin: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '12–22 cm',
+    detail: 'İnce uzun yapılı, çok hareketli bir lapin türüdür; iri erkeklerin yanlarında parlak turuncu zikzak bant ve göğüs yüzgeci arkasında koyu leke bulunur. Hayatına dişi olarak başlayıp büyüdükçe erkeğe dönüşebilir. Hava karardığında kendini ince kuma gömerek uyur.',
+  },
+  gun: {
+    seas: 'Akdeniz, Ege, Marmara (seyrek)', sizeCm: '12–20 cm',
+    detail: 'Akdeniz\'in en canlı renkli kıyıcı balıklarındandır; baskın erkeklerin başı mavi ağ desenli, sırtı yeşil, gövdesinde parlak mavi bir dikey kuşak vardır. Sığ ve güneşli kayalıklarda sürekli hareket eder. Deniz suyu ısındıkça Ege\'nin kuzeyine doğru daha sık görülmektedir.',
+  },
+  kardinal: {
+    seas: 'Akdeniz, Ege, Marmara (seyrek)', sizeCm: '8–12 cm',
+    detail: 'Parlak kırmızı gövdesi ve gözünü yatay kesen iki beyaz çizgisiyle tanınır. Gündüzleri mağara tavanlarında, kaya kovuklarında ve batık gölgelerinde hareketsiz bekler; hava kararınca avlanmaya çıkar. Üreme döneminde erkek balık döllenmiş yumurtaları günlerce ağzında taşır.',
+  },
+  sokar: {
+    seas: 'Akdeniz, Ege', sizeCm: '15–28 cm',
+    detail: 'Süveyş Kanalı üzerinden gelen Lessepsiyen bir türdür; gri-kahverengi gövdesi duruma göre hızla benekli kamuflaja dönebilir. Yosunlu kayalıkları yoğun biçimde otlayarak çıplak bırakmasıyla yerli ekosistemi etkiler. Genellikle sürü halinde ve yüzeye yakın kayalıklarda dolaşır.',
+    caution: 'Sırt, karın ve anüs yüzgeçlerindeki dikenler zehirlidir; yakından bakabilirsin ama dokunma.', cautionKind: 'venom',
+  },
+  balon: {
+    seas: 'Akdeniz, Ege', sizeCm: '35–75 cm',
+    detail: 'Sırtı koyu benekli, yanları geniş gümüşi bantlı, gaga gibi güçlü dört dişli bir istilacıdır. Kumluk ve resif sınırlarında yavaş ama kendinden emin devriye gezer; kabuklu, kalamar ve küçük balıkları avlar. Tehdit hissettiğinde su yutarak gövdesini şişirebilir.',
+    caution: 'Dokuları ölümcül tetrodotoksin içerir ve güçlü çenesiyle ısırabilir; el uzatma ve mesafeni koru.', cautionKind: 'venom',
+  },
+  aslan: {
+    seas: 'Akdeniz, Güney ve Orta Ege', sizeCm: '20–35 cm',
+    detail: 'Kızıldeniz kökenli istilacı bir avcıdır; kırmızı-beyaz çizgili gövdesi ve yelpaze gibi açılan uzun yüzgeç ışınlarıyla hemen tanınır. Gündüzleri çıkıntı altlarında ve oyuklarda süzülür, alacakaranlıkta küçük balıkları köşeye sıkıştırarak avlar. Doğal avcısı az olduğundan dalgıçtan pek çekinmez.',
+    caution: 'Uzun sırt, karın ve anüs dikenleri kuvvetli zehir taşır; fotoğraf çekerken akıntıya dikkat et ve temas etme.', cautionKind: 'venom',
+  },
+  kulah: {
+    seas: 'Akdeniz, Ege', sizeCm: '60–110 cm',
+    detail: 'Kızıldeniz\'den gelen, ip gibi ince ve çok uzun gövdeli istilacı bir avcıdır; kuyruğunun ucundan ince bir kamçı uzanır. Posidonia ve resif üstünde neredeyse hareketsiz süzülüp boru biçimli ağzıyla avını ani vakumla emer. Rengini bulunduğu zemine göre mavimsi ya da benekli yapabilir.',
+  },
+  iskaroz: {
+    seas: 'Akdeniz, Ege', sizeCm: '20–40 cm',
+    detail: 'Akdeniz\'in tek yerli papağan balığıdır; kaynaşmış gaga biçimli dişleriyle kayalardaki algleri kazır. Dişileri canlı kırmızı, baş ve kuyruk çevresi parlak sarı-gri; erkekleri ise tekdüze gri-kahverengidir. Gece kayalık oyuklarda dinlenirken çevresinde koruyucu ince mukus tabakası oluşturabilir.',
+  },
+  barakuda: {
+    seas: 'Akdeniz, Ege, Marmara (seyrek)', sizeCm: '50–100 cm',
+    detail: 'İnce, torpido biçimli gümüşi gövdesi ve sırtından inen koyu dikey çizgileriyle açık suda kolayca seçilir. Genellikle banko tepelerinde ve akıntılı burunlarda düzenli daireler çizen sürüler oluşturur. Şafak ve gün batımında kupa gibi küçük balık sürülerine ani hamlelerle dalar.',
+  },
+  akya: {
+    seas: 'Akdeniz, Ege, Marmara', sizeCm: '60–130 cm',
+    detail: 'Güçlü, iri ve hızlı bir açık su avcısıdır; gözünden ensesine uzanan koyu çapraz bant ve yanındaki hafif sarı şerit ayırt edicidir. Çoğunlukla banko kenarlarında ve derin duvarlarda küçük gruplar halinde devriye gezer. Sakin dalgıçları uzaktan süzüp merakla bir tur atabilir.',
+  },
+  kalamar: {
+    seas: 'Akdeniz, Ege, Marmara', sizeCm: '20–40 cm',
+    detail: 'On kollu, yarı saydam gövdeli ve eşkenar dörtgen yüzgeçli bir kafadanbacaklıdır. Derisindeki renk hücreleriyle saniyeler içinde pembe, kahverengi veya gümüşi desenlere bürünebilir. Özellikle gece dalışlarında fener ışığının çevresinde toplanıp küçük balıkları avlar.',
+  },
+  orfoz: {
+    seas: 'Akdeniz, Ege', sizeCm: '50–110 cm',
+    detail: 'İri, güçlü çeneli, zeytin kahverengi gövdesinde açık sarı-yeşil lekeler taşıyan bölgeci bir dip balığıdır. Aynı kayalık mağarayı yıllarca yuva edinir ve meraklı ama temkinli biçimde dalgıcı izler. Yaşamının ilk yıllarında dişidir; ileri yaşta erkeğe dönüşür ve çok yavaş çoğalır.',
+    caution: 'Nesli baskı altındadır ve Türkiye sularında avcılığı yasaktır; yuvasına ışık tutup sıkıştırma.', cautionKind: 'protect',
+  },
+  muren: {
+    seas: 'Akdeniz, Ege, Marmara (seyrek)', sizeCm: '80–130 cm',
+    detail: 'Koyu kahverengi derisi sarı mermer desenli, pulsuz ve yılan biçimli bir gece avcısıdır. Gündüzleri kaya yarıklarından yalnız başını çıkarır; ağzını sürekli açıp kapaması tehdit değil, solungaçlarından su geçirmesidir. Gece kayalık boyunca çıkıp koku duyusuyla ahtapot ve balık arar.',
+  },
+  ahtapot: {
+    seas: 'Akdeniz, Ege, Marmara', sizeCm: '50–100 cm (kol açıklığı)',
+    detail: 'Sekiz vantuzlu kolu, yüksek zekâsı ve anlık renk-doku değiştirme yeteneğiyle kayaya kusursuz karışır. Gündüz çoğunlukla taş oyuklarında saklanır; yuva girişine dizdiği boş kabuk ve çakıl taşları onu ele verir. Rahatsız edilince su püskürterek ya da mürekkep bulutu bırakarak uzaklaşır.',
+  },
+  iskorpit: {
+    seas: 'Akdeniz, Ege, Marmara', sizeCm: '20–40 cm',
+    detail: 'Kırmızı-turuncu benekli gövdesi ve çenesindeki deri uzantılarıyla yosunlu kayadan neredeyse ayırt edilemez. Hareket etmeden bekleyen bir pusu avcısıdır; yakınından geçen küçük balığı tek hamlede yutar. Tehlike anında kaçmak yerine sırt dikenlerini dikleştirir.',
+    caution: 'Sırt ve solungaç dikenleri zehirlidir; kayalara tutunurken ya da dizini koyarken zemini mutlaka kontrol et.', cautionKind: 'venom',
+  },
+  vatoz: {
+    seas: 'Akdeniz, Ege, Marmara, Karadeniz', sizeCm: '40–90 cm (kanat açıklığı)',
+    detail: 'Eşkenar dörtgen gövdesiyle kumlu ve çamurlu diplerin üzerinde dalgalanarak süzülür. Dinlenirken gövdesini ince kum tabakasının altına gizler; yalnız dışarıda kalan gözleri ve nefes delikleri onu ele verir. Kum içindeki kabuklu ve yumuşakçalarla beslenir.',
+    caution: 'Uzun kuyruğunda savunma amaçlı zehirli bir diken taşır; sakin izle, üstüne yaklaşma ve dibe basma.', cautionKind: 'venom',
+  },
+  bocek: {
+    seas: 'Ege, Akdeniz, Marmara (nadir)', sizeCm: '25–45 cm',
+    detail: 'Kızıl-kahverengi kabuklu, sarı benekli ve gövdesinden uzun kamçı antenli Akdeniz dikenli ıstakozudur. Gündüzleri derin duvar çatlaklarında ve mağara tavanlarında gizlenir; çoğu kez yalnız dışarı taşan antenleri görülür. Gece kayalık boyunca yürüyerek beslenir.',
+    caution: 'Aşırı avcılık nedeniyle hassas bir türdür; yuvasından çıkarmaya çalışma ve antenlerine dokunma.', cautionKind: 'protect',
+  },
+  caretta: {
+    seas: 'Akdeniz, Ege', sizeCm: '75–100 cm (kabuk)',
+    detail: 'İri başı ve kızıl-kahverengi sırt kabuğuyla Akdeniz\'in simgesel deniz kaplumbağasıdır. Nefes almak için düzenli olarak yüzeye çıkar; su altında yengeç, deniz kestanesi ve yumuşakçalarla beslenir. Türkiye\'nin Akdeniz kumsalları türün Akdeniz\'deki en önemli yuvalama alanları arasındadır.',
+    caution: 'Uluslararası koruma altındadır; en az 3 m mesafe koru, nefes için yüzeye çıkış yolunu kapatma ve dokunma.', cautionKind: 'protect',
+  },
+};
+
+/** Kimlik kartı verisi: ad, Latince ad, istilacı mı, not, saha rehberi alanları ve kart vurgu rengi */
 export function speciesInfo(id) {
   const sp = ALL_SPECIES[id];
   if (!sp) return null;
   const key = canonicalSpecies(id);
-  return { id: key, name: sp.name, latin: sp.latin, invasive: !!sp.invasive, active: sp.active, note: SPECIES_NOTES[key] || '', color: sp.tex?.mid || '#8aa' };
+  const g = SPECIES_GUIDE[key] || {};
+  return {
+    id: key, name: sp.name, latin: sp.latin, invasive: !!sp.invasive,
+    active: sp.active, activeLabel: ACTIVE_LABELS[sp.active] || '',
+    habitat: sp.habitat, habitatLabel: HABITAT_LABELS[sp.habitat] || '',
+    depth: sp.depth, seas: g.seas || '', sizeCm: g.sizeCm || '',
+    note: SPECIES_NOTES[key] || '', detail: g.detail || SPECIES_NOTES[key] || '',
+    caution: g.caution || '', cautionKind: g.cautionKind || '',
+    color: sp.tex?.mid || '#8aa',
+  };
 }
 
 /**

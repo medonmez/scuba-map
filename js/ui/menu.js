@@ -87,6 +87,8 @@ export function createMenu(opts) {
   cfgSite = () => cfg.site;
   const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause', 'collection', 'species'];
   let cur = null, back = null, list = null, siteMode = 'start';
+  let collFilter = 'all', collItems = [];
+  let detailList = [], detailIdx = -1, wildPhotos = [], wildIdx = 0, lbItems = [], lbIdx = -1;
 
   const M = !!opts.mobile;   // dokunmatik: klavye ipuçları gizli, satırlara dokunulur
   const nav = (html) => { $('navHints').innerHTML = M ? '' : html; };
@@ -210,49 +212,254 @@ export function createMenu(opts) {
     nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('←')}${K('→')} Değiştir &nbsp; ${K('Esc')} Geri`);
   }
 
-  // ---------------- Tür koleksiyonu (opts.collection(): [{ id, name, latin, invasive, color, seen, first, site, count }])
+  // ---------------- Tür koleksiyonu
+  function photoList(id) {
+    const raw = SPECIES_PHOTOS[id];
+    if (!raw) return [];
+    return Array.isArray(raw) ? raw : [{ file: `images/species/wild/${id}.webp`, ...raw }];
+  }
+
+  function formatCredit(p) {
+    if (!p) return '';
+    const who = p.author
+      ? `<a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(p.author)} · Fotoğraf kaynağı">${esc(p.author)}</a>`
+      : `<a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">Kamu malı</a>`;
+    const lic = `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(p.license)}</a>`;
+    return `${who} · ${lic}${p.license.startsWith('CC BY') ? ' · kırpıldı' : ''}`;
+  }
+
+  function renderCollectionGrid() {
+    const filtered = collItems.filter((x) => {
+      if (collFilter === 'seen') return x.seen;
+      if (collFilter === 'invasive') return x.invasive;
+      if (collFilter === 'night') return x.active === 'night' || x.active === 'both';
+      return true;
+    });
+    const grid = $('collGrid');
+    if (!filtered.length) {
+      grid.innerHTML = `<li class="coll-empty">Bu filtrede henüz tür yok.</li>`;
+      return;
+    }
+    grid.innerHTML = filtered.map((x) => {
+      if (x.seen) {
+        const thumb = photoList(x.id)[0]?.file || `images/species/sim/${x.id}.webp`;
+        const meta = [x.first, x.site, x.count > 1 ? `${x.count} dalış` : ''].filter(Boolean).map(esc).join(' · ');
+        return `<li class="seen${x.invasive ? ' inv' : ''}"><button type="button" data-species="${esc(x.id)}"><img class="coll-thumb" src="${esc(thumb)}" width="58" height="42" loading="lazy" decoding="async" alt=""><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${meta}</small></button></li>`;
+      }
+      const hint = [x.habitatLabel, x.activeLabel, x.invasive ? 'İstilacı' : ''].filter(Boolean).map(esc).join(' · ');
+      return `<li class="unseen${x.invasive ? ' inv' : ''}"><span class="coll-q" aria-hidden="true">?</span><b>? ? ?</b><em>${hint || 'henüz görülmedi'}</em></li>`;
+    }).join('');
+    const seenList = filtered.filter((x) => x.seen);
+    const byId = new Map(seenList.map((x) => [x.id, x]));
+    grid.querySelectorAll('[data-species]').forEach((button) => {
+      button.onclick = () => {
+        sfx('select');
+        const item = byId.get(button.dataset.species);
+        speciesDetail(item, { returnBtn: button, listItems: seenList });
+      };
+    });
+  }
+
+  $('collFilters').querySelectorAll('button[data-f]').forEach((btn) => {
+    btn.onclick = () => {
+      if (collFilter === btn.dataset.f) return;
+      collFilter = btn.dataset.f;
+      sfx('move');
+      $('collFilters').querySelectorAll('button[data-f]').forEach((b) => {
+        const on = b.dataset.f === collFilter;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      renderCollectionGrid();
+      $('collGrid').scrollTop = 0;
+    };
+  });
+
   function collection(returnTo) {
+    closeLightbox();
     show('collection');
     back = title;
     list = null;
-    if (returnTo) returnTo.focus();
+    if (returnTo && returnTo.isConnected) returnTo.focus();
     else {
-      const items = opts.collection?.() || [];
-      const have = items.filter((x) => x.seen).length;
-      $('collCount').textContent = `${have} / ${items.length} tür`;
-      const grid = $('collGrid');
-      grid.innerHTML = items.map((x) => x.seen
-        ? `<li class="seen${x.invasive ? ' inv' : ''}"><button type="button" data-species="${esc(x.id)}"><i style="background:${esc(x.color)}"></i><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${[x.first, x.site, x.count > 1 ? `${x.count} dalış` : ''].filter(Boolean).map(esc).join(' · ')}</small></button></li>`
-        : `<li class="unseen"><i></i><b>? ? ?</b><em>${x.invasive ? 'istilacı tür' : 'henüz görülmedi'}</em></li>`).join('');
-      const seen = new Map(items.filter((x) => x.seen).map((x) => [x.id, x]));
-      grid.querySelectorAll('[data-species]').forEach((button) => {
-        button.onclick = () => { sfx('select'); speciesDetail(seen.get(button.dataset.species), button); };
-      });
-      grid.scrollTop = 0;
+      collItems = opts.collection?.() || [];
+      const have = collItems.filter((x) => x.seen).length;
+      $('collCount').textContent = `${have} / ${collItems.length} tür`;
+      renderCollectionGrid();
+      $('collGrid').scrollTop = 0;
     }
     nav(`${K('Esc')} Geri`);
   }
 
-  function speciesDetail(item, button) {
+  function renderWildPhoto(item) {
+    const hasWild = wildPhotos.length > 0;
+    $('speciesWildFigure').classList.toggle('hidden', !hasWild);
+    if (!hasWild) return;
+    const p = wildPhotos[wildIdx];
+    $('speciesWild').src = p.file;
+    $('speciesWild').alt = `${item.name} doğal ortamında${p.caption ? ` (${p.caption})` : ''}`;
+    $('speciesWildCap').textContent = p.caption ? `· ${p.caption}` : '';
+    $('speciesCredit').innerHTML = formatCredit(p);
+    const multi = wildPhotos.length > 1;
+    $('speciesWildPager').classList.toggle('hidden', !multi);
+    if (multi) $('speciesWildIdx').textContent = `${wildIdx + 1} / ${wildPhotos.length}`;
+  }
+
+  function stepWildPhoto(d) {
+    if (wildPhotos.length < 2 || detailIdx < 0) return;
+    wildIdx = (wildIdx + d + wildPhotos.length) % wildPhotos.length;
+    sfx('move');
+    renderWildPhoto(detailList[detailIdx]);
+  }
+
+  function openLightbox(idx) {
+    if (!lbItems.length) return;
+    lbIdx = (idx + lbItems.length) % lbItems.length;
+    const curImg = lbItems[lbIdx];
+    $('lbImg').src = curImg.src;
+    $('lbImg').alt = curImg.alt;
+    $('lbCaption').textContent = curImg.label;
+    $('lbCredit').innerHTML = curImg.credit || '';
+    const multi = lbItems.length > 1;
+    $('lbPrev').classList.toggle('hidden', !multi);
+    $('lbNext').classList.toggle('hidden', !multi);
+    $('speciesLightbox').classList.remove('hidden');
+    $('lbClose').focus();
+  }
+
+  function closeLightbox() {
+    if (lbIdx < 0) return;
+    lbIdx = -1;
+    $('speciesLightbox').classList.add('hidden');
+  }
+
+  function stepLightbox(d) {
+    if (lbIdx < 0 || lbItems.length < 2) return;
+    sfx('move');
+    openLightbox(lbIdx + d);
+  }
+
+  function renderSpeciesView(item) {
     const sp = ALL_SPECIES[item.id];
-    const photo = SPECIES_PHOTOS[item.id];
+    wildPhotos = photoList(item.id);
+    wildIdx = 0;
     $('speciesName').textContent = item.name;
-    $('speciesMeta').innerHTML = `<i>${esc(item.latin)}</i>${item.invasive ? ' · İstilacı tür' : ''} · Oyunda ${sp.depth.join('–')} m`;
-    $('speciesNote').textContent = item.note;
-    $('speciesGame').src = `images/species/sim/${item.id}.webp`;
-    $('speciesGame').alt = `${item.name} · Scuba Sim su altı görünümü`;
-    $('speciesWildFigure').classList.toggle('hidden', !photo);
-    if (photo) {
-      $('speciesWild').src = `images/species/wild/${item.id}.webp`;
-      $('speciesWild').alt = `${item.name} doğal ortamında`;
-      $('speciesCredit').innerHTML = `<a href="${esc(photo.source)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(photo.author)} · Fotoğraf kaynağı">${esc(photo.author)}</a> · <a href="${esc(photo.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(photo.license)}</a> · Boyutlandırıldı`;
+    const badges = [];
+    if (item.invasive) badges.push('<span class="sp-badge inv">İstilacı</span>');
+    if (item.cautionKind === 'venom') badges.push('<span class="sp-badge ven">Zehirli</span>');
+    if (item.cautionKind === 'protect') badges.push('<span class="sp-badge pro">Koruma altında</span>');
+    $('speciesBadges').innerHTML = badges.join('');
+    $('speciesLatin').textContent = item.latin;
+
+    const facts = [
+      item.seas ? ['Türkiye', item.seas] : null,
+      item.habitatLabel ? ['Ortam', item.habitatLabel] : null,
+      item.activeLabel ? ['Zaman', item.activeLabel] : null,
+      sp?.depth ? ['Derinlik', `${sp.depth[0]}–${sp.depth[1]} m`] : null,
+      item.sizeCm ? ['Boy', item.sizeCm] : null,
+    ].filter(Boolean);
+    $('speciesFacts').innerHTML = facts.map(([k, v]) => `<span><b>${esc(k)}</b> ${esc(v)}</span>`).join('');
+    $('speciesNote').textContent = item.detail || item.note;
+
+    const caut = $('speciesCaution');
+    caut.classList.toggle('hidden', !item.caution);
+    if (item.caution) {
+      caut.textContent = item.caution;
+      caut.className = `species-caution ${item.cautionKind || 'venom'}`;
     }
-    show('species');
-    back = () => collection(button);
-    list = null;
+
+    const simSrc = `images/species/sim/${item.id}.webp`;
+    $('speciesGame').src = simSrc;
+    $('speciesGame').alt = `${item.name} · Scuba Sim su altı görünümü`;
+    renderWildPhoto(item);
+
+    lbItems = [
+      { src: simSrc, alt: `${item.name} · Oyunda`, label: `${item.name} · Oyunda`, credit: '' },
+      ...wildPhotos.map((p, i) => ({
+        src: p.file,
+        alt: `${item.name} doğal ortamında`,
+        label: `${item.name} · Doğada${p.caption ? ` (${p.caption})` : wildPhotos.length > 1 ? ` ${i + 1}/${wildPhotos.length}` : ''}`,
+        credit: formatCredit(p),
+      })),
+    ];
+
+    const logEl = $('speciesLog');
+    const logParts = [
+      item.first ? `İlk görüş: ${item.first}` : '',
+      item.site || '',
+      item.count > 1 ? `${item.count} dalışta görüldü` : item.seen ? '1 dalışta görüldü' : '',
+    ].filter(Boolean);
+    logEl.classList.toggle('hidden', !logParts.length);
+    logEl.textContent = logParts.join(' · ');
+
+    const multiSp = detailList.length > 1;
+    $('speciesNav').classList.toggle('hidden', !multiSp);
+    if (multiSp) $('speciesPos').textContent = `${detailIdx + 1} / ${detailList.length}`;
     document.querySelector('.species-detail').scrollTop = 0;
+  }
+
+  function speciesDetail(item, { returnBtn = null, listItems = null, backLabel = '‹ KOLEKSİYON', onBack = null } = {}) {
+    if (!item) return;
+    closeLightbox();
+    detailList = listItems?.length ? listItems : [item];
+    detailIdx = Math.max(0, detailList.findIndex((x) => x.id === item.id));
+    $('speciesBack').textContent = backLabel;
+    renderSpeciesView(detailList[detailIdx]);
+    show('species');
+    back = onBack || (() => {
+      const target = $('collGrid').querySelector(`[data-species="${detailList[detailIdx]?.id}"]`) || returnBtn;
+      collection(target);
+    });
+    list = null;
     $('speciesName').focus();
-    nav(`${K('Esc')} Koleksiyona dön`);
+    const hint = detailList.length > 1
+      ? `${K('←')}${K('→')} Tür değiştir &nbsp; ${K('Esc')} Geri`
+      : `${K('Esc')} Geri`;
+    nav(hint);
+  }
+
+  function stepSpecies(d) {
+    if (detailList.length < 2) return;
+    detailIdx = (detailIdx + d + detailList.length) % detailList.length;
+    sfx('move');
+    renderSpeciesView(detailList[detailIdx]);
+  }
+
+  function openSpecies(id, { listIds = null, backLabel = '‹ RAPOR', onBack = null } = {}) {
+    const all = opts.collection?.() || [];
+    const byId = new Map(all.map((x) => [x.id, x]));
+    const item = byId.get(id);
+    if (!item) return;
+    const listItems = listIds ? listIds.map((k) => byId.get(k)).filter(Boolean) : [item];
+    speciesDetail(item, { listItems, backLabel, onBack });
+  }
+
+  $('speciesPrev').onclick = () => stepSpecies(-1);
+  $('speciesNext').onclick = () => stepSpecies(1);
+  $('speciesWildPrev').onclick = (e) => { e.stopPropagation(); stepWildPhoto(-1); };
+  $('speciesWildNext').onclick = (e) => { e.stopPropagation(); stepWildPhoto(1); };
+  $('speciesGameBtn').onclick = () => { sfx('select'); openLightbox(0); };
+  $('speciesWildBtn').onclick = () => { sfx('select'); openLightbox(1 + wildIdx); };
+  $('lbClose').onclick = () => { sfx('back'); closeLightbox(); };
+  $('lbPrev').onclick = () => stepLightbox(-1);
+  $('lbNext').onclick = () => stepLightbox(1);
+  $('speciesLightbox').addEventListener('click', (e) => {
+    if (e.target === $('speciesLightbox')) { sfx('back'); closeLightbox(); }
+  });
+  // Dokunmatik: tür detayında ve lightbox'ta yatay kaydırma
+  {
+    let start = null;
+    const el = $('s-species');
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button, a')) start = viewPoint(e); });
+    el.addEventListener('pointerup', (e) => {
+      if (!start) return;
+      const { x, y } = viewPoint(e), dx = x - start.x, dy = y - start.y;
+      start = null;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (lbIdx >= 0) stepLightbox(dx < 0 ? 1 : -1);
+        else stepSpecies(dx < 0 ? 1 : -1);
+      }
+    });
   }
 
   // ---------------- Kontroller
@@ -298,9 +505,20 @@ export function createMenu(opts) {
 
   function key(e) {
     if (!cur) return false;
+    if (cur === 'species' && lbIdx >= 0) {
+      if (e.code === 'Escape' || e.code === 'Backspace') { sfx('back'); closeLightbox(); return true; }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { stepLightbox(-1); return true; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepLightbox(1); return true; }
+      return false;
+    }
     if (e.code === 'Escape' || e.code === 'Backspace') {
       if (back) { sfx('back'); back(); }
       return true;
+    }
+    if (cur === 'species') {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { stepSpecies(-1); return true; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { stepSpecies(1); return true; }
+      return false;
     }
     if (cur === 'sites') {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') stepSite(-1);
@@ -315,9 +533,9 @@ export function createMenu(opts) {
   }
 
   return {
-    title, sites, gear, settings, controls, pause, key, collection,
+    title, sites, gear, settings, controls, pause, key, collection, openSpecies,
     refreshSite: () => { if (cur === 'sites') renderSite(); },
-    close: () => { show(null); list = null; back = null; },
+    close: () => { closeLightbox(); show(null); list = null; back = null; },
     get screen() { return cur; },
   };
 }

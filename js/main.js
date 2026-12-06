@@ -703,15 +703,15 @@ window.addEventListener('keydown', (e) => {
   audio.init();
   if (state === 'editor') { editor.key(e); return; }
   if (menu.screen === 'collection' || menu.screen === 'species') {
-    if (e.code === 'Tab' || (['Space', 'Enter'].includes(e.code) && e.target.closest?.('button, a'))) return;
+    if (e.code === 'Tab' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || (['Space', 'Enter'].includes(e.code) && e.target.closest?.('button, a'))) return;
   }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+  if (menu.screen) { if (!e.repeat || /Arrow/.test(e.code)) menu.key(e); return; }
   if (state === 'debrief') {
     if (e.code === 'Enter') { audio.ui('select'); startSite(); }
     else if (e.code === 'Escape') { audio.ui('back'); goMenu(); }
     return;
   }
-  if (menu.screen) { if (!e.repeat || /Arrow/.test(e.code)) menu.key(e); return; }
   if (diveIntro) { if (e.code === 'Escape') pause(); return; }
   if (/^Arrow/.test(e.code) && wristUp() && wristInput(e.code)) return;
   if (e.repeat) { keys.add(e.code); return; }
@@ -1415,15 +1415,17 @@ function spotSpecies(dt, d, night) {
   spotAcc += dt;
   if (spotAcc < 0.1) return;
   const step = spotAcc; spotAcc = 0;
-  if (!d.inWater || d.depth < 0.6 || blackout > 0) { spotId = null; return; }
+  if (!d.inWater || d.depth < 0.6 || blackout > 0) { spotId = null; spotT = 0; hud.spotProgress(0); return; }
   // Görüş: gündüz su berraklığı, gece fener (kapalıysa yalnız çok yakın, biyolüminesansla seçilen)
   const maxD = night ? (torchOn ? 5.5 : 1.8) : Math.min(6.5, (site.visibility || 15) * 0.5);
   camera.getWorldDirection(_v3);
   const r = life.spot(camera.position, _v3, maxD);
   const id = r ? canonicalSpecies(r.id) : null;
-  if (!id || id !== spotId) { spotId = id; spotT = 0; return; }
+  if (!id || id !== spotId) { spotId = id; spotT = 0; hud.spotProgress(0); return; }
+  if (stats.seen.has(id)) { hud.spotProgress(0); return; }
   spotT += step;
-  if (spotT < 1.3 || stats.seen.has(id)) return;
+  hud.spotProgress(Math.max(0, (spotT - 0.18) / (1.3 - 0.18)));
+  if (spotT < 1.3) return;
   const info = speciesInfo(r.id);
   stats.seen.set(id, { t: simTime, depth: d.depth });
   // Koleksiyona hemen yazılır: dalış yarıda kalsa da tanınan tür kaybolmaz
@@ -1657,9 +1659,20 @@ function renderSeen() {
   $('dLife').innerHTML = ids.length
     ? ids.map((id) => {
       const info = speciesInfo(id);
-      return `<li class="${fresh.includes(id) ? 'new' : ''}"><i style="background:${escHtml(info.color)}"></i><b>${escHtml(info.name)}</b><em>${escHtml(info.latin)}</em>${info.invasive ? '<span class="inv">istilacı</span>' : ''}${fresh.includes(id) ? '<span class="nw">yeni</span>' : ''}</li>`;
+      return `<li class="${fresh.includes(id) ? 'new' : ''}"><button type="button" data-deb-species="${escHtml(id)}"><i style="background:${escHtml(info.color)}"></i><b>${escHtml(info.name)}</b><em>${escHtml(info.latin)}</em>${info.invasive ? '<span class="inv">istilacı</span>' : ''}${fresh.includes(id) ? '<span class="nw">yeni</span>' : ''}<span class="go-sp" aria-hidden="true">›</span></button></li>`;
     }).join('')
     : `<li class="none">Bu dalışta tür tanımadın. Bir canlıya yakından ve sakin bakınca kimlik kartı açılır.</li>`;
+  $('dLife').querySelectorAll('[data-deb-species]').forEach((btn) => {
+    btn.onclick = () => {
+      audio.ui('select');
+      $('debrief').classList.add('hidden');
+      menu.openSpecies(btn.dataset.debSpecies, {
+        listIds: ids,
+        backLabel: '‹ RAPOR',
+        onBack: () => { menu.close(); $('debrief').classList.remove('hidden'); btn.focus(); },
+      });
+    };
+  });
 }
 $('btnAgain').onclick = () => { audio.ui('select'); startSite(); };
 $('btnMenu').onclick = () => { audio.ui('back'); goMenu(); };

@@ -114,29 +114,73 @@
       <div class="panel-kicker" id="collCount">Scuba Sim</div>
       <h2>Tür Koleksiyonu</h2>
       <p class="coll-hint">Dalışta bir canlıya yakından ve sakin bakınca tanınır ve buraya eklenir.</p>
+      <div id="collFilters" class="coll-filters" role="tablist" aria-label="Tür filtresi">
+        <button type="button" data-f="all" class="on" role="tab" aria-selected="true">Tümü</button>
+        <button type="button" data-f="seen" role="tab" aria-selected="false">Görülenler</button>
+        <button type="button" data-f="invasive" role="tab" aria-selected="false">İstilacı</button>
+        <button type="button" data-f="night" role="tab" aria-selected="false">Gece</button>
+      </div>
       <ul id="collGrid" class="coll-grid"></ul>
     </div>
   </section>
 
   <section id="s-species" class="screen hidden" aria-labelledby="speciesName">
-    <button class="corner-back" data-back aria-label="Tür koleksiyonuna dön">‹ KOLEKSİYON</button>
+    <div class="species-topbar">
+      <button id="speciesBack" class="corner-back" data-back aria-label="Tür koleksiyonuna dön">‹ KOLEKSİYON</button>
+      <div id="speciesNav" class="species-nav hidden">
+        <button type="button" id="speciesPrev" aria-label="Önceki tür">‹</button>
+        <span id="speciesPos"></span>
+        <button type="button" id="speciesNext" aria-label="Sonraki tür">›</button>
+      </div>
+    </div>
     <div class="species-detail">
-      <header>
-        <h2 id="speciesName" tabindex="-1"></h2>
-        <p id="speciesMeta"></p>
+      <header class="species-head">
+        <div class="species-title-row">
+          <h2 id="speciesName" tabindex="-1"></h2>
+          <div id="speciesBadges" class="species-badges"></div>
+        </div>
+        <p id="speciesLatin" class="species-latin"></p>
+        <div id="speciesFacts" class="species-facts"></div>
         <p id="speciesNote"></p>
+        <p id="speciesCaution" class="species-caution hidden"></p>
       </header>
       <div class="species-images">
         <figure>
-          <figcaption>Oyunda</figcaption>
-          <img id="speciesGame" width="800" height="500" decoding="async" alt="">
+          <figcaption class="species-cap"><span>Oyunda</span></figcaption>
+          <button type="button" class="species-photo-btn" id="speciesGameBtn" aria-label="Oyun görünümünü büyüt">
+            <img id="speciesGame" width="800" height="500" decoding="async" alt="">
+            <span class="species-zoom" aria-hidden="true">⤢</span>
+          </button>
         </figure>
         <figure id="speciesWildFigure">
-          <figcaption>Doğada</figcaption>
-          <img id="speciesWild" width="800" height="500" decoding="async" alt="">
+          <figcaption class="species-cap">
+            <span>Doğada <em id="speciesWildCap"></em></span>
+            <span id="speciesWildPager" class="species-pager hidden">
+              <button type="button" id="speciesWildPrev" aria-label="Önceki fotoğraf">‹</button>
+              <span id="speciesWildIdx">1 / 2</span>
+              <button type="button" id="speciesWildNext" aria-label="Sonraki fotoğraf">›</button>
+            </span>
+          </figcaption>
+          <button type="button" class="species-photo-btn" id="speciesWildBtn" aria-label="Gerçek fotoğrafı büyüt">
+            <img id="speciesWild" width="800" height="500" decoding="async" alt="">
+            <span class="species-zoom" aria-hidden="true">⤢</span>
+          </button>
           <p class="species-credit" id="speciesCredit"></p>
         </figure>
       </div>
+      <footer id="speciesLog" class="species-log hidden"></footer>
+    </div>
+    <div id="speciesLightbox" class="species-lightbox hidden" role="dialog" aria-modal="true" aria-label="Fotoğraf önizleme">
+      <button type="button" id="lbClose" class="lb-close" aria-label="Kapat">×</button>
+      <button type="button" id="lbPrev" class="lb-arrow l" aria-label="Önceki görsel">‹</button>
+      <figure class="lb-stage">
+        <img id="lbImg" alt="">
+        <figcaption>
+          <strong id="lbCaption"></strong>
+          <span id="lbCredit" class="species-credit"></span>
+        </figcaption>
+      </figure>
+      <button type="button" id="lbNext" class="lb-arrow r" aria-label="Sonraki görsel">›</button>
     </div>
   </section>
 
@@ -198,6 +242,7 @@
   <div id="warp"><svg viewBox="0 0 24 24"><path d="M3 5l8 7-8 7zM12 5l8 7-8 7z" fill="currentColor"/></svg>6×</div>
   <div id="titleCard" class="hidden"><div id="tcKind"></div><div id="tcName"></div></div>
   <!-- Tür kimlik kartı: bir canlıya yakından bakınca açılır -->
+  <div id="spotRing" class="spot-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="14"/><circle class="fg" id="spotArc" cx="18" cy="18" r="14"/></svg></div>
   <div id="specCard" class="spec-card" aria-live="polite"><i id="scSwatch"></i><div><small id="scKind"></small><b id="scName"></b><em id="scLatin"></em><p id="scNote"></p></div></div>
   <div id="lockHint">Kontrol için tıkla</div>
 </div>

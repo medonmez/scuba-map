@@ -92,13 +92,20 @@ test('statik paket resmî haritaları ve uygulamayı içerir', () => {
     const mapAssets = JSON.parse(sw.match(/^const MAP_ASSETS = (.*);$/m)[1]);
     for (const a of ['./', 'js/boot.js', 'js/storage.js', 'vendor/three/three.module.js', 'vendor/fonts/fonts.css', 'maps/index.json', 'maps/thumbs/bodrum-pacoz.png', 'icons/icon-192.png']) assert.ok(assets.includes(a), a);
     for (const id of COLLECTION_IDS) {
-      for (const kind of ['wild', 'sim']) {
-        const path = `images/species/${kind}/${id}.webp`;
-        const media = readFileSync(join(output, path));
-        assert.equal(media.toString('ascii', 8, 12), 'WEBP', path);
-        assert.ok(assets.includes(path), path);
+      const simPath = `images/species/sim/${id}.webp`;
+      const simMedia = readFileSync(join(output, simPath));
+      assert.equal(simMedia.toString('ascii', 8, 12), 'WEBP', simPath);
+      assert.ok(assets.includes(simPath), simPath);
+      const photos = SPECIES_PHOTOS[id];
+      assert.ok(Array.isArray(photos) && photos.length >= 1, id);
+      for (const p of photos) {
+        const wildMedia = readFileSync(join(output, p.file));
+        assert.equal(wildMedia.toString('ascii', 8, 12), 'WEBP', p.file);
+        assert.ok(assets.includes(p.file), p.file);
+        assert.ok(p.source && p.license && p.licenseUrl, p.file);
+        assert.ok(p.author || p.license === 'CC0 1.0', p.file);
+        assert.notEqual(String(p.author || '').toLowerCase(), 'no rights reserved', p.file);
       }
-      assert.ok(SPECIES_PHOTOS[id].author && SPECIES_PHOTOS[id].licenseUrl && SPECIES_PHOTOS[id].source, id);
     }
     for (const a of assets) assert.ok(existsSync(join(output, a === './' ? 'index.html' : a)), a);
     assert.ok(!assets.includes('sw.js') && !assets.includes('index.html') && !assets.includes('_headers'));
