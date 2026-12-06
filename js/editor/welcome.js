@@ -53,7 +53,9 @@ export function createWelcome(ctx) {
       + `<div class="ed-msep"></div>`
       + `<button data-ctx="copy" data-id="${esc(id)}">Kopyasını oluştur</button>`
       + `<button data-ctx="export" data-id="${esc(id)}">Bilgisayara indir (.json)</button>`
-      + (ctx.engine.staticHosting && m.official ? '' : `<div class="ed-msep"></div><button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`);
+      + (!m.official || !ctx.engine.staticHosting
+        ? `<div class="ed-msep"></div>${!m.official ? `<button data-ctx="rename" data-id="${esc(id)}">Yeniden adlandır…</button>` : ''}<button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`
+        : '');
     ctxEl.classList.remove('hidden');
     const r = viewRect(ctxEl);
     ctxEl.style.left = Math.min(at.left, document.body.clientWidth - r.width - 8) + 'px';
@@ -77,6 +79,26 @@ export function createWelcome(ctx) {
         await ctx.engine.saveMap(m);
         ctx.toast(`${m.name} Çalışmalarım'a kaydedildi`, 'good');
         return renderWelcome();
+      }
+      if (a === 'rename' && !src.official) {
+        ctx.modal(`<h3>Haritayı yeniden adlandır</h3>
+          <label class="ed-field"><span>Yeni ad</span><input name="name" value="${esc(src.name)}" maxlength="48"></label>
+          <div class="ed-actions"><button class="ed-go" data-a="ok">Kaydet</button><button class="ed-btn" data-close>Vazgeç</button></div>`, (md, close) => {
+          const inp = md.querySelector('[name="name"]');
+          const submit = async () => {
+            const name = inp.value.trim().slice(0, 48);
+            if (!name || name === src.name) { close(); return; }
+            src.name = name;
+            await ctx.engine.saveMap(src);
+            close();
+            ctx.toast(`Harita adı "${name}" yapıldı`, 'good');
+            renderWelcome();
+          };
+          md.querySelector('[data-a="ok"]').onclick = submit;
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+          requestAnimationFrame(() => { inp.focus(); inp.select(); });
+        });
+        return;
       }
       if (a === 'del') {
         ctx.modal(`<h3>Harita silinsin mi?</h3><p><b>${esc(src.name)}</b> ${ctx.engine.staticHosting ? 'bu tarayıcıdan silinir.' : `${meta?.official ? 'resmî bir harita; silmek ana şifre ister. ' : ''}Dosya <code>maps/.trash</code> klasörüne taşınır, oradan geri alınabilir.`}</p>

@@ -35,6 +35,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
               linear-gradient(0deg, rgba(1,8,14,.7) 0%, rgba(1,8,14,0) 30%); }
 #ui[data-screen="gear"]::before, #ui[data-screen="settings"]::before, #ui[data-screen="controls"]::before, #ui[data-screen="collection"]::before {
   background: linear-gradient(270deg, rgba(1,8,14,.9) 0%, rgba(1,8,14,.62) 44%, rgba(1,8,14,.14) 76%); }
+html:not(.is-mobile) #ui[data-screen="settings"]::before,
+html:not(.is-mobile) #ui[data-screen="controls"]::before,
+html:not(.is-mobile) #ui[data-screen="collection"]::before {
+  background: rgba(1,8,14,.72); backdrop-filter: blur(4px); }
 #ui[data-screen="species"]::before { background: rgba(1,8,14,.74); backdrop-filter: blur(4px); }
 #ui[data-screen="pause"]::before { background: rgba(1,8,14,.62); backdrop-filter: blur(6px); }
 .screen { position: absolute; inset: 0; animation: fadein .45s ease; }
@@ -253,6 +257,24 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .keygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px 24px; font: 500 19px var(--cond); letter-spacing: .06em; text-transform: uppercase; }
 .keygrid div { display: flex; align-items: center; gap: 6px; }
 .keygrid em { font-style: normal; color: #d5e9ef; margin-left: 6px; }
+
+/* Web (masaüstü): Tür Koleksiyonu, Ayarlar ve Kontroller ortada, geniş ve ferah */
+html:not(.is-mobile) #s-collection .mback,
+html:not(.is-mobile) #s-settings .mback,
+html:not(.is-mobile) #s-controls .mback { display: block; }
+html:not(.is-mobile) #s-collection .side-panel,
+html:not(.is-mobile) #s-settings .side-panel,
+html:not(.is-mobile) #s-controls .side-panel {
+  left: 50%; right: auto; top: 50%; transform: translate(-50%, -50%);
+  max-height: 86cqh; padding: 24px 28px; border-radius: 12px;
+  background: rgba(4,17,26,.88); border: 1px solid var(--line);
+  box-shadow: 0 24px 64px rgba(0,0,0,.55);
+}
+html:not(.is-mobile) #s-collection .side-panel { width: min(1080px, calc(100cqw - 80px)); }
+html:not(.is-mobile) #s-collection .coll-grid { grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 9px; }
+html:not(.is-mobile) #s-settings .side-panel { width: min(680px, calc(100cqw - 80px)); overflow-y: auto; }
+html:not(.is-mobile) #s-controls .side-panel { width: min(880px, calc(100cqw - 80px)); overflow-y: auto; }
+html:not(.is-mobile) #s-controls .keygrid { grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 18px 26px; }
 
 /* =================== HUD =================== */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font-family: var(--cond); }
@@ -1149,7 +1171,7 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 }
 .ed-modal.ed-bc-standalone svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .ed-dialog.ed-bc-modal {
-  width: min(1240px, 100%); max-width: 100%; height: min(94cqh, 100%); max-height: 100%;
+  width: min(1480px, 100%); max-width: 100%; height: auto; max-height: min(94cqh, 100%);
   min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden;
 }
 .ed-bc-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -1168,14 +1190,15 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .ed-bc-tools button:disabled { opacity: .42; cursor: default; }
 
 .ed-bc-preview {
-  position: relative; flex: 1; min-height: 0; min-width: 0; width: 100%;
+  position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; width: 100%;
+  aspect-ratio: 16 / 9; max-height: calc(94cqh - 68px);
   border-radius: 8px; overflow: hidden; background: #0c151d;
   box-shadow: inset 0 0 0 1px var(--e-line2);
   display: flex; align-items: center; justify-content: center; touch-action: none; cursor: zoom-in;
 }
 .ed-bc-preview.zoomed { cursor: grab; }
 .ed-bc-preview.zoomed:active { cursor: grabbing; }
-.ed-bc-preview img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; transform-origin: center; will-change: transform; }
+.ed-bc-preview img { display: block; width: 100%; height: 100%; object-fit: contain; transform-origin: center; will-change: transform; }
 .ed-bc-nav {
   position: absolute; top: 50%; transform: translateY(-50%); z-index: 1;
   width: 34px; height: 48px; display: grid; place-items: center; border-radius: 8px;
@@ -1212,6 +1235,8 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 @container viewport (max-height: 520px) {
   .ed-modal.ed-bc-standalone, .is-mobile .ed-modal { padding: max(4px, var(--st)) max(6px, var(--sr)) max(4px, var(--sb)) max(6px, var(--sl)); }
   .ed-dialog.ed-bc-modal { height: 100%; padding: 6px 8px; gap: 5px; border-radius: 10px; }
+  .ed-bc-preview { aspect-ratio: auto; max-height: none; }
+  .ed-bc-preview img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
   .ed-bc-bar { gap: 5px; }
   .ed-bc-tools { gap: 4px; }
   .ed-bc-tools button { height: 28px; }
