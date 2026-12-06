@@ -4,7 +4,7 @@
 import * as M from '../maps/core.js';
 import { APP_NAME } from '../brand.js';
 import { viewPoint } from '../device.js';
-import { esc, compass, ICON, ico } from './constants.js';
+import { esc, compass, ICON, ico, LOGO_PATHS } from './constants.js';
 import { buildBriefingTrack } from './briefing-math.js';
 import { expectedSpecies, ECOSYSTEMS, resolveEcosystem } from '../render/species.js';
 import { SPECIES_PHOTOS } from '../ui/species-photos.js';
@@ -47,6 +47,26 @@ const THEMES = {
     zebra: 'rgba(255,255,255,0.03)',
   },
 };
+
+function drawAppLogo(g, x, y, size, T) {
+  const s = size / 24;
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.lineWidth = 1.7;
+  g.strokeStyle = T.muted;
+  g.globalAlpha = 0.52;
+  g.stroke(new Path2D(LOGO_PATHS[0]));
+  g.globalAlpha = 0.85;
+  g.stroke(new Path2D(LOGO_PATHS[1]));
+  g.globalAlpha = 1;
+  g.strokeStyle = T.accent;
+  g.lineWidth = 1.85;
+  g.stroke(new Path2D(LOGO_PATHS[2]));
+  g.restore();
+}
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();
@@ -125,15 +145,7 @@ export function renderBriefingCard(map, { theme = 'light', totalPages = 1 } = {}
 
   // ---------------- ÜST BAŞLIK BANDI ----------------
   const headH = 82;
-  // Basit kontur rozeti (logo)
-  g.save();
-  g.translate(pad + 26, pad + 34);
-  g.strokeStyle = T.muted; g.lineWidth = 2.4;
-  g.beginPath(); g.ellipse(0, 0, 22, 18, -0.25, 0, Math.PI * 2); g.stroke();
-  g.strokeStyle = T.accent; g.lineWidth = 2.6;
-  g.beginPath(); g.ellipse(1, -1, 13, 10, -0.2, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = T.accent; g.beginPath(); g.arc(2, -1, 4, 0, Math.PI * 2); g.fill();
-  g.restore();
+  drawAppLogo(g, pad, pad + 8, 54, T);
 
   g.fillStyle = T.text;
   g.font = '700 38px "Barlow", "Inter", system-ui, sans-serif';
@@ -517,14 +529,7 @@ export async function renderBriefingSpeciesCard(map, { theme = 'light', speciesP
 
   // ---------------- ÜST BAŞLIK BANDI (sade) ----------------
   const headH = 78;
-  g.save();
-  g.translate(pad + 26, pad + 32);
-  g.strokeStyle = T.muted; g.lineWidth = 2.4;
-  g.beginPath(); g.ellipse(0, 0, 22, 18, -0.25, 0, Math.PI * 2); g.stroke();
-  g.strokeStyle = T.accent; g.lineWidth = 2.6;
-  g.beginPath(); g.ellipse(1, -1, 13, 10, -0.2, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = T.accent; g.beginPath(); g.arc(2, -1, 4, 0, Math.PI * 2); g.fill();
-  g.restore();
+  drawAppLogo(g, pad, pad + 6, 54, T);
 
   g.fillStyle = T.text;
   g.font = '700 38px "Barlow", "Inter", system-ui, sans-serif';
