@@ -66,7 +66,9 @@ for (const file of files) {
   if (mapJsonPaths.has(rel)) continue;
   assets.push(rel === 'index.html' ? './' : rel);
 }
-const sw = readFileSync(join(root, 'sw.js'), 'utf8')
+const workerSource = readFileSync(join(root, 'sw.js'), 'utf8');
+hash.update('sw.js').update(workerSource);
+const sw = workerSource
   .replace(/^const VERSION = .*;$/m, `const VERSION = ${JSON.stringify(hash.digest('hex').slice(0, 12))};`)
   .replace(/^const ASSETS = .*;$/m, `const ASSETS = ${JSON.stringify(assets)};`)
   .replace(/^const MAP_ASSETS = .*;$/m, `const MAP_ASSETS = ${JSON.stringify(mapAssets)};`);

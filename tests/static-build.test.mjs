@@ -6,9 +6,57 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { MAP_CARD_SIZE } from '../js/maps/core.js';
 import { COLLECTION_IDS } from '../js/render/species.js';
 import { SPECIES_PHOTOS } from '../js/ui/species-photos.js';
+
+test('yeni servis çalışanı devralırken eksik çevrimdışı dosyaları tamamlar', async () => {
+  const scope = 'https://harita.example/';
+  const stores = new Map(), handlers = new Map();
+  const cacheName = 'scuba-map-app-test';
+  const mapKey = scope + 'maps/harita.json?v=yeni';
+  let claim = false;
+  const caches = {
+    async open(name) {
+      if (!stores.has(name)) stores.set(name, new Set());
+      const store = stores.get(name);
+      return {
+        keys: async () => [...store].map((url) => new Request(url)),
+        match: async (url) => store.has(url),
+        addAll: async (requests) => { for (const request of requests) store.add(request.url); },
+        put: async (url) => { store.add(url); },
+        delete: async (url) => { store.delete(url); },
+      };
+    },
+    keys: async () => [...stores.keys()],
+    delete: async (name) => { stores.delete(name); },
+  };
+  const source = readFileSync(new URL('../sw.js', import.meta.url), 'utf8')
+    .replace("const VERSION = 'dev';", "const VERSION = 'test';")
+    .replace('const ASSETS = [];', "const ASSETS = ['./', 'images/species/sim/caretta.webp'];")
+    .replace('const MAP_ASSETS = [];', "const MAP_ASSETS = [{ path: 'maps/harita.json', hash: 'yeni' }];");
+  runInNewContext(source, {
+    caches, Request, URL, fetch: async () => ({ ok: true }),
+    self: {
+      registration: { scope },
+      addEventListener: (kind, handler) => handlers.set(kind, handler),
+      clients: { claim: async () => {
+        assert.ok(stores.get(cacheName).has(scope));
+        assert.ok(stores.get(cacheName).has(scope + 'images/species/sim/caretta.webp'));
+        assert.ok(stores.get('scuba-map-maps-v1').has(mapKey));
+        claim = true;
+      } },
+    },
+  });
+
+  const run = (kind) => new Promise((resolve) => handlers.get(kind)({ waitUntil: resolve }));
+  await run('install');
+  stores.delete(cacheName);
+  stores.get('scuba-map-maps-v1').delete(mapKey);
+  await run('activate');
+  assert.equal(claim, true);
+});
 
 test('statik paket resmî haritaları ve uygulamayı içerir', () => {
   const output = mkdtempSync(join(tmpdir(), 'scuba-static-test-'));

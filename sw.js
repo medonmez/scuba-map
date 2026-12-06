@@ -18,31 +18,42 @@ function ensureMapIndex() {
   for (const m of MAP_ASSETS) MAP_BY_URL.set(scopeUrl(m.path), m);
 }
 
+async function cacheApp() {
+  const cache = await caches.open(APP_CACHE);
+  const saved = new Set((await cache.keys()).map((request) => request.url));
+  const missing = ASSETS.map(scopeUrl).filter((url) => !saved.has(url));
+  if (missing.length) await cache.addAll(missing.map((url) => new Request(url, { cache: 'reload' })));
+}
+
+async function cacheMaps() {
+  const cache = await caches.open(MAPS_CACHE);
+  await Promise.all(MAP_ASSETS.map(async ({ path, hash }) => {
+    const key = mapKeyUrl(path, hash);
+    if (await cache.match(key)) return;
+    const res = await fetch(new Request(scopeUrl(path), { cache: 'reload' }));
+    if (!res.ok) throw new Error(`Harita indirilemedi: ${path}`);
+    await cache.put(key, res);
+  }));
+  return cache;
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
-    const appCache = await caches.open(APP_CACHE);
-    await appCache.addAll(ASSETS.map((a) => new Request(scopeUrl(a), { cache: 'reload' })));
+    await cacheApp();
     // Resmî haritalar delta önbelleğinde: yalnız yeni ya da içeriği değişmiş haritalar indirilir
-    if (MAP_ASSETS.length) {
-      const mapsCache = await caches.open(MAPS_CACHE);
-      await Promise.all(MAP_ASSETS.map(async ({ path, hash }) => {
-        const key = mapKeyUrl(path, hash);
-        if (await mapsCache.match(key)) return;
-        const res = await fetch(new Request(scopeUrl(path), { cache: 'reload' }));
-        if (!res.ok) throw new Error(`Harita indirilemedi: ${path}`);
-        await mapsCache.put(key, res);
-      }));
-    }
+    if (MAP_ASSETS.length) await cacheMaps();
   })());
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
+    // Önceki çalışan sürüm kurulum önbelleğini silmişse, yeni sürüm devralmadan eksikleri tamamla.
+    await cacheApp();
     for (const k of await caches.keys()) {
       if (k.startsWith('scuba-map-') && k !== APP_CACHE && k !== MAPS_CACHE) await caches.delete(k);
     }
     if (MAP_ASSETS.length) {
-      const mapsCache = await caches.open(MAPS_CACHE);
+      const mapsCache = await cacheMaps();
       const keep = new Set(MAP_ASSETS.map(({ path, hash }) => mapKeyUrl(path, hash)));
       for (const req of await mapsCache.keys()) {
         if (!keep.has(req.url)) await mapsCache.delete(req);
