@@ -87,7 +87,7 @@ export function createMenu(opts) {
   cfgSite = () => cfg.site;
   const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause', 'collection', 'species'];
   let cur = null, back = null, list = null, siteMode = 'start';
-  let collFilter = 'all', collItems = [];
+  let collFilter = 'all', collItems = [], guideMode = false;
   let detailList = [], detailIdx = -1, wildPhotos = [], wildIdx = 0, lbItems = [], lbIdx = -1;
 
   const M = !!opts.mobile;   // dokunmatik: klavye ipuçları gizli, satırlara dokunulur
@@ -185,6 +185,11 @@ export function createMenu(opts) {
         display: () => (cfg.night ? 'Gece<small>fenerle</small>' : 'Gündüz'),
         change: () => { cfg.night = !cfg.night; opts.save(); },
       },
+      {
+        label: 'Rota', choice: true,
+        display: () => (cfg.freeDive ? 'Serbest<small>rotasız</small>' : 'Planlı'),
+        change: () => { cfg.freeDive = !cfg.freeDive; opts.save(); },
+      },
       { label: SITES[cfg.site]?.shore ? 'Kıyıya İn' : 'Tekneye Çık', action: () => { opts.save(); opts.onStart(); } },
     ], sfx);
     list.focus(list.items.length - 1, true);   // son satır: Tekneye çık / Kıyıya in
@@ -226,7 +231,7 @@ export function createMenu(opts) {
       ? `<a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(p.author)} · Fotoğraf kaynağı">${esc(p.author)}</a>`
       : `<a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">Kamu malı</a>`;
     const lic = `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(p.license)}</a>`;
-    return `${who} · ${lic}${p.license.startsWith('CC BY') ? ' · kırpıldı' : ''}`;
+    return `${who} · ${lic}`;
   }
 
   function renderCollectionGrid() {
@@ -242,24 +247,36 @@ export function createMenu(opts) {
       return;
     }
     grid.innerHTML = filtered.map((x) => {
-      if (x.seen) {
+      if (x.seen || guideMode) {
         const thumb = photoList(x.id)[0]?.file || `images/species/sim/${x.id}.webp`;
-        const meta = [x.first, x.site, x.count > 1 ? `${x.count} dalış` : ''].filter(Boolean).map(esc).join(' · ');
-        return `<li class="seen${x.invasive ? ' inv' : ''}"><button type="button" data-species="${esc(x.id)}"><img class="coll-thumb" src="${esc(thumb)}" width="58" height="42" loading="lazy" decoding="async" alt=""><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${meta}</small></button></li>`;
+        const meta = x.seen
+          ? [x.first, x.site, x.count > 1 ? `${x.count} dalış` : ''].filter(Boolean).map(esc).join(' · ')
+          : 'Henüz görülmedi';
+        const cls = (x.seen ? 'seen' : 'seen unseen-open') + (x.invasive ? ' inv' : '');
+        return `<li class="${cls}"><button type="button" data-species="${esc(x.id)}"><img class="coll-thumb" src="${esc(thumb)}" width="58" height="42" loading="lazy" decoding="async" alt=""><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${meta}</small></button></li>`;
       }
       const hint = [x.habitatLabel, x.activeLabel, x.invasive ? 'İstilacı' : ''].filter(Boolean).map(esc).join(' · ');
       return `<li class="unseen${x.invasive ? ' inv' : ''}"><span class="coll-q" aria-hidden="true">?</span><b>? ? ?</b><em>${hint || 'henüz görülmedi'}</em></li>`;
     }).join('');
-    const seenList = filtered.filter((x) => x.seen);
-    const byId = new Map(seenList.map((x) => [x.id, x]));
+    const browseList = filtered.filter((x) => x.seen || guideMode);
+    const byId = new Map(browseList.map((x) => [x.id, x]));
     grid.querySelectorAll('[data-species]').forEach((button) => {
       button.onclick = () => {
         sfx('select');
         const item = byId.get(button.dataset.species);
-        speciesDetail(item, { returnBtn: button, listItems: seenList });
+        speciesDetail(item, { returnBtn: button, listItems: browseList });
       };
     });
   }
+
+  $('collGuide').onclick = () => {
+    guideMode = !guideMode;
+    sfx('move');
+    const b = $('collGuide');
+    b.classList.toggle('on', guideMode);
+    b.setAttribute('aria-pressed', guideMode ? 'true' : 'false');
+    renderCollectionGrid();
+  };
 
   $('collFilters').querySelectorAll('button[data-f]').forEach((btn) => {
     btn.onclick = () => {
@@ -322,6 +339,8 @@ export function createMenu(opts) {
     $('lbCaption').textContent = curImg.label;
     $('lbCredit').innerHTML = curImg.credit || '';
     const multi = lbItems.length > 1;
+    $('lbPos').classList.toggle('hidden', !multi);
+    if (multi) $('lbPos').textContent = `${lbIdx + 1} / ${lbItems.length}`;
     $('lbPrev').classList.toggle('hidden', !multi);
     $('lbNext').classList.toggle('hidden', !multi);
     $('speciesLightbox').classList.remove('hidden');
@@ -385,12 +404,12 @@ export function createMenu(opts) {
     ];
 
     const logEl = $('speciesLog');
-    const logParts = [
+    const logParts = item.seen ? [
       item.first ? `İlk görüş: ${item.first}` : '',
       item.site || '',
-      item.count > 1 ? `${item.count} dalışta görüldü` : item.seen ? '1 dalışta görüldü' : '',
-    ].filter(Boolean);
-    logEl.classList.toggle('hidden', !logParts.length);
+      item.count > 1 ? `${item.count} dalışta görüldü` : '1 dalışta görüldü',
+    ].filter(Boolean) : ['Henüz dalışta görülmedi'];
+    logEl.classList.remove('hidden');
     logEl.textContent = logParts.join(' · ');
 
     const multiSp = detailList.length > 1;

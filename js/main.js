@@ -28,7 +28,7 @@ const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;'
 // Kalıcı ayarlar
 const STORE = 'derinlik.v2';
 const defaults = {
-  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5, night: false },
+  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5, night: false, freeDive: false },
   prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', mquality: 'med', minimap: false },
 };
 let saved = {};
@@ -654,8 +654,9 @@ async function startSite() {
   hud.reset();
   hud.show(true);
   const motion = !reduceMotion.matches;
-  diveIntro = { motion, duration: motion ? 3.4 : 1.8, start: null, progress: 0 };
-  hud.titleCard(cfg.night ? `Gece dalışı · ${site.kind}` : site.kind, site.name);
+  diveIntro = { motion, duration: motion ? 5.0 : 2.6, start: null, progress: 0 };
+  const introSub = [cfg.night ? 'Gece dalışı' : '', cfg.freeDive ? 'Serbest dalış' : '', site.kind].filter(Boolean).join(' · ');
+  hud.titleCard(introSub, site.name);
   fadeIn();
 }
 
@@ -893,7 +894,7 @@ function frame(now) {
     const elapsed = (now - diveIntro.start) / 1000;
     if (elapsed < diveIntro.duration) {
       diveIntro.progress = elapsed / diveIntro.duration;
-      hud.titleCardOpacity(Math.max(0, Math.min(1, (elapsed - 0.2) / 0.45, (diveIntro.duration - elapsed) / 0.5)));
+      hud.titleCardOpacity(Math.max(0, Math.min(1, (elapsed - 0.25) / 0.65, (diveIntro.duration - elapsed) / 0.7)));
       simTime += dt;
       world.update(simTime, site.waves);
       renderScene(dt);
@@ -1514,7 +1515,7 @@ const slate = document.createElement('div');
 slate.id = 'slate'; slate.className = 'slate hidden';
 document.body.appendChild(slate);
 const siteMap = () => MAPS.get(siteKey) || null;
-const siteRoute = () => siteMap()?.route?.pts?.length > 1 ? siteMap().route : null;
+const siteRoute = () => (!cfg.freeDive && siteMap()?.route?.pts?.length > 1) ? siteMap().route : null;
 let slateKey = '';
 function updateSlate() {
   const R = siteRoute(), live = !!R && (state === 'boat' || state === 'dive') && !diveIntro && !paused, show = live && slateOn;

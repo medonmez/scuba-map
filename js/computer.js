@@ -73,12 +73,18 @@ export class DiveComputer {
     this.maxDepth = Math.max(this.maxDepth, depth);
     this.depthIntegral += depth * dt;
 
-    // Çıkış hızı: 4 sn kayan pencere
+    // Çıkış hızı: 5 sn kayan pencere + anlık ~1 sn hız kontrolü (kısa 1 m kaya atlamasında durulunca yanlış alarm çalmasın)
     this.hist.push([this.clock, depth]);
-    while (this.hist.length > 2 && this.clock - this.hist[0][0] > 4) this.hist.shift();
+    while (this.hist.length > 2 && this.clock - this.hist[0][0] > 5) this.hist.shift();
     const [t0, d0] = this.hist[0];
     const span = this.clock - t0;
-    if (span > 0.5) this.rate += (((d0 - depth) / span) * 60 - this.rate) * Math.min(1, dt * 3);
+    if (span > 0.6) this.rate += (((d0 - depth) / span) * 60 - this.rate) * Math.min(1, dt * 2.2);
+    let recent = this.hist[0];
+    for (let i = this.hist.length - 2; i >= 0; i--) {
+      if (this.clock - this.hist[i][0] >= 1.0) { recent = this.hist[i]; break; }
+    }
+    const rSpan = this.clock - recent[0];
+    const instRate = rSpan > 0.25 ? ((recent[1] - depth) / rSpan) * 60 : this.rate;
 
     // Hesaplamalar 1 Hz
     this.calcTimer -= dt;
@@ -99,13 +105,14 @@ export class DiveComputer {
     }
 
     this.alarms.clear();
-    // Çıkış hızı alarmı
-    if (this.rate > ASCENT_LIMIT) {
-      this.alarms.add('ascent');
+    // Çıkış hızı alarmı: hem 5 sn ortalama > 10 m/dk hem de yükseliş hâlâ sürüyorsa (1.2 sn veya >15 m/dk'da 0.5 sn) uyarır
+    const stillRising = instRate > ASCENT_LIMIT * 0.6;
+    if (this.rate > ASCENT_LIMIT && stillRising) {
       this.fastTime += dt;
-      if (this.fastTime > 3 && this.fastTime - dt <= 3) { this.violations.ascent++; this.events.push('ascentViolation'); }
+      if (this.fastTime >= 1.2 || (this.rate > 15 && this.fastTime >= 0.5)) this.alarms.add('ascent');
+      if (this.fastTime > 3.5 && this.fastTime - dt <= 3.5) { this.violations.ascent++; this.events.push('ascentViolation'); }
       if (this.rate > 18 && this.fastTime > 2) this.violations.ascentSevere += dt;
-    } else this.fastTime = Math.max(0, this.fastTime - dt * 2);
+    } else this.fastTime = Math.max(0, this.fastTime - dt * 2.5);
 
     // Tavan ihlali
     if (this.ceiling > 0 && depth < this.ceiling - 0.4) {
