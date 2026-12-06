@@ -319,8 +319,8 @@ export function createStorage({
       return memThumbs.get(mapId) || null;
     },
 
-    async putThumb(mapId, data, updated = null) {
-      const rec = { id: mapId, updated, data };
+    async putThumb(mapId, data, updated = null, size) {
+      const rec = { id: mapId, updated, data, size };
       const ok = await idbPut('thumbs', rec);
       if (ok) return;
       memThumbs.set(mapId, rec);

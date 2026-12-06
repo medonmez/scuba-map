@@ -4,7 +4,7 @@
 // Yükseklik: metre, deniz seviyesi 0; su altı negatif (derinlik 12 m → yükseklik -12). Kara için küçük + değerler.
 // Izgara: res × res nokta, i x boyunca, j z boyunca; x = -size/2 + i·hücre.
 import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
-import { buildSolidIndex, SOLID_TYPES } from './rocks.js';
+import { buildSolidIndex, SOLID_TYPES, stoneSlope } from './rocks.js';
 
 export const FORMAT = 'derinlik-map';
 export const VERSION = 1;
@@ -243,7 +243,17 @@ export function heightFn(m) {
 const SOLID_CACHE = new WeakMap();
 function solidSig(m) {
   let h = m.objects.length * 7 + (m.seed || 0) + (m.terrain?.detail ?? 1) * 13 + (m.terrain?.noiseOx || 0) + (m.terrain?.noiseOz || 0) * 3;
-  for (const o of m.objects) if (SOLID_TYPES.has(o.t)) h += o.x * 31.7 + o.z * 17.3 + o.s * 7.1 + o.r * 3.3 + baseHeight(m, o.x, o.z) * 5.9;
+  const followsSlope = m.terrain?.rocksFollowSlope === true;
+  if (followsSlope) h += 91;
+  const ground = (x, z) => baseHeight(m, x, z);
+  for (const o of m.objects) {
+    if (!SOLID_TYPES.has(o.t)) continue;
+    h += o.x * 31.7 + o.z * 17.3 + o.s * 7.1 + o.r * 3.3 + ground(o.x, o.z) * 5.9;
+    if (followsSlope) {
+      const [dx, dz] = stoneSlope(o, ground);
+      h += dx * (o.x + 277) + dz * (o.z + 379);
+    }
+  }
   return h;
 }
 /** Harita için önbellekli kaya dizini (nesneler ya da zemin değişince yeniden kurulur) */
@@ -251,7 +261,8 @@ export function solidIndex(m) {
   const sig = solidSig(m);
   let c = SOLID_CACHE.get(m);
   if (!c || c.sig !== sig || c.objects !== m.objects) {
-    c = { sig, objects: m.objects, ...buildSolidIndex(m.objects, m.seed, heightFn(m)) };
+    const slopeH = m.terrain?.rocksFollowSlope === true ? (x, z) => baseHeight(m, x, z) : undefined;
+    c = { sig, objects: m.objects, ...buildSolidIndex(m.objects, m.seed, heightFn(m), slopeH) };
     SOLID_CACHE.set(m, c);
   }
   return c;
@@ -1241,10 +1252,12 @@ export const routeDepth = (m, p) => Math.max(0, -surfaceHeight(m, p.x, p.z));   
 export function routeLegs(m, route = m.route) {
   if (!route?.pts?.length) return [];
   const P = routePath(route);
+  const sample = surfaceSampler(m);
+  const depths = P.map(({ x, z }) => Math.max(0, -sample(x, z)));
   const out = [];
   for (let k = 1; k < P.length; k++) {
     const a = P[k - 1], b = P[k];
-    out.push({ i: k, a, b, dist: Math.hypot(b.x - a.x, b.z - a.z), brg: bearing(a.x, a.z, b.x, b.z), d0: routeDepth(m, a), d1: routeDepth(m, b) });
+    out.push({ i: k, a, b, dist: Math.hypot(b.x - a.x, b.z - a.z), brg: bearing(a.x, a.z, b.x, b.z), d0: depths[k - 1], d1: depths[k] });
   }
   return out;
 }
@@ -1329,6 +1342,12 @@ export function depthColor(d) {
   }
   return stops[stops.length - 1][1];
 }
+
+export const MAP_CARD_SIZE = 384;
+export function mapCardRGBA(m) {
+  return previewRGBA(m, { size: MAP_CARD_SIZE, mode: 'depth', contourStep: 2, grid: 50 });
+}
+
 export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid = 20, objects = true, route = true, boat = true } = {}) {
   const W = size, H = size, data = new Uint8ClampedArray(W * H * 4);
   const step = contourStep || 3;

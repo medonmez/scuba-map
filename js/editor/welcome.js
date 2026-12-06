@@ -1,7 +1,7 @@
 // Başlangıç ekranı, harita kartları ve önizlemeler, bağlam menüsü, taslak kurtarma ve gezinme rehberi.
 import * as M from '../maps/core.js';
 import { APP_NAME, GAME_NAME } from '../brand.js';
-import { isMobile } from '../device.js';
+import { isMobile, viewPoint, viewRect } from '../device.js';
 import { storage } from '../storage.js';
 import { $, esc, trLow, MOD, LOGO, ICON, ico, ALL_TOOLS, RECENT_KEY, ONBOARD_KEY } from './constants.js';
 
@@ -55,9 +55,9 @@ export function createWelcome(ctx) {
       + `<button data-ctx="export" data-id="${esc(id)}">Bilgisayara indir (.json)</button>`
       + (ctx.engine.staticHosting && m.official ? '' : `<div class="ed-msep"></div><button class="danger" data-ctx="del" data-id="${esc(id)}">${m.official ? ico(ICON.lock) : ''}Sil…</button>`);
     ctxEl.classList.remove('hidden');
-    const r = ctxEl.getBoundingClientRect();
-    ctxEl.style.left = Math.min(at.left, innerWidth - r.width - 8) + 'px';
-    ctxEl.style.top = Math.min(at.bottom + 4, innerHeight - r.height - 8) + 'px';
+    const r = viewRect(ctxEl);
+    ctxEl.style.left = Math.min(at.left, document.body.clientWidth - r.width - 8) + 'px';
+    ctxEl.style.top = Math.min(at.bottom + 4, document.body.clientHeight - r.height - 8) + 'px';
   }
 
   async function ctxAction(a, id) {
@@ -117,7 +117,7 @@ export function createWelcome(ctx) {
     const byId = new Map(list.map((m) => [m.id, m]));
     const { regions, work } = ctx.groupMaps(list);
     const card = (m) => `<div class="ew-card" data-openmap="${esc(m.id)}" data-q="${esc(trLow(`${m.name} ${m.kind || ''} ${M.regionLabel(m.region)}`))}" title="${esc(m.name)} — aç" role="button" tabindex="0">
-        <img class="ew-thumb" width="256" height="256" alt="" decoding="async"${m.thumb ? ` src="${esc(m.thumb)}"` : ''} data-thumb="${esc(m.id)}">
+        <img class="ew-thumb" width="${M.MAP_CARD_SIZE}" height="${M.MAP_CARD_SIZE}" alt="" decoding="async"${m.thumb ? ` src="${esc(m.thumb)}"` : ''} data-thumb="${esc(m.id)}">
         <button class="ew-more" data-cardmenu="${esc(m.id)}" title="Seçenekler" aria-label="${esc(m.name)} seçenekleri">${ico(ICON.more)}</button>
         <b>${m.official ? `<i class="ed-lk">${ico(ICON.lock)}</i>` : ''}${esc(m.name)}</b>
         <small>${esc(m.kind || 'Harita')} · ${m.size} m${m.official ? '' : ` · ${esc(M.regionLabel(m.region))}`}${m.updated ? ` · ${new Date(m.updated).toLocaleDateString('tr')}` : ''}</small></div>`;
@@ -147,7 +147,7 @@ export function createWelcome(ctx) {
       </div>
     </div>`;
     el.querySelectorAll('.ew-card').forEach((c) => {
-      c.addEventListener('contextmenu', (e) => { e.preventDefault(); cardMenu(c.dataset.openmap, { left: e.clientX, bottom: e.clientY }); });
+      c.addEventListener('contextmenu', (e) => { e.preventDefault(); const { x, y } = viewPoint(e); cardMenu(c.dataset.openmap, { left: x, bottom: y }); });
       c.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); ctx.openById(c.dataset.openmap); } });
     });
     // Önizlemeler: statik pakette maps/thumbs/<id>.png doğrudan gelir (0 JSON); diğerleri IDB önbelleğinden,
@@ -159,19 +159,15 @@ export function createWelcome(ctx) {
       try {
         const cached = await storage.getThumb(id);
         if (ctx.getMap() || !imgEl.isConnected) return;
-        if (cached?.data && (!meta?.updated || cached.updated === meta.updated)) {
+        if (cached?.data && cached.size === M.MAP_CARD_SIZE && (!meta?.updated || cached.updated === meta.updated)) {
           imgEl.src = cached.data;
           continue;
         }
         const m = await ctx.engine.getMap(id);
         if (ctx.getMap() || !imgEl.isConnected) return;
-        const px = M.previewRGBA(m, { size: 256, mode: 'depth', contourStep: 2, grid: 50, objects: true, route: true, boat: true });
-        const cv = document.createElement('canvas');
-        cv.width = px.width; cv.height = px.height;
-        cv.getContext('2d').putImageData(new ImageData(px.data, px.width, px.height), 0, 0);
-        const url = cv.toDataURL('image/png');
+        const url = ctx.engine.renderThumbDataUrl(m);
         imgEl.src = url;
-        storage.putThumb(id, url, meta?.updated || m.updated || null).catch(() => {});
+        storage.putThumb(id, url, meta?.updated || m.updated || null, M.MAP_CARD_SIZE).catch(() => {});
       } catch { /* bozuk dosya */ }
       await new Promise((r) => setTimeout(r, 0));
     }

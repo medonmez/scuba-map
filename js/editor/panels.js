@@ -1,6 +1,6 @@
 // Editör sağ ayar paneli, ölçüm ve kesit grafiği, katmanlar/geçmiş pencereleri, komut paleti ve kısayollar.
 import * as M from '../maps/core.js';
-import { isMobile } from '../device.js';
+import { isMobile, viewPoint, viewRect } from '../device.js';
 import { SCHOOL_SPECIES, RESIDENTS, SCHOOL_LEVELS, RESIDENT_MAX, suggestSpecies, cleanSpeciesSel } from '../render/species.js';
 import {
   $, esc, clamp, trLow, MOD, ICON, ico, TOOLS, ALL_TOOLS, toolDef,
@@ -252,6 +252,7 @@ export function createPanels(ctx) {
         + sec('Zemin görünümü') + `<div class="ed-lbl">Kaya tonu</div>` + chips('rockTone', Object.entries(M.ROCK_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.rockTone)
           + `<div class="ed-lbl">Kum tonu</div>` + chips('sandTone', Object.entries(M.SAND_TONES).map(([k, l]) => [k, l.replace(/ \(.*\)/, ''), l]), map.terrain.sandTone || 'default')
         + sl('detail', 'Zemin ayrıntısı', 0, 2, 0.1, map.terrain.detail, 'Kum dalgacıkları ve kaya pürüzü')
+        + toggle('rocksFollowSlope', 'Kayaları yamaca oturt', map.terrain.rocksFollowSlope === true)
         + sec('Sahne süsü')
         + toggle('farBoat', 'Uzakta demirli tekne (süs)', M.hasFarBoat(map))
         + sec('Özet') + `<dl class="ed-stats"><dt>Derinlik</dt><dd>${st.minDepth} – ${st.maxDepth} m</dd><dt>Ortalama</dt><dd>${st.meanDepth} m</dd><dt>Kaya</dt><dd>%${st.rockPct}</dd><dt>Posidonia</dt><dd>%${st.seagrassPct}</dd><dt>Nesne</dt><dd>${st.objectTotal}</dd></dl>`
@@ -307,16 +308,17 @@ export function createPanels(ctx) {
       if (e.button !== 0 || e.target === out || e.target.tagName === 'INPUT') return;
       e.preventDefault(); el.focus({ preventScroll: true });
       try { el.setPointerCapture(e.pointerId); } catch { /* yapay olay */ }
-      const r = el.getBoundingClientRect();
-      drag = { lastX: e.clientX, left: r.left, w: r.width, acc: cur };
-      if (!e.shiftKey) { drag.acc = min + ((e.clientX - r.left) / r.width) * (max - min); set(drag.acc); }
+      const r = viewRect(el), { x } = viewPoint(e);
+      drag = { lastX: x, left: r.left, w: r.width, acc: cur };
+      if (!e.shiftKey) { drag.acc = min + ((x - r.left) / r.width) * (max - min); set(drag.acc); }
       el.classList.add('drag');
     });
     el.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      if (e.shiftKey) drag.acc += ((e.clientX - drag.lastX) / drag.w) * (max - min) * 0.15;
-      else drag.acc = min + ((e.clientX - drag.left) / drag.w) * (max - min);
-      drag.lastX = e.clientX;
+      const { x } = viewPoint(e);
+      if (e.shiftKey) drag.acc += ((x - drag.lastX) / drag.w) * (max - min) * 0.15;
+      else drag.acc = min + ((x - drag.left) / drag.w) * (max - min);
+      drag.lastX = x;
       set(drag.acc);
     });
     const end = () => { drag = null; el.classList.remove('drag'); };

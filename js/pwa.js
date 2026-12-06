@@ -1,14 +1,12 @@
 // Ana ekrana eklenen uygulama (PWA): service worker, güncelleme bildirimi ve mobil kurulum perdesi.
-// Telefon ve tablette canlı sitede (HTTPS) uygulama yalnız ana ekrandan açıldığında çalışır; tarayıcıda
-// açılırsa yerine kurulum talimatı gösterilir. Yerel sunucuda (http) perde yok.
+// Telefon ve tablette uygulama ana ekran simgesinden açılır; tarayıcı kurulum ekranını gösterir.
 // Denemek için: ?kurulum (cihaza göre), ?kurulum=ios, ?kurulum=android.
 
-import { isIOS, isAndroid, isIPad } from './device.js';
+import { isIOS, isIPad, isMobileDevice } from './device.js';
 
 const inAppBrowser = /FBAN|FBAV|Instagram|Line\/|Twitter|WhatsApp|TikTok|GSA\//.test(navigator.userAgent);
-const isMobileDevice = isIOS || isAndroid;
 export const isStandalone = matchMedia('(display-mode: standalone)').matches
-  || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+  || (matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement) || navigator.standalone === true;
 const staticHosting = document.documentElement.dataset.hosting === 'static';
 
 let installEvent = null;
@@ -19,8 +17,8 @@ export function setupPwa() {
   if (staticHosting && 'serviceWorker' in navigator) registerWorker();
   if (staticHosting || isStandalone) navigator.storage?.persist?.().catch(() => {});
   const force = new URLSearchParams(location.search).get('kurulum');
-  if (force === null && !(isMobileDevice && !isStandalone && location.protocol === 'https:')) return false;
-  showGate(force === 'ios' || force === 'android' ? force : isIOS ? 'ios' : isAndroid ? 'android' : 'ios');
+  if (force === null && (!isMobileDevice || isStandalone)) return false;
+  showGate(force === 'ios' || force === 'android' ? force : isIOS ? 'ios' : 'android');
   return true;
 }
 
@@ -66,7 +64,7 @@ function showGate(platform) {
       ${steps([`Sağ üstteki ya da alttaki ${DOTS_ICON} menüsüne dokun.`, '<b>Safari\'de aç</b> / <b>Tarayıcıda aç</b>\'ı seç.', 'Safari\'de bu ekran yeniden çıkınca adımları izle.'])}`;
   } else if (platform === 'ios') {
     body = `<p class="pwa-lead">Telefon ve tablette Scuba Map, ana ekrana eklenmiş bir uygulama olarak çalışır.</p>
-      ${steps([`<b>Paylaş</b> düğmesine dokun ${SHARE_ICON}<small>${isIPad ? 'Adres çubuğunun sağında.' : 'Alttaki çubukta; görünmüyorsa önce ⋯ düğmesine dokun.'}</small>`, `Listede <b>Ana Ekrana Ekle</b>'yi seç ${PLUS_ICON}<small>Görmüyorsan listeyi aşağı kaydır.</small>`, 'Sağ üstte <b>Ekle</b>\'ye dokun, sonra ana ekrandaki <b>Scuba Map</b> simgesinden aç.'])}`;
+      ${steps([`<b>Paylaş</b> düğmesine dokun ${SHARE_ICON}<small>${isIPad ? 'Adres çubuğunun sağında.' : 'Alttaki çubukta; görünmüyorsa önce ⋯ düğmesine dokun.'}</small>`, `Listede <b>Ana Ekrana Ekle</b>'yi seç ${PLUS_ICON}<small>Görmüyorsan listeyi aşağı kaydır.</small>`, 'Görünüyorsa <b>Web Uygulaması Olarak Aç</b> seçeneğini açık tut. <b>Ekle</b>\'ye dokun, sonra ana ekrandaki <b>Scuba Map</b> simgesinden aç.'])}`;
   } else {
     body = `<p class="pwa-lead">Telefon ve tablette Scuba Map, yüklenmiş bir uygulama olarak çalışır.</p>
       <button type="button" class="pwa-install hidden">Uygulamayı yükle</button>

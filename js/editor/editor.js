@@ -6,7 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
 import * as SP from '../render/species.js';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
-import { isMobile, isPhone, enterFullscreen } from '../device.js';
+import { isMobile, isPhone, enterFullscreen, setViewOrientation, viewPoint, viewRect } from '../device.js';
 import {
   $, esc, clamp, MOD, LOGO, ICON, ico, TOOLS, ALL_TOOLS, toolDef,
   SCULPT, PAINT, BRUSH_TOOLS, ANCHOR_TOOLS, LINE_TOOLS, PANEL_ONLY,
@@ -296,8 +296,6 @@ export function createEditor(engine) {
       <button class="ed-barshow ed-monly" data-act="barShow" title="Üst çubuğu göster" aria-label="Üst çubuğu göster">${ico(ICON.chevDown)}</button>
       <div class="ed-tiltbar ed-monly" id="edTilt" title="Eğim: yukarı/aşağı sürükle" aria-label="Kamera eğimi"><i></i><span>Eğim</span></div>
       <div class="ed-applybar ed-monly hidden" id="edApply"><button class="ed-btn" data-act="mUndoPt">Sonuncuyu sil</button><button class="ed-btn" data-act="mCancel">İptal</button><button class="ed-go" data-act="mApply">Uygula</button></div>
-      <div class="ed-rotate ed-monly" aria-live="polite"><div><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="10" width="20" height="36" rx="4"/><path d="M50 30a18 18 0 0 1-18 18m0 0 5-4m-5 4 4 5"/></svg>
-        <b>Cihazı yatay çevir</b><span>Harita yatay ekranda açılır.</span><button class="ed-btn" data-act="closeMap">Haritayı kapat</button></div></div>
       <footer class="ed-status"><span id="edCamD" class="ed-camd" title="Kameranın bulunduğu noktanın derinliği"></span><span id="edCursor">—</span><span class="ed-hints"><b id="edHint"></b></span><span id="edInfo" class="ed-info"></span><button class="ed-keys" data-act="keys" title="Klavye kısayolları (?)"><kbd>?</kbd>Kısayollar</button></footer>
       <div class="ed-scale" id="edScale"><i></i><span></span></div>
       <div class="ed-pal hidden" id="edPal"><div class="ed-palbox" role="dialog" aria-label="Komut paleti">${ico(ICON.search)}<input id="edPalIn" placeholder="Araç, eylem ya da harita ara…" spellcheck="false" autocomplete="off"><ul id="edPalList" role="listbox"></ul></div></div>
@@ -475,6 +473,7 @@ export function createEditor(engine) {
     else if (k in w) w[k] = v;
     else if (k === 'detail') { map.terrain.detail = v; clearTimeout(waterTimer); waterTimer = setTimeout(() => world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]), 250); }
     else if (k === 'rockTone') { map.terrain.rockTone = v; rebuild(); }
+    else if (k === 'rocksFollowSlope') { snapshot(); map.terrain.rocksFollowSlope = !!v; world.edit.refreshObjects(true); setMeta(); }
     else if (k === 'sandTone') { map.terrain.sandTone = v; world.edit.refreshTerrain([0, 0, map.res - 1, map.res - 1]); }
     else if (k === 'fish') { map.life.fish = v; clearTimeout(waterTimer); waterTimer = setTimeout(rebuild, 400); }
     else if (k === 'ecosystem') { map.life.ecosystem = v; lifeChanged(); }
@@ -786,8 +785,8 @@ export function createEditor(engine) {
     g.strokeStyle = 'rgba(0,0,0,.6)'; g.stroke();
   }
   function miniGo(e) {
-    const r = $('#edMiniOv', root).getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width - 0.5) * map.size, z = ((e.clientY - r.top) / r.height - 0.5) * map.size;
+    const r = viewRect($('#edMiniOv', root)), p = viewPoint(e);
+    const x = ((p.x - r.left) / r.width - 0.5) * map.size, z = ((p.y - r.top) / r.height - 0.5) * map.size;
     if (fly) {
       const c = camera.position, alt = c.y - world.surfaceAt(c.x, c.z);
       c.x = x; c.z = z; c.y = world.surfaceAt(x, z) + alt; flyClamp();
@@ -858,7 +857,7 @@ export function createEditor(engine) {
     if (!box) return;
     box.classList.toggle('hidden', !show);
     if (!show || !map) return;
-    const cr = canvas.getBoundingClientRect(), br = box.getBoundingClientRect(), v = new THREE.Vector3();
+    const cr = viewRect(canvas), br = viewRect(box), v = new THREE.Vector3();
     const h = cropCfg.size / 2, ox = cropCfg.ox, oz = cropCfg.oz;
     const pts = { N: [ox, oz - h], S: [ox, oz + h], W: [ox - h, oz], E: [ox + h, oz] };
     for (const [edge, [x, z]] of Object.entries(pts)) {
@@ -876,7 +875,7 @@ export function createEditor(engine) {
   // Derinlik etiketleri: harita penceresi içine kırpılmış HTML yazılar
   function setLabels(list, contourList = []) {
     const box = $('#edLbls', root);
-    const cr = canvas.getBoundingClientRect(), br = box.getBoundingClientRect(), v = new THREE.Vector3();
+    const cr = viewRect(canvas), br = viewRect(box), v = new THREE.Vector3();
     const placed = [];
     const out = [];
     for (const L of list) {
@@ -1180,7 +1179,7 @@ export function createEditor(engine) {
     const box = $('#edAsk', root), inp = $('#edAskIn', root);
     askCb = cb;
     inp.value = def;
-    const W = window.innerWidth, H = window.innerHeight;
+    const W = canvas.clientWidth, H = canvas.clientHeight;
     box.style.left = `${clamp(at.x + 14, 8, W - 230)}px`; box.style.top = `${clamp(at.y - 16, 60, H - 90)}px`;
     box.classList.remove('hidden');
     inp.focus(); inp.select();
@@ -1243,7 +1242,7 @@ export function createEditor(engine) {
     const a = { points: pts, depth: brush.pinDepth, closed };
     anchors.push(a); renderPanel();
     const mid = pts[Math.floor(pts.length / 2)], sp = new THREE.Vector3(mid[0], -a.depth, mid[1]).project(camera);
-    const r = canvas.getBoundingClientRect();
+    const r = viewRect(canvas);
     const at = sp.z < 1 ? { x: r.left + (sp.x + 1) / 2 * r.width, y: r.top + (1 - sp.y) / 2 * r.height } : mouseClient;
     askDepth(a.depth, (v) => {
       if (v === null) { anchors.splice(anchors.indexOf(a), 1); renderPanel(); return; }
@@ -1384,7 +1383,8 @@ export function createEditor(engine) {
       return;
     }
     if (!e.shiftKey) sel.clear();
-    boxSel = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+    const { x, y } = viewPoint(e);
+    boxSel = { x0: x, y0: y, x1: x, y1: y };
     renderPanel();
   }
   function dragSelection() {
@@ -1400,7 +1400,7 @@ export function createEditor(engine) {
     $('#edBox', root).classList.add('hidden');
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
     if (x1 - x0 < 4 && y1 - y0 < 4) return renderPanel();
-    const r = canvas.getBoundingClientRect(), v = new THREE.Vector3();
+    const r = viewRect(canvas), v = new THREE.Vector3();
     for (const o of map.objects) {
       v.set(o.x, world.heightAt(o.x, o.z) + 0.3, o.z).project(camera);
       if (v.z > 1) continue;
@@ -1488,12 +1488,12 @@ export function createEditor(engine) {
     if (boatDrag) { boatDrag = null; if (tool === 'boat') renderPanel(); }
   }
   function onPointerMove(e) {
-    const r = canvas.getBoundingClientRect();
-    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    mouseClient.x = e.clientX; mouseClient.y = e.clientY;
+    const r = viewRect(canvas), { x, y } = viewPoint(e);
+    mouse.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    mouseClient.x = x; mouseClient.y = y;
     mouseIn = true;
     if (boxSel) {
-      boxSel.x1 = e.clientX; boxSel.y1 = e.clientY;
+      boxSel.x1 = x; boxSel.y1 = y;
       const bx = $('#edBox', root), x0 = Math.min(boxSel.x0, boxSel.x1), y0 = Math.min(boxSel.y0, boxSel.y1);
       Object.assign(bx.style, { left: `${x0}px`, top: `${y0}px`, width: `${Math.abs(boxSel.x1 - boxSel.x0)}px`, height: `${Math.abs(boxSel.y1 - boxSel.y0)}px` });
       bx.classList.toggle('hidden', Math.abs(boxSel.x1 - boxSel.x0) + Math.abs(boxSel.y1 - boxSel.y0) < 6);
@@ -1611,7 +1611,7 @@ export function createEditor(engine) {
     const b = e.target.closest('button, [data-act], [data-openmap]');
     if (!b || b.disabled) return;
     if (b.dataset.pop) return togglePop(b);
-    if (b.dataset.cardmenu) { e.stopPropagation(); return cardMenu(b.dataset.cardmenu, b.getBoundingClientRect()); }
+    if (b.dataset.cardmenu) { e.stopPropagation(); return cardMenu(b.dataset.cardmenu, viewRect(b)); }
     if (b.dataset.ctx) return ctxAction(b.dataset.ctx, b.dataset.id);
     if (b.dataset.layer) return toggleLayer(b.dataset.layer);
     if (b.dataset.cstep !== undefined) return setContourStep(+b.dataset.cstep);
@@ -1685,7 +1685,7 @@ export function createEditor(engine) {
       case 'import': return $('#edFile', root).click();
       case 'focusBoat': return map.entry ? focusOn(map.entry.x, map.entry.z, 35) : focusOn(map.boat.x, map.boat.z, 45);
       case 'measureClear': measure = null; return renderMeasure();
-      case 'anEdit': { const r = b.getBoundingClientRect(); return editAnchor(+b.dataset.i, { x: r.left - 250, y: r.top + 10 }); }
+      case 'anEdit': { const r = viewRect(b); return editAnchor(+b.dataset.i, { x: r.left - 250, y: r.top + 10 }); }
       case 'anDel': anchors.splice(+b.dataset.i, 1); return renderPanel();
       case 'anApply': return applyAnchors();
       case 'wpPick': wpSel = +b.dataset.i; return renderPanel();
@@ -2024,6 +2024,7 @@ export function createEditor(engine) {
   }
 
   function showWelcome() {
+    setViewOrientation('portrait');
     if (briefing.active) briefing.stop();
     if (diverPrev) exitDiver();
     if (fly) exitFly();
@@ -2047,6 +2048,7 @@ export function createEditor(engine) {
   function closeMap() { showWelcome(); }
 
   function load(m, saved = true, { skipOnboarding = false } = {}) {
+    setViewOrientation('landscape');
     if (briefing.active) briefing.stop();
     map = m; onDisk = saved; dirty = false;
     view = 'depth';   // harita her açılışta Derinlik görünümünde başlar
@@ -2105,6 +2107,7 @@ export function createEditor(engine) {
 
   // Menü'den / denemeden dönüş: harita (kaydedilmemiş değişiklikler, geri al geçmişi) olduğu gibi; sahne yeniden kurulur
   function resume() {
+    setViewOrientation('landscape');
     root.classList.remove('ed-nomap');
     $('#edWelcome', root).classList.add('hidden');
     rebuild();

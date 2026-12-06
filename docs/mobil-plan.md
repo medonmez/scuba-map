@@ -7,7 +7,7 @@ Amaç: Scuba Map telefon ve tablette ana ekrana eklenmiş bir uygulama (PWA) ola
 | Konu | Karar |
 | --- | --- |
 | Tarayıcıda açılırsa | Tam ekran kurulum perdesi; site arkada kullanılamaz. iOS: Paylaş → Ana Ekrana Ekle adımları. Android: "Uygulamayı yükle" düğmesi (`beforeinstallprompt`). |
-| Perde nerede | Yalnız HTTPS'te (canlı site). Yerel sunucuda (http, LAN) perde yok, mobil arayüz tarayıcıda açılır. |
+| Perde nerede | Telefon ve tablet tarayıcılarında kurulum ekranı çıkar. Masaüstü tarayıcısı uygulamayı doğrudan açar. |
 | Mobil sayılan cihaz | iPhone, iPad (klavye/trackpad bağlı olsa da), Android telefon ve tablet. Dokunmatik Windows dizüstü masaüstü sayılır. |
 | Simülasyon | Ana ekrandaki "Simülasyona git" ile açılır. Harita içindeki "Dalışı dene" mobilde yok (üst çubuk kalabalıklaşmasın). Ayrıntılar aşağıda. |
 | Düzenleme | Tüm araçlar açık, kayıt mümkün. |
@@ -15,7 +15,7 @@ Amaç: Scuba Map telefon ve tablette ana ekrana eklenmiş bir uygulama (PWA) ola
 | Su altı bakışı | Sol altta sanal joystick, sağda alçal/yüksel düğmeleri, ekranın geri kalanında sürükleyerek bakma. |
 | Paneller | Sol araç şeridi (yalnız simgeler) ve sağ ayar paneli kayan çekmece. Varsayılan kapalı, haritaya dokununca kapanır; tablette sağ panel sabitlenebilir. |
 | Üst çubuk (mobil) | Her zaman görünen: Görünüm (Derinlik/Net/Doğal), su altı bakışı + üstten bak, geri al/yinele, Kaydet. Gerisi ⋯ menüsünde (kontur aralığı, ortala, uçuş, mini harita, katmanlar, ara, geçmiş, Dosya). En solda logo yerine ‹ (haritayı kapat). |
-| Ekran yönü | Başlangıç ekranı dik ya da yatay. Harita açıkken dik tutulursa "Cihazı çevir" perdesi (iOS yön kilidine izin vermez). |
+| Ekran yönü | Başlangıç ekranı dikey, açık harita yatay. Sistem yönü değiştirilemezse uygulama kendi görünümünü döndürür ve dokunma koordinatlarını buna uyarlar. |
 | Çevrimdışı | Tam çevrimdışı: service worker uygulamayı, Three.js'i, yazı tiplerini ve resmî haritaları önbelleğe alır; yeni sürümde "Güncelleme var" bildirimi. |
 | Kişisel haritalar | Şimdilik dosyayla: .json indir / Dosyalar'dan yükle, mobilde Paylaş menüsüyle gönder. Bulut senkronu sonraki aşama. |
 | Performans | Mobilde varsayılan "Orta", kare hızı düşerse kendini kısar; Düşük/Orta/Yüksek seçilebilir. |
@@ -27,13 +27,13 @@ Amaç: Scuba Map telefon ve tablette ana ekrana eklenmiş bir uygulama (PWA) ola
 - Three.js r160 (`three.module.js` + `OrbitControls`, `BufferGeometryUtils`) depoya `vendor/three/` altına alınır, import map yerelden yükler. Yazı tipleri (Barlow, Barlow Condensed, Inter) woff2 olarak `vendor/fonts/` altına. Masaüstü de bunları kullanır, CDN bağımlılığı kalkar.
 - `sw.js`: uygulama kabuğu cache-first, `maps/index.json` ve harita dosyaları network-first + önbellek yedeği. Önbellek adı sürüme bağlı (`build-static` commit kimliğini yazar). Yeni sürüm bekliyorsa toast: "Güncelleme var · Yenile".
 - `navigator.storage.persist()` ile kalıcı depolama istenir.
-- Kurulum perdesi: `isMobile` (UA iPhone/iPad/Android ya da `MacIntel` + `maxTouchPoints > 1`) ve `!standalone` (`display-mode: standalone` / `navigator.standalone`) ve `https:` ise.
+- Kurulum ekranı, telefon ve tablet uygulama penceresi dışında algılandığında gösterilir. iPad'in masaüstü kullanıcı aracısında dokunma sayısı, Chromium'da cihaz ipuçları da kullanılır.
 - `build-static` ve `tests/static-build.test.mjs` yeni dosyaları (manifest, sw, ikonlar, vendor) içerecek şekilde güncellenir.
 
 ### 2. Mobil kabuk
 - `<html class="is-mobile">`; `viewport-fit=cover`, safe-area boşlukları (çentik), sayfa yakınlaştırma ve çekip-yenileme kapalı (`touch-action`, `overscroll-behavior`).
 - Simülasyon (ilk aşamada) gizlenir; sonradan eklendi, bkz. "Mobil simülasyon".
-- Üst çubuk + ⋯ menüsü, sol/sağ çekmeceler, dik ekran perdesi.
+- Üst çubuk + ⋯ menüsü, sol/sağ çekmeceler ve haritaya geçişte yatay görünüm.
 - Dokunma hedefleri en az 40 px; kaydırıcılar ve menüler buna göre büyür.
 
 ### 3. Dokunma
@@ -58,7 +58,7 @@ Amaç: Scuba Map telefon ve tablette ana ekrana eklenmiş bir uygulama (PWA) ola
 
 ## Bilinen kısıtlar
 - iOS'ta ana ekran uygulamasının depolaması Safari'den ayrıdır; kurulumdan önce Safari'de kaydedilen bir şey uygulamaya geçmez (perde zaten tarayıcı kullanımını engelliyor).
-- iOS ekran yönünü kilitlemeye izin vermez; bu yüzden dik ekranda perde gösteriliyor.
+- Sistem yönü kilitlenemezse uygulama kendi görünümünü döndürür. iOS web uygulaması tarayıcı çubukları olmadan açılır ve güvenli alanları gözetir. Web titreşim API’si iOS’ta desteklenmez.
 - Android'de yükle düğmesi yalnız Chrome tabanlı tarayıcılarda çıkar; diğerlerinde menüden "Ana ekrana ekle" talimatı gösterilir.
 
 ## Mobil simülasyon
@@ -70,7 +70,7 @@ Amaç: Derinlik simülasyonu telefonda ve tablette dokunmatik kontrollerle, yata
 | Konu | Karar |
 | --- | --- |
 | Giriş | Ana ekranın "Başlat" bölümünün başında "Simülasyona git". Komut paletinde de var. Harita içinde simülasyon düğmesi yok. Android'de tam ekran istenir. |
-| Ekran yönü | Yalnız yatay. Android'de (tam ekran / kurulu uygulama) `screen.orientation.lock('landscape')`; kilitlenemezse (iOS) dik tutulunca "Cihazı yatay çevir" perdesi çıkar, dalış duraklar, çizim durur. Perdede "Simülasyondan çık". Ana ekrana dönünce kilit bırakılır. |
+| Ekran yönü | Yatay; başlangıç ekranına dönünce dikey. Önce sistem yönü istenir, gerektiğinde uygulama görünümü döndürülür. |
 | Yüzme | Sol altta sabit joystick: ileri/geri ve yana. Ölü bölge %15, ara değerler hafif vuruş. Güçlü vuruş sağ altta ayrı, basılı tutulan "Güçlü" düğmesi (Shift). |
 | Bakış | Kontrol olmayan her yerde tek parmak sürükleme (editördeki su altı bakışıyla aynı yön). Ayarlar'da "Bakış hassasiyeti" ve "Dikey eksen". |
 | Yüzerlilik | Sağ altta basılı tutulan "BC Şişir" ve "BC Boşalt" (Q / E). Yüksel/alçal kısayolu yok, fizik gerçekçi kalır (Mert'in seçimi). |
@@ -87,10 +87,10 @@ Amaç: Derinlik simülasyonu telefonda ve tablette dokunmatik kontrollerle, yata
 
 ### Uygulama
 - `js/ui/touch.js`: dokunmatik katman (joystick, bakış, düğmeler); basılı düğmeler `main.js`'in `keys` kümesine yazar, böylece fizik ve istemler klavyeyle aynı yoldan çalışır.
-- `main.js`: işaretçi kilidi mobilde yok; `simulate()` joystick'i klavyeyle birleştirir; dik ekranda duraklatma; titreşim; mobil kare sınırı ve gölge seyreltme tüm durumlarda.
+- `main.js`: işaretçi kilidi mobilde yok; `simulate()` joystick'i klavyeyle birleştirir; uygulama yönü, desteklenen cihazlarda titreşim; mobil kare sınırı ve gölge seyreltme tüm durumlarda.
 - `menu.js`: mobil etiketler ve mobil kalite ayarı, dalış noktası kaydırma.
 - `css/style.css` "MOBİL SİMÜLASYON" bölümü.
 
 ### Test
-- Playwright, Pixel 7 yatay öykünme: ana ekran → menü → nokta → ekipman → tekne → suya giriş → dalış, bilek, duraklat, ayarlar, kontroller, dik ekran perdesi, değerlendirme.
+- Playwright, Pixel 7 yatay öykünme: ana ekran → menü → nokta → ekipman → tekne → suya giriş → dalış, bilek, duraklat, ayarlar, kontroller, eski dik ekran perdesi ve değerlendirme.
 - Gerçek his (joystick, çok parmak) Mert'in Android telefon ve tabletinde.

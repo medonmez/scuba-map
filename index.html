@@ -118,6 +118,28 @@
     </div>
   </section>
 
+  <section id="s-species" class="screen hidden" aria-labelledby="speciesName">
+    <button class="corner-back" data-back aria-label="Tür koleksiyonuna dön">‹ KOLEKSİYON</button>
+    <div class="species-detail">
+      <header>
+        <h2 id="speciesName" tabindex="-1"></h2>
+        <p id="speciesMeta"></p>
+        <p id="speciesNote"></p>
+      </header>
+      <div class="species-images">
+        <figure>
+          <figcaption>Oyunda</figcaption>
+          <img id="speciesGame" width="800" height="500" decoding="async" alt="">
+        </figure>
+        <figure id="speciesWildFigure">
+          <figcaption>Doğada</figcaption>
+          <img id="speciesWild" width="800" height="500" decoding="async" alt="">
+          <p class="species-credit" id="speciesCredit"></p>
+        </figure>
+      </div>
+    </div>
+  </section>
+
   <section id="s-pause" class="screen hidden">
     <div class="logo small"><h1>DURAKLATILDI</h1></div>
     <ul id="pauseList" class="mlist big"></ul>
@@ -174,7 +196,7 @@
     </div>
   </div>
   <div id="warp"><svg viewBox="0 0 24 24"><path d="M3 5l8 7-8 7zM12 5l8 7-8 7z" fill="currentColor"/></svg>6×</div>
-  <div id="titleCard"><div id="tcKind"></div><div id="tcName"></div></div>
+  <div id="titleCard" class="hidden"><div id="tcKind"></div><div id="tcName"></div></div>
   <!-- Tür kimlik kartı: bir canlıya yakından bakınca açılır -->
   <div id="specCard" class="spec-card" aria-live="polite"><i id="scSwatch"></i><div><small id="scKind"></small><b id="scName"></b><em id="scLatin"></em><p id="scNote"></p></div></div>
   <div id="lockHint">Kontrol için tıkla</div>
@@ -209,13 +231,6 @@
     </div>
   </div>
 </div>
-
-<!-- Mobil simülasyon dik tutulunca -->
-<div id="simRotate" class="sim-rotate" aria-live="polite"><div>
-  <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="10" width="20" height="36" rx="4"/><path d="M50 30a18 18 0 0 1-18 18m0 0 5-4m-5 4 4 5"/></svg>
-  <b>Cihazı yatay çevir</b><span>Simülasyon yatay ekranda oynanır. Dalış duraklatıldı.</span>
-  <button id="simRotateExit">Simülasyondan çık</button>
-</div></div>
 
 <div id="fatal" class="hidden"></div>
 

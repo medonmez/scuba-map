@@ -1,6 +1,6 @@
 // Mobil kabuk (çekmeceler, sabit panel, üst çubuk) ve dokunma kontrolleri (jestler + sanal joystick).
 import * as THREE from 'three';
-import { isPhone } from '../device.js';
+import { isPhone, viewPoint, viewRect } from '../device.js';
 import { classifyPair, pairDelta, pairFrame } from './gestures.js';
 import { $, clamp, ICON, ico, LINE_TOOLS, ANCHOR_TOOLS, PIN_KEY, BAR_KEY } from './constants.js';
 
@@ -78,7 +78,7 @@ export function createTouchController(ctx) {
   function groundAt(x, y, planeY) {
     syncCam();
     const controls = ctx.getControls();
-    const r = canvas.getBoundingClientRect();
+    const r = viewRect(canvas);
     tNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(tNdc, camera);
     grabPlane.constant = -planeY;
@@ -125,7 +125,7 @@ export function createTouchController(ctx) {
 
   function fakeEvt(t, extra = {}) {
     return {
-      clientX: t.x, clientY: t.y, button: 0, pointerId: t.id, pointerType: 'touch',
+      viewPosition: { x: t.x, y: t.y }, button: 0, pointerId: t.id, pointerType: 'touch',
       altKey: false, ctrlKey: false, metaKey: false,
       shiftKey: ctx.getTool() === 'select' && ctx.brush.multiSel,
       target: canvas, preventDefault() {}, stopPropagation() {}, ...extra,
@@ -144,7 +144,8 @@ export function createTouchController(ctx) {
     e.stopImmediatePropagation();
     e.preventDefault();
     try { canvas.setPointerCapture(e.pointerId); } catch { /* yapay olay */ }
-    const t = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+    const { x, y } = viewPoint(e);
+    const t = { id: e.pointerId, x, y, x0: x, y0: y };
     tp.set(e.pointerId, t);
     ctx.closeMenu();
     if (ctx.hasAskCb()) ctx.finishAsk(true);
@@ -169,8 +170,8 @@ export function createTouchController(ctx) {
     if (e.pointerType !== 'touch') return;
     const t = tp.get(e.pointerId);
     if (!t || !tg) return;
-    const dx = e.clientX - t.x, dy = e.clientY - t.y;
-    t.x = e.clientX; t.y = e.clientY;
+    const { x, y } = viewPoint(e), dx = x - t.x, dy = y - t.y;
+    t.x = x; t.y = y;
     if (tg.kind === 'tool') return;
     e.stopImmediatePropagation();
     if (tg.kind === 'pend') {
@@ -225,8 +226,8 @@ export function createTouchController(ctx) {
     const pad = $('#edJoyPad', root), knob = pad.firstElementChild;
     let jid = null;
     const setJoy = (e) => {
-      const r = pad.getBoundingClientRect(), R = r.width / 2;
-      let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+      const r = viewRect(pad), p = viewPoint(e), R = r.width / 2;
+      let x = (p.x - r.left - R) / R, y = (p.y - r.top - R) / R;
       const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
       joy.x = x; joy.y = y;
       knob.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
@@ -242,8 +243,8 @@ export function createTouchController(ctx) {
     });
     const tilt = $('#edTilt', root);
     let ty = null;
-    tilt.addEventListener('pointerdown', (e) => { e.preventDefault(); ty = e.clientY; cap(tilt, e); tilt.classList.add('on'); });
-    tilt.addEventListener('pointermove', (e) => { if (ty === null || ctx.isFly() || !ctx.getControls()) return; tiltBy((ty - e.clientY) * 0.008); ty = e.clientY; });
+    tilt.addEventListener('pointerdown', (e) => { e.preventDefault(); ty = viewPoint(e).y; cap(tilt, e); tilt.classList.add('on'); });
+    tilt.addEventListener('pointermove', (e) => { if (ty === null || ctx.isFly() || !ctx.getControls()) return; const { y } = viewPoint(e); tiltBy((ty - y) * 0.008); ty = y; });
     for (const ev of ['pointerup', 'pointercancel']) tilt.addEventListener(ev, () => { ty = null; tilt.classList.remove('on'); });
   }
 

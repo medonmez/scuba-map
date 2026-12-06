@@ -7,7 +7,7 @@ import { Q } from '../quality.js';
 import { ambientPressure } from '../config.js';
 import { layerAt } from '../maps/core.js';
 import { SCHOOL_SPECIES, RESIDENTS, ALL_SPECIES, PREDATORS, PREY, buildEcosystemPlan } from './species.js';
-import { speciesGeometry } from './fauna-geo.js';
+import { speciesGeometry, turtleParts } from './fauna-geo.js';
 import { speciesTexture } from './fauna-tex.js';
 
 // ---------------------------------------------------------------------------
@@ -23,7 +23,7 @@ export function speciesMaterial(id, animated = true) {
   const base = new THREE.MeshStandardMaterial({
     map: tex || null,
     vertexColors: true,
-    roughness: sp.shape === 'squid' ? 0.32 : sp.shape === 'lobster' ? 0.38 : 0.44,
+    roughness: sp.shape === 'squid' ? 0.32 : sp.shape === 'lobster' ? 0.38 : sp.shape === 'turtle' ? 0.56 : 0.44,
     metalness: sp.shape === 'fish' && !sp.invasive ? 0.08 : 0.02,
     side: THREE.DoubleSide,
   });
@@ -385,33 +385,19 @@ class ResidentActor {
   }
 
   _buildTurtle(sp) {
-    const tex = speciesTexture(sp.id);
-    const shellM = patchMaterial(new THREE.MeshStandardMaterial({ map: tex || null, color: 0xffffff, roughness: 0.52 }));
-    const skinM = patchMaterial(new THREE.MeshStandardMaterial({ color: 0x7a7652, roughness: 0.65 }), { detail: true });
-    const shellG = new THREE.SphereGeometry(0.5, 22, 14);
-    shellG.scale(0.74, 0.26, 0.96);
-    const spPos = shellG.attributes.position, suv = shellG.attributes.uv;
-    for (let i = 0; i < spPos.count; i++) {
-      suv.setXY(i, clamp(0.5 - spPos.getZ(i) / 0.98, 0.02, 0.98), clamp(0.5 + spPos.getX(i) / 0.78, 0.02, 0.98));
-    }
-    const shell = new THREE.Mesh(shellG, shellM);
-    shell.castShadow = true;
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 8), skinM);
-    belly.scale.set(0.68, 0.13, 0.92); belly.position.y = -0.055;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), skinM);
-    head.scale.set(0.95, 0.84, 1.32); head.position.set(0, 0.02, 0.58);
-    this.g.add(shell, belly, head);
-    this.fl = [];
-    const finG = new THREE.SphereGeometry(0.28, 12, 6);
-    finG.scale(1.05, 0.09, 0.34); finG.translate(0.24, 0, 0);
-    const rfinG = new THREE.SphereGeometry(0.14, 10, 6);
-    rfinG.scale(0.9, 0.09, 0.45); rfinG.translate(0.11, 0, 0);
-    for (const [s, z, g] of [[1, 0.24, finG], [-1, 0.24, finG], [1, -0.36, rfinG], [-1, -0.36, rfinG]]) {
-      const f = new THREE.Mesh(g, skinM);
-      f.position.set(s * 0.28, -0.02, z); f.scale.x = s;
-      this.g.add(f);
-      this.fl.push(f);
-    }
+    const { body, fins } = turtleParts();
+    const mat = speciesMaterial(sp.id, false);
+    const mesh = new THREE.Mesh(body, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.g.add(mesh);
+    this.fl = fins.map(({ geo, side, x, y, z }) => {
+      const fin = new THREE.Mesh(geo, mat);
+      fin.position.set(x, y, z);
+      fin.scale.x = side;
+      this.g.add(fin);
+      return fin;
+    });
   }
 
   dispose() {
@@ -435,7 +421,8 @@ class ResidentActor {
     this.hideT = Math.max(0, (this.hideT || 0) - dt);
 
     if (sp.behavior === 'turtle') {
-      const R = sp.patrolR;
+      // Menüde yerleştirildiği alanın yakınında dolaşır.
+      const R = env.preview && this.placed ? 2.5 : sp.patrolR;
       const a = t * 0.024 + this.phase;
       const tx = this.home.x + Math.sin(a) * R;
       const tz = this.home.z + Math.sin(a * 1.65) * R * 0.58;

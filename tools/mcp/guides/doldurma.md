@@ -19,6 +19,7 @@
   - `med_life` (kestane, yıldız, şakayık, tüp kurdu, hıyar, pina): 0.04–1/100 m².
   - **Yerleşik deniz canlıları** (`place_objects` veya bölgesel karışımlar `kas_fauna`, `bodrum_fauna`, `saros_fauna`): `orfoz`, `muren`, `ahtapot`, `aslan` (istilacı), `iskorpit`, `vatoz` (kumluk), `bocek` (Saros/derin kaya), `caretta`. Editörde sabit konumda seçilebilir; dalışta kendi yuvası/bölgesi çevresinde canlanır (müren/ahtapot/böcek gece açığa çıkar).
   - `rubble`: kaya eteğine.
+  - Yamacın üzerinde boşluk bırakan `rock`, `boulder`, `slab` ve `wallrock` için `set_info rocks_follow_slope:true` kullan. Harita bazındaki bu ayar kayaları eğime yatırıp kısmen gömer. Editörde **Harita → Zemin görünümü → Kayaları yamaca oturt** anahtarı aynı ayarı değiştirir.
   - `pinna`: Posidonia içine seyrek.
   - Kumda seyrek `rock`: 0.03–0.2/100 m².
   - `algae`: sığ kayalığa.

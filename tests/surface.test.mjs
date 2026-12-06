@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createMap, decode, encode, paintSand, profile, routeLegs, smoothProfile, sandAt, sandColorAt, solidTopAt, surfaceHeight, baseHeight, SAND_IDS } from '../js/maps/core.js';
-import { ROCK_SHAPES, SOLID_TYPES, shapeTop } from '../js/maps/rocks.js';
+import { createMap, decode, encode, paintSand, profile, routeLegs, smoothProfile, sandAt, sandColorAt, solidTopAt, surfaceHeight, baseHeight, solidIndex, SAND_IDS } from '../js/maps/core.js';
+import { ROCK_SHAPES, SOLID_TYPES, shapeTop, shapeTopAt } from '../js/maps/rocks.js';
 
 const flat = (depth = 20) => {
   const map = createMap({ id: 'yuzey-test', name: 'Yüzey testi', size: 100, template: 'flat', populate: false });
@@ -34,6 +34,29 @@ test('kaya üstü yüzey zeminden sığdır; rota derinliği kayanın tepesini o
   const leg = routeLegs(map)[0];
   assert.equal(leg.d0, 20);
   assert.ok(leg.d1 < 19.5, `kaya üstü derinlik ${leg.d1}`);
+});
+
+test('yamaca oturan kayanın eğimi ve tepe yüksekliği birlikte değişir', () => {
+  const map = flat();
+  map.terrain.detail = 0;
+  map.objects.push({ t: 'slab', x: 0, z: 0, r: 0.7, s: 3 });
+  const initial = solidIndex(map).byIndex[0];
+  map.terrain.rocksFollowSlope = true;
+  assert.equal(solidIndex(map).byIndex[0].followsSlope, false);
+  for (let j = 0; j < map.res; j++) for (let i = 0; i < map.res; i++) {
+    map.heights[j * map.res + i] += 0.7 * map.size * (i / (map.res - 1) - 0.5);
+  }
+  assert.equal(baseHeight(map, 0, 0), -20);
+  const saved = decode(encode(map));
+  assert.equal(saved.terrain.rocksFollowSlope, true);
+  const slope = solidIndex(map).byIndex[0];
+  assert.equal(slope.followsSlope, true);
+  assert.ok(slope.y < initial.y - 0.2);
+  assert.ok(slope.M[1] < -0.5 && Math.abs(slope.M[7]) < 0.01, 'kaya normali eğimi izler');
+  const top = shapeTopAt(slope.T, 0, 0) * slope.sy;
+  const x = slope.x + slope.M[1] * top, z = slope.z + slope.M[7] * top;
+  const height = slope.y + slope.M[4] * top;
+  assert.ok(Math.abs(solidTopAt(map, x, z) - height) < 0.025, 'dünya yüzeyi eğik kaya tepesini bulur');
 });
 
 test('kum türü boyanır, kaydedilir ve rengi karışır', () => {

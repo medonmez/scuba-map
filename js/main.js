@@ -16,7 +16,7 @@ import { Wrist, PAGES } from './ui/wrist.js';
 import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
-import { isMobile } from './device.js';
+import { isMobile, setViewOrientation } from './device.js';
 import { createTouchControls } from './ui/touch.js';
 import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS, QUALITY_LABELS } from './quality.js';
 import { storage } from './storage.js';
@@ -64,7 +64,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
 
 const FAR = 4000;
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.06, FAR);
+const camera = new THREE.PerspectiveCamera(70, canvas.clientWidth / canvas.clientHeight, 0.06, FAR);
 camera.rotation.order = 'YXZ';
 const post = new PostFX(renderer);
 const audio = new AudioEngine();
@@ -74,7 +74,7 @@ const wrist = new Wrist(camera);
 let scene = null, world = null, life = null, biolum = null, snow = null, bubbles = null, silt = null, surface = null, sky = null, sun = null, hemi = null, torch = null, boatBeacon = null;
 let diver = null, comp = null, site = null, siteKey = null;
 let state = 'menu';            // menu | boat | dive | debrief | editor
-const isNight = () => state !== 'editor' && !!cfg.night;
+const isNight = () => (state === 'boat' || state === 'dive' || state === 'debrief') && !!cfg.night;
 let paused = false;
 let simTime = 0;
 const sunDir = new THREE.Vector3();
@@ -84,12 +84,12 @@ const qualityTier = () => (isMobile ? prefs.mquality : prefs.quality);
 function pixelRatio() { return qualityPixelRatio(window.devicePixelRatio || 1); }
 function applyShadow() {
   if (!sun) return;
-  sun.castShadow = Q.shadow > 0;
+  sun.castShadow = Q.shadow > 0 && !isNight();
   if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
 }
 function resize() {
   renderer.setPixelRatio(pixelRatio());
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -97,6 +97,7 @@ function resize() {
   post.setSize(s.x, s.y);
 }
 window.addEventListener('resize', resize);
+window.addEventListener('vieworientation', resize);
 resize();
 
 // Mobil kalite: elle seçilir (⋯ › Görüntü kalitesi) ya da kare hızı uzun süre düşükse bir kademe kısılır.
@@ -210,12 +211,8 @@ function buildScene(key) {
   const sinT = Math.cos(el) / 1.333, cosT = Math.sqrt(1 - sinT * sinT);
   const hd = new THREE.Vector2(-sunDir.x, -sunDir.z).normalize();
   const refr = new THREE.Vector3(hd.x * sinT, -cosT, hd.y * sinT);
-  UW.uwK.value.set(...site.kAbs);
   UW.uwSunRefr.value.copy(refr);
-  post.uniforms.uK.value.set(...site.kAbs);
-  post.uniforms.uB.value = site.scatter;
   post.uniforms.uSunRefr.value.copy(refr);
-  post.uniforms.uSunE.value.set(1.0, 0.98, 0.94).multiplyScalar(1.15);
   post.setWaves(site.waves);
 
   sky = createSky(sunDir);
@@ -275,7 +272,7 @@ function buildScene(key) {
   silt = new Silt(scene);
   biolum = new Biolum(scene);
   silt.uniforms.uColor.value.setRGB(0.42, 0.4, 0.33);
-  attract.y = null;
+  resetMenuCamera();
   applyLighting();
   return world;
 }
@@ -357,14 +354,14 @@ async function saveMap(m, { password } = {}) {
   return 'local';
 }
 function renderThumbDataUrl(m) {
-  const img = MAP.previewRGBA(m, { size: 256, mode: 'depth', contourStep: 2, grid: 50, objects: true, route: true, boat: true });
+  const img = MAP.mapCardRGBA(m);
   const cv = document.createElement('canvas');
   cv.width = img.width; cv.height = img.height;
   cv.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
   return cv.toDataURL('image/png');
 }
 function cacheThumb(m) {
-  try { storage.putThumb(m.id, renderThumbDataUrl(m), m.updated || null).catch(() => {}); } catch { /* yok say */ }
+  try { storage.putThumb(m.id, renderThumbDataUrl(m), m.updated || null, MAP.MAP_CARD_SIZE).catch(() => {}); } catch { /* yok say */ }
 }
 async function deleteMap(id, { password } = {}) {
   if (staticHosting && publishedMaps.has(id)) throw lockedError();
@@ -398,10 +395,16 @@ async function loadCatalog() {
   cfg.site = SITES[wantedSite] ? wantedSite : SITES[cfg.site] ? cfg.site : firstSite();
 }
 
-// Gündüz / Gece aydınlatma ve su optiği: editörde her zaman gündüz, simülasyonda cfg.night'a göre
+// Menü önizlemesi ve editör gündüz ışığını, hazırlık ve dalış seçilen ışığı kullanır.
 function applyLighting(editorView = 'natural') {
   if (!scene || !site) return;
   const night = isNight();
+  const preview = state === 'menu';
+  // Uzak kadrajlar için menüde ışık daha az soğurulur ve su daha az saçılır.
+  const k = post.uniforms.uK.value.set(...site.kAbs).multiplyScalar(preview ? 0.60 : 1);
+  post.uniforms.uB.value = site.scatter * (preview ? 0.42 : 1);
+  if (state === 'editor' && editorView !== 'natural') UW.uwK.value.set(0.02, 0.004, 0.003);
+  else UW.uwK.value.copy(k);
   world?.setCreatureStaticsVisible?.(state === 'editor');
   life?.setResidentsVisible?.(state !== 'editor');
   if (sky) sky.material.uniforms.uNight.value = night ? 1 : 0;
@@ -439,23 +442,18 @@ function applyLighting(editorView = 'natural') {
 // Editör görünümüne göre su optiği: Doğal = oyundaki gibi; Net/Derinlik = sissiz, gerçek renkler
 function applyOptics(view = 'natural') {
   site = SITES[siteKey];
-  if (view === 'natural' || state !== 'editor') {
-    UW.uwK.value.set(...site.kAbs);
-    post.uniforms.uK.value.set(...site.kAbs);
-    post.uniforms.uB.value = site.scatter;
-  } else UW.uwK.value.set(0.02, 0.004, 0.003);
   applyLighting(view);
 }
 
 // post-shader'daki inscatter() ile aynı model
 function inscatterColor(d, dir) {
-  const k = site.kAbs, b = site.scatter;
+  const { x, y, z } = post.uniforms.uK.value, b = post.uniforms.uB.value;
   const E = post.uniforms.uSunE.value;
   const refr = post.uniforms.uSunRefr.value;
   const mu = Math.max(0, -(dir.x * refr.x + dir.y * refr.y + dir.z * refr.z));
   const phase = 0.45 + 1.3 * mu ** 4 + 0.9 * mu ** 24;
   const upf = 0.55 + 0.45 * dir.y;
-  return new THREE.Vector3(...[0, 1, 2].map((i) => 2.2 * (b / (k[i] + b)) * [E.x, E.y, E.z][i] * Math.exp(-k[i] * d) * phase * upf));
+  return new THREE.Vector3(...[x, y, z].map((k, i) => 2.2 * (b / (k + b)) * [E.x, E.y, E.z][i] * Math.exp(-k * d) * phase * upf));
 }
 
 // ---------------------------------------------------------------------------
@@ -483,7 +481,6 @@ const menu = createMenu({
   cfg, prefs, save,
   sfx: (k) => audio.ui(k),
   onPreviewSite: previewSite,
-  onLighting: () => applyLighting(),
   onPrefs: applyPrefs,
   onStart: () => startSite(),
   onResume: () => resume(),
@@ -513,7 +510,7 @@ let fromEditor = false;
 const editor = createEditor({
   camera, canvas, post, audio, staticHosting,
   get scene() { return scene; },
-  buildScene, registerMap, saveMap, listMaps, loadMap, getMap, deleteMap, verifyPassword, applyOptics,
+  buildScene, registerMap, saveMap, listMaps, loadMap, getMap, deleteMap, verifyPassword, applyOptics, renderThumbDataUrl,
   serverOk: async () => !!(await apiOk()),
   quality: () => Q.tier,
   setQuality: (t) => setMobileQuality(t, false),
@@ -525,30 +522,24 @@ const editor = createEditor({
 // m verilmezse editör açık haritaya (kaydedilmemiş değişiklikleriyle) ya da başlangıç ekranına döner.
 async function openEditor(m) {
   await fadeOut();
+  finishDiveIntro();
   menu.close();
   hud.show(false); hud.reset();
   $('debrief').classList.add('hidden');
   diver = null; comp = null; paused = false;
   document.exitPointerLock?.();
   state = 'editor';
+  setMenuFade(1);
   touch?.reset();
-  if (isMobile) try { screen.orientation?.unlock?.(); } catch { /* desteklenmiyor */ }
   audio.mute(true);
   applyLighting(editor.view);
   editor.open(m || null);
   fadeIn();
 }
-// Mobil simülasyon yalnız yatay: Android'de (tam ekran / kurulu uygulama) yön kilitlenir, kilitlenemezse
-// (iOS, tarayıcı) dik tutulunca 'Cihazı çevir' perdesi çıkar ve dalış duraklar.
-function lockLandscape() {
-  if (!isMobile) return;
-  try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch { /* desteklenmiyor */ }
-}
-
 async function goMenu() {
   if (fromEditor) return openEditor();
-  lockLandscape();
   await fadeOut();
+  setViewOrientation('landscape');
   await catalogReady;
   editor.close();
   audio.mute(false);
@@ -558,8 +549,11 @@ async function goMenu() {
   $('debrief').classList.add('hidden');
   hud.show(false);
   hud.reset();
+  finishDiveIntro();
   diver = null; comp = null;
   state = 'menu';
+  splash = wet = fog = 0;
+  resetMenuCamera();
   if (cfg.site && (siteKey !== cfg.site || !MAPS.has(cfg.site))) {
     try { await ensureMap(cfg.site); } catch { /* bozuk dosya */ }
     if (MAPS.has(cfg.site)) buildScene(cfg.site);
@@ -573,8 +567,15 @@ async function goMenu() {
 let deckYaw = 0, deckPitch = -0.05, splash = 0, surfaceTimer = 0, blackout = 0, endReason = null;
 let stats = null, gasCheck = 0, siltNear = 0, wet = 0, fog = 0, wasUnder = false;
 let torchOn = false;
+let diveIntro = null;
 // Kıyı girişi (haritada entry varsa): { e: {x,z,heading}, stand: {x,z,h}|null } — hazırlık karada, tekne yok
 let shore = null, entering = false;
+
+function finishDiveIntro() {
+  if (!diveIntro) return;
+  diveIntro = null;
+  hud.hideTitleCard();
+}
 
 async function startSite() {
   await fadeOut();
@@ -603,10 +604,16 @@ async function startSite() {
   state = 'boat';
   applyLighting();
   paused = false;
+  keys.clear();
+  gDown = null;
+  mouseDX = mouseDY = 0;
+  touch?.reset();
   hud.reset();
   hud.show(true);
+  const motion = !reduceMotion.matches;
+  diveIntro = { motion, duration: motion ? 3.4 : 1.8, start: null, progress: 0 };
+  hud.titleCard(cfg.night ? `Gece dalışı · ${site.kind}` : site.kind, site.name);
   fadeIn();
-  setTimeout(() => hud.titleCard(cfg.night ? `Gece dalışı · ${site.kind}` : site.kind, site.name), 500);
 }
 
 // Teknede bilgisayar ayarı değişti: doku modeli ve bilgisayar yeni ayarla kurulur
@@ -617,7 +624,7 @@ function applyPc() {
 }
 
 async function enterWater() {
-  if (state !== 'boat' || entering) return;
+  if (state !== 'boat' || diveIntro || paused || entering) return;
   if (!pcSeen) {   // zorunlu: önce dalış bilgisayarı
     hud.banner('pcfirst' + performance.now(), 'Önce dalış bilgisayarını kontrol et', 'warn', 2.4);
     audio.beep('double');
@@ -650,8 +657,10 @@ async function enterWater() {
 
 function pause() {
   if (paused || !(state === 'boat' || state === 'dive')) return;
+  finishDiveIntro();
   paused = true;
   keys.clear();
+  gDown = null;
   touch?.reset();
   if (audio.ready) audio.ctx.suspend();
   hud.show(false);
@@ -674,8 +683,8 @@ function lockPointer() {
 const keys = new Set();
 let mouseDX = 0, mouseDY = 0, locked = false;
 // G: basılı tut = geçici, kısa dokun = kilitle/aç
-let wristLock = false, gDown = 0, gWasLocked = false, pcSeen = false, pcLook = 0, pcLookT = 0;
-const wristUp = () => (state === 'boat' || state === 'dive') && !paused && wrist.raise > 0.5;
+let wristLock = false, gDown = null, gWasLocked = false, pcSeen = false, pcLook = 0, pcLookT = 0;
+const wristUp = () => (state === 'boat' || state === 'dive') && !diveIntro && !paused && wrist.raise > 0.5;
 function wristInput(code) {
   const setup = state === 'boat';
   if (code === 'ArrowUp' || code === 'ArrowDown') { wrist.nav(code === 'ArrowUp' ? -1 : 1, setup); audio.beep('tick'); return true; }
@@ -693,6 +702,9 @@ function wristInput(code) {
 window.addEventListener('keydown', (e) => {
   audio.init();
   if (state === 'editor') { editor.key(e); return; }
+  if (menu.screen === 'collection' || menu.screen === 'species') {
+    if (e.code === 'Tab' || (['Space', 'Enter'].includes(e.code) && e.target.closest?.('button, a'))) return;
+  }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (state === 'debrief') {
     if (e.code === 'Enter') { audio.ui('select'); startSite(); }
@@ -700,6 +712,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (menu.screen) { if (!e.repeat || /Arrow/.test(e.code)) menu.key(e); return; }
+  if (diveIntro) { if (e.code === 'Escape') pause(); return; }
   if (/^Arrow/.test(e.code) && wristUp() && wristInput(e.code)) return;
   if (e.repeat) { keys.add(e.code); return; }
   keys.add(e.code);
@@ -719,16 +732,19 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if (state === 'editor') editor.key(e);
-  if (e.code === 'KeyG' && !gWasLocked && performance.now() - gDown < 260) wristLock = true;
+  if (e.code === 'KeyG') {
+    if (gDown !== null && !gWasLocked && performance.now() - gDown < 260) wristLock = true;
+    gDown = null;
+  }
 });
 window.addEventListener('wheel', (e) => {
   if (!wristUp() || Math.abs(e.deltaY) < 4) return;
   wrist.nav(e.deltaY > 0 ? 1 : -1, state === 'boat'); audio.beep('tick');
 }, { passive: true });
-window.addEventListener('blur', () => { keys.clear(); });
+window.addEventListener('blur', () => { keys.clear(); gDown = null; });
 window.addEventListener('pointerdown', () => audio.init());
 canvas.addEventListener('click', () => {
-  if ((state === 'boat' || state === 'dive') && !paused) lockPointer();
+  if ((state === 'boat' || state === 'dive') && !diveIntro && !paused) lockPointer();
 });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
@@ -743,7 +759,7 @@ const touch = isMobile ? createTouchControls({
   lookScale: () => 1.7,
   action(a) {
     audio.init();
-    if (paused || !(state === 'boat' || state === 'dive')) return;
+    if (diveIntro || paused || !(state === 'boat' || state === 'dive')) return;
     const live = state === 'dive' || state === 'boat';
     switch (a) {
       case 'pause': audio.ui('back'); return pause();
@@ -764,7 +780,7 @@ const touch = isMobile ? createTouchControls({
 }) : null;
 function updateTouch() {
   if (!touch) return;
-  const live = (state === 'boat' || state === 'dive') && !paused && blackout === 0;
+  const live = (state === 'boat' || state === 'dive') && !diveIntro && !paused && blackout === 0;
   if (!live) { touch.update({ show: false }); return; }
   let eq = '';
   if (state === 'dive' && diver.inWater && !diver.ears.ruptured) {
@@ -802,22 +818,13 @@ function frame(now) {
   if (isMobile && now - last < (state === 'editor' && mobileIdle(now) ? 30 : 12)) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (isMobile) document.documentElement.classList.toggle('in-sim', state !== 'editor');
   if (!scene) return;
   hud.update(dt);
-  if (isMobile && state !== 'editor' && innerHeight > innerWidth) {
-    // Dik ekran: 'Cihazı çevir' perdesi; dalış duraklar, çizim yapılmaz
-    if ((state === 'boat' || state === 'dive') && !paused) pause();
-    updateTouch();
-    fpsWin.t0 = 0;
-    return;
-  }
   if (isMobile && (state === 'boat' || state === 'dive') && !paused) watchFps(now);
 
   if (state === 'editor') {
     if (!editor.map) return;   // başlangıç ekranı: sahne çizilmez
     simTime += dt;
-    if (isMobile && innerHeight > innerWidth) { fpsWin.t0 = 0; return; }   // dik ekran: 'Cihazı çevir' perdesi, çizim yok
     if (isMobile) watchFps(now);
     editor.update(dt);
     world.update(simTime, site.waves);
@@ -828,21 +835,29 @@ function frame(now) {
   }
   if (state === 'menu') {
     simTime += dt;
+    attractCamera(now / 1000, dt);
     world.update(simTime, site.waves);
-    const night = isNight();
-    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false }, { night, torchOn: false });
+    life.update(Math.min(dt, 0.1), simTime, { pos: camera.position, speed: 0.15, kick: false }, { preview: true, cam: camera, viewFar: camera.far });
     bubbles.update(dt, env.waterLevel, env.current);
-    if (biolum) {
-      const bioLvl = world?.map?.life?.biolum ?? 1;
-      if (night && bioLvl > 0 && Math.random() < dt * 4.5 * bioLvl) {
-        biolum.emit(camera.position.x + (Math.random() - 0.5) * 6, camera.position.y + (Math.random() - 0.5) * 2.5, camera.position.z + (Math.random() - 0.5) * 6, 2, 1.4);
-      }
-      biolum.update(dt, night && bioLvl > 0, env.current);
-    }
+    biolum?.update(dt, false, env.current);
     renderScene(dt);
     return;
   }
   if (paused || state === 'debrief') { renderScene(0); return; }
+
+  if (diveIntro) {
+    diveIntro.start ??= now;
+    const elapsed = (now - diveIntro.start) / 1000;
+    if (elapsed < diveIntro.duration) {
+      diveIntro.progress = elapsed / diveIntro.duration;
+      hud.titleCardOpacity(Math.max(0, Math.min(1, (elapsed - 0.2) / 0.45, (diveIntro.duration - elapsed) / 0.5)));
+      simTime += dt;
+      world.update(simTime, site.waves);
+      renderScene(dt);
+      return;
+    }
+    finishDiveIntro();
+  }
 
   if (touch) { const l = touch.takeLook(); mouseDX += l.dx; mouseDY += l.dy; }
   const sens = 0.0022 * (prefs.sens / 5);
@@ -1122,9 +1137,64 @@ function canFinish() {
 
 // ---------------------------------------------------------------------------
 // Kamera
-const attract = { y: null, look: new THREE.Vector3() };
-function attractCamera(t, dt) {
+// Resmî haritaların menü kadrajları: kamera ve odak (x, y, z; metre).
+const MENU_VIEWS = {
+  'oasis-banko': [
+    [[-118, -10, -66], [-76, -16, -69]],    // Açık sudan banko
+    [[43, -12.6, -49], [47.5, -15.6, -55.5]], // Posidonia ve Caretta
+  ],
+  'bodrum-pacoz': [
+    [[51, -13, 29], [70, -24, 9]],         // Kokpit, gövde ve kanatlar
+    [[112, -20.5, 54], [101, -28, 35]],    // Arka gövde ve kuyruk
+  ],
+  'ibrice-cehennem': [[[56, -17, -12], [31, -19, -23]]],
+  'ibrice-cennet': [[[38, -10, 59], [39, -13, 34]]],
+};
+const MENU_SHOT_SECONDS = 8;
+const MENU_FADE_SECONDS = 0.55;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const attract = { y: null, look: new THREE.Vector3(), start: null, opacity: 1 };
+function setMenuFade(opacity) {
+  if (opacity === attract.opacity) return;
+  attract.opacity = opacity;
+  canvas.style.opacity = opacity < 1 ? opacity : '';
+}
+function resetMenuCamera() {
+  attract.y = null;
+  attract.start = null;
+  setMenuFade(1);
+}
+function attractCamera(now, dt) {
+  attract.start ??= now;
+  const elapsed = now - attract.start;
+  const still = reduceMotion.matches;
+  let t = still ? 0 : elapsed;
   const H = world.surfaceAt;
+  const views = site.official && MENU_VIEWS[site.mapId];
+  if (views) {
+    let index = 0, opacity = 1;
+    if (views.length > 1 && !still) {
+      const shot = Math.floor(elapsed / MENU_SHOT_SECONDS);
+      index = shot % views.length;
+      t = elapsed % MENU_SHOT_SECONDS;
+      opacity = Math.min(1, shot > 0 ? t / MENU_FADE_SECONDS : 1, (MENU_SHOT_SECONDS - t) / MENU_FADE_SECONDS);
+    }
+    setMenuFade(opacity);
+    const [[px, py, pz], [lx, ly, lz]] = views[index];
+    const dx = lx - px, dz = lz - pz;
+    const d = Math.hypot(dx, dz);
+    const drift = Math.sin(t * 0.16) * Math.min(1.5, d * 0.08);
+    const x = px - (dz / d) * drift, z = pz + (dx / d) * drift;
+    camera.position.set(x, Math.max(py + Math.sin(t * 0.28) * 0.25, H(x, z) + 1.4), z);
+    attract.look.set(lx, ly, lz);
+    // Sol taraftaki metne alan bırak, geniş ekranlarda kaymayı sınırla.
+    const lead = Math.min(camera.aspect, 2.3) * 0.18;
+    attract.look.x += dz * lead;
+    attract.look.z -= dx * lead;
+    camera.lookAt(attract.look);
+    camera.updateMatrixWorld();
+    return;
+  }
   let x, y, z, lx, ly, lz;
   {
     const a = t * 0.025;
@@ -1136,6 +1206,7 @@ function attractCamera(t, dt) {
   attract.y = attract.y === null ? y : attract.y + (y - attract.y) * Math.min(1, dt * 0.8);
   camera.position.set(x, attract.y, z);
   camera.lookAt(lx, ly, lz);
+  camera.updateMatrixWorld();
 }
 
 function renderScene(dt) {
@@ -1146,19 +1217,26 @@ function renderScene(dt) {
   post.uniforms.uTime.value = performance.now() / 1000;
   post.uniforms.uWaveT.value = t;
 
-  if (state === 'menu') attractCamera(t, dt);
-  else if (state === 'boat' && shore) {
-    // Kıyıda ayakta hazırlık (kara yoksa girişte yüzeyde)
-    const st = shore.stand, sway = Math.sin(t * 0.6) * 0.012;
-    if (st) camera.position.set(st.x, Math.max(world.heightAt(st.x, st.z), 0) + 1.66 + sway, st.z);
-    else camera.position.set(shore.e.x, 0.35 + waveHeight(shore.e.x, shore.e.z, t, site.waves), shore.e.z);
-    camera.rotation.order = 'YXZ';
-    camera.rotation.set(deckPitch, deckYaw, 0);
-  } else if (state === 'boat') {
-    const dp = world.deckPose();
-    camera.position.copy(dp.pos).add(new THREE.Vector3(0, 1.62, 0));
-    camera.rotation.order = 'YXZ';
-    camera.rotation.set(deckPitch + (world.boat.userData.pitch || 0) * 0.4, deckYaw, (world.boat.userData.roll || 0) * 0.5);
+  if (state === 'boat') {
+    let pitch = deckPitch, yaw = deckYaw, roll = 0;
+    if (shore) {
+      // Kıyıda ayakta hazırlık (kara yoksa girişte yüzeyde)
+      const st = shore.stand, sway = Math.sin(t * 0.6) * 0.012;
+      if (st) camera.position.set(st.x, Math.max(world.heightAt(st.x, st.z), 0) + 1.66 + sway, st.z);
+      else camera.position.set(shore.e.x, 0.35 + waveHeight(shore.e.x, shore.e.z, t, site.waves), shore.e.z);
+    } else {
+      camera.position.copy(world.deckPose().pos);
+      camera.position.y += 1.62;
+      pitch += (world.boat.userData.pitch || 0) * 0.4;
+      roll = (world.boat.userData.roll || 0) * 0.5;
+    }
+    if (diveIntro?.motion) {
+      // Kamera iki yana bakıp başlangıç yönüne hızını yumuşatarak döner.
+      const p = diveIntro.progress, arc = Math.sin(Math.PI * p);
+      yaw += Math.sin(2 * Math.PI * p) * arc * 0.32;
+      pitch += arc ** 2 * 0.07;
+    }
+    camera.rotation.set(pitch, yaw, roll, 'YXZ');
   } else if (diver) {
     const d = diver;
     const surfK = Math.min(1, Math.max(0, (1.1 - d.depth) / 0.8));
@@ -1209,7 +1287,8 @@ function renderScene(dt) {
   // ve arazi kadraj dışında kalır (mobilde kare başına üçgen sayısını birkaç kat azaltır). Su çizgisine yakınken
   // (havayı da gören kare) ve yüzeyde tam uzaklık kalır.
   const deep = under && camera.position.y < wl - 0.7;
-  const far = deep ? Math.min(FAR, Math.max(40, 4.2 / (Math.min(site.kAbs[0], site.kAbs[1], site.kAbs[2]) + site.scatter))) : FAR;
+  const k = post.uniforms.uK.value;
+  const far = deep ? Math.min(state === 'menu' ? 100 : FAR, Math.max(40, 4.2 / (Math.min(k.x, k.y, k.z) + post.uniforms.uB.value))) : FAR;
   if (sky) sky.visible = !deep;   // su altında gökyüzü yalnız su yüzeyinin penceresinden görünür (yüzey kendisi çizer)
   if (Math.abs(camera.fov - fov) > 0.01 || camera.far !== far) { camera.fov = fov; camera.far = far; camera.updateProjectionMatrix(); }
 
@@ -1225,8 +1304,7 @@ function renderScene(dt) {
   world.setTerrainChunks(under);   // su altında uzak Posidonia/kaya döşemeleri seyrek geometriyle
 
   const night = isNight();
-  const k = site.kAbs;
-  const lum = 0.2 * Math.exp(-k[0] * camD) + 0.7 * Math.exp(-k[1] * camD) + 0.1 * Math.exp(-k[2] * camD);
+  const lum = 0.2 * Math.exp(-k.x * camD) + 0.7 * Math.exp(-k.y * camD) + 0.1 * Math.exp(-k.z * camD);
   // Göz uyumu kısmi: derinlikte sahne gerçekten kararır; gecede karanlığı bozmayacak kontrollü pozlama
   const target = edClear ? 0.5 : night ? (under ? 1.35 : 0.78) : under ? Math.min(2.6, 1.15 * Math.pow(Math.max(lum, 0.02), -0.3)) : 0.62;
   exposure += (target - exposure) * Math.min(1, dt * (under ? 0.8 : 3) + (state === 'menu' && dt > 0 ? 0.02 : 0));
@@ -1234,7 +1312,7 @@ function renderScene(dt) {
   if (night) {
     post.uniforms.uWB.value.set(1.04, 1.0, 0.96);
   } else {
-    const E = [0, 1, 2].map((i) => Math.exp(-k[i] * (camD + 2)));
+    const E = [k.x, k.y, k.z].map((c) => Math.exp(-c * (camD + 2)));
     const L = 0.2 * E[0] + 0.7 * E[1] + 0.1 * E[2];
     // Beyaz dengesi de kısmi: kırmızı/turuncu derinlikle kaybolur, sahne maviye-yeşile kayar
     post.uniforms.uWB.value.set(...E.map((e) => Math.min(2.2, Math.max(0.75, Math.pow(L / e, 0.32)))));
@@ -1300,7 +1378,7 @@ function renderScene(dt) {
   // Bilek: G basılıyken (teknede ve dalışta)
   if (diver && comp) {
     wrist.update(dt, {
-      raised: (keys.has('KeyG') || wristLock) && (state === 'dive' || state === 'boat') && !paused && blackout === 0,
+      raised: (keys.has('KeyG') || wristLock) && (state === 'dive' || state === 'boat') && !diveIntro && !paused && blackout === 0,
       setup: state === 'boat', pc: cfg.pc, tankO2: tankO2(),
       diver, comp, exposure, light: night ? (torchActive ? 0.9 : 0.32) : (under ? Math.min(1, lum * 1.4) : 1), t: performance.now() / 1000, kick: diver.kickPhase, kickPower: diver.kickPower,
     });
@@ -1310,7 +1388,7 @@ function renderScene(dt) {
   post.render(scene, camera);
   if (perf.on) perfTick(performance.now());
 
-  hud.lockHint(!isMobile && (state === 'boat' || state === 'dive') && !locked && !paused);
+  hud.lockHint(!isMobile && (state === 'boat' || state === 'dive') && !diveIntro && !locked && !paused);
   updateTouch();
   updateSlate();
   updateMini();
@@ -1364,6 +1442,7 @@ function lifeWarning(ev) {
 
 function endDive(reason) {
   if (state !== 'dive' && state !== 'boat') return;
+  finishDiveIntro();
   comp.finish();
   state = 'debrief';
   keys.clear();
@@ -1385,10 +1464,11 @@ const siteMap = () => MAPS.get(siteKey) || null;
 const siteRoute = () => siteMap()?.route?.pts?.length > 1 ? siteMap().route : null;
 let slateKey = '';
 function updateSlate() {
-  const R = siteRoute(), live = !!R && (state === 'boat' || state === 'dive') && !paused, show = live && slateOn;
+  const R = siteRoute(), live = !!R && (state === 'boat' || state === 'dive') && !diveIntro && !paused, show = live && slateOn;
   // Kapalıyken rota varsa köşede küçük bir sekme kalır (tablet R ile açılır)
   slate.classList.toggle('hidden', !live);
   slate.classList.toggle('closed', live && !slateOn);
+  slate.classList.toggle('boat', live && state === 'boat');
   slate.classList.toggle('wrist', show && wrist.raise > 0.3);   // bilek kalkıkken küçülüp yukarı çıkar: SPG'yi kapatmasın
   if (!live) return;
   const key = siteKey + JSON.stringify(R) + (show ? 1 : 0);
@@ -1406,7 +1486,7 @@ function updateSlate() {
 const mini = $('hudMini'), miniCv = mini.querySelector('canvas'), miniG = miniCv.getContext('2d');
 let miniBase = null, miniKey = '', miniT = 0;
 function updateMini() {
-  const m = siteMap(), show = !!m && prefs.minimap && (state === 'boat' || state === 'dive') && !paused;
+  const m = siteMap(), show = !!m && prefs.minimap && (state === 'boat' || state === 'dive') && !diveIntro && !paused;
   mini.classList.toggle('hidden', !show);
   if (!show) return;
   const now = performance.now();
@@ -1581,7 +1661,6 @@ function renderSeen() {
     }).join('')
     : `<li class="none">Bu dalışta tür tanımadın. Bir canlıya yakından ve sakin bakınca kimlik kartı açılır.</li>`;
 }
-$('simRotateExit').onclick = () => { fromEditor = false; openEditor(); };
 $('btnAgain').onclick = () => { audio.ui('select'); startSite(); };
 $('btnMenu').onclick = () => { audio.ui('back'); goMenu(); };
 

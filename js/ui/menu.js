@@ -1,6 +1,9 @@
 // Klavye (↑↓←→ Enter Esc) ve fare ile gezilen menü ekranları.
 import { SITES, SUITS, TANKS, GASES, CONSERVATISM, recommendedWeight } from '../config.js';
 import { REGIONS, regionLabel } from '../maps/core.js';
+import { viewPoint } from '../device.js';
+import { ALL_SPECIES } from '../render/species.js';
+import { SPECIES_PHOTOS } from './species-photos.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -82,7 +85,7 @@ const cycle = (arr, cur, d) => arr[(arr.indexOf(cur) + d + arr.length) % arr.len
 export function createMenu(opts) {
   const { cfg, prefs, sfx } = opts;
   cfgSite = () => cfg.site;
-  const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause', 'collection'];
+  const screens = ['title', 'sites', 'gear', 'settings', 'controls', 'pause', 'collection', 'species'];
   let cur = null, back = null, list = null, siteMode = 'start';
 
   const M = !!opts.mobile;   // dokunmatik: klavye ipuçları gizli, satırlara dokunulur
@@ -177,7 +180,7 @@ export function createMenu(opts) {
       {
         label: 'Zaman', choice: true,
         display: () => (cfg.night ? 'Gece<small>fenerle</small>' : 'Gündüz'),
-        change: () => { cfg.night = !cfg.night; opts.onLighting?.(); opts.save(); },
+        change: () => { cfg.night = !cfg.night; opts.save(); },
       },
       { label: SITES[cfg.site]?.shore ? 'Kıyıya İn' : 'Tekneye Çık', action: () => { opts.save(); opts.onStart(); } },
     ], sfx);
@@ -208,17 +211,48 @@ export function createMenu(opts) {
   }
 
   // ---------------- Tür koleksiyonu (opts.collection(): [{ id, name, latin, invasive, color, seen, first, site, count }])
-  function collection() {
+  function collection(returnTo) {
     show('collection');
     back = title;
     list = null;
-    const items = opts.collection?.() || [];
-    const have = items.filter((x) => x.seen).length;
-    $('collCount').textContent = `${have} / ${items.length} tür`;
-    $('collGrid').innerHTML = items.map((x) => x.seen
-      ? `<li class="seen${x.invasive ? ' inv' : ''}"><i style="background:${esc(x.color)}"></i><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${esc(x.first || '')}${x.site ? ' · ' + esc(x.site) : ''}${x.count > 1 ? ` · ${x.count} dalış` : ''}</small></li>`
-      : `<li class="unseen"><i></i><b>? ? ?</b><em>${x.invasive ? 'istilacı tür' : 'henüz görülmedi'}</em></li>`).join('');
+    if (returnTo) returnTo.focus();
+    else {
+      const items = opts.collection?.() || [];
+      const have = items.filter((x) => x.seen).length;
+      $('collCount').textContent = `${have} / ${items.length} tür`;
+      const grid = $('collGrid');
+      grid.innerHTML = items.map((x) => x.seen
+        ? `<li class="seen${x.invasive ? ' inv' : ''}"><button type="button" data-species="${esc(x.id)}"><i style="background:${esc(x.color)}"></i><b>${esc(x.name)}</b><em>${esc(x.latin)}</em><small>${[x.first, x.site, x.count > 1 ? `${x.count} dalış` : ''].filter(Boolean).map(esc).join(' · ')}</small></button></li>`
+        : `<li class="unseen"><i></i><b>? ? ?</b><em>${x.invasive ? 'istilacı tür' : 'henüz görülmedi'}</em></li>`).join('');
+      const seen = new Map(items.filter((x) => x.seen).map((x) => [x.id, x]));
+      grid.querySelectorAll('[data-species]').forEach((button) => {
+        button.onclick = () => { sfx('select'); speciesDetail(seen.get(button.dataset.species), button); };
+      });
+      grid.scrollTop = 0;
+    }
     nav(`${K('Esc')} Geri`);
+  }
+
+  function speciesDetail(item, button) {
+    const sp = ALL_SPECIES[item.id];
+    const photo = SPECIES_PHOTOS[item.id];
+    $('speciesName').textContent = item.name;
+    $('speciesMeta').innerHTML = `<i>${esc(item.latin)}</i>${item.invasive ? ' · İstilacı tür' : ''} · Oyunda ${sp.depth.join('–')} m`;
+    $('speciesNote').textContent = item.note;
+    $('speciesGame').src = `images/species/sim/${item.id}.webp`;
+    $('speciesGame').alt = `${item.name} · Scuba Sim su altı görünümü`;
+    $('speciesWildFigure').classList.toggle('hidden', !photo);
+    if (photo) {
+      $('speciesWild').src = `images/species/wild/${item.id}.webp`;
+      $('speciesWild').alt = `${item.name} doğal ortamında`;
+      $('speciesCredit').innerHTML = `<a href="${esc(photo.source)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(photo.author)} · Fotoğraf kaynağı">${esc(photo.author)}</a> · <a href="${esc(photo.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(photo.license)}</a> · Boyutlandırıldı`;
+    }
+    show('species');
+    back = () => collection(button);
+    list = null;
+    document.querySelector('.species-detail').scrollTop = 0;
+    $('speciesName').focus();
+    nav(`${K('Esc')} Koleksiyona dön`);
   }
 
   // ---------------- Kontroller
@@ -249,13 +283,13 @@ export function createMenu(opts) {
   $('siteGo').onclick = confirmSite;
   // Dokunmatik: dalış noktası ekranında yatay kaydırma noktayı değiştirir
   {
-    let sx = null, sy = 0;
+    let start = null;
     const el = $('s-sites');
-    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button')) { sx = e.clientX; sy = e.clientY; } });
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button')) start = viewPoint(e); });
     el.addEventListener('pointerup', (e) => {
-      if (sx === null) return;
-      const dx = e.clientX - sx, dy = e.clientY - sy;
-      sx = null;
+      if (!start) return;
+      const { x, y } = viewPoint(e), dx = x - start.x, dy = y - start.y;
+      start = null;
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) stepSite(dx < 0 ? 1 : -1);
     });
   }

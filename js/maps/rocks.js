@@ -104,7 +104,7 @@ export function shapeTop(type, k) {
   if (TOP_CACHE.has(key)) return TOP_CACHE.get(key);
   const parts = ROCK_SHAPES[type][k];
   const NX = 200, NY = 100, pts = [];
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const { P, dx, dz } of parts) {
     for (let iy = 0; iy <= NY; iy++) {
       const th = (iy / NY) * Math.PI, y = Math.cos(th), sr = Math.sin(th);
@@ -114,6 +114,7 @@ export function shapeTop(type, k) {
         const [X, Y, Z] = rockDeform(sr * Math.cos(ph), y, sr * Math.sin(ph), P);
         const wx = X + dx, wz = Z + dz;
         pts.push(wx, Y, wz);
+        if (Y < minY) minY = Y; if (Y > maxY) maxY = Y;
         if (wx < minX) minX = wx; if (wx > maxX) maxX = wx; if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
       }
     }
@@ -140,7 +141,7 @@ export function shapeTop(type, k) {
   }
   let radius = 0;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (!Number.isNaN(top[j * nx + i])) radius = Math.max(radius, Math.hypot(x0 + i * cell, z0 + j * cell));
-  const out = { x0, z0, cell, nx, nz, top, radius: radius + cell };
+  const out = { x0, z0, cell, nx, nz, top, radius: radius + cell, minY, maxY };
   TOP_CACHE.set(key, out);
   return out;
 }
@@ -161,41 +162,100 @@ export function shapeTopAt(T, lx, lz) {
   return s / w;
 }
 
+/** Kayanın kapladığı alanda zeminin doğu ve güney yönündeki eğimleri. */
+export function stoneSlope(o, ground) {
+  const step = Math.max(1, o.s * (o.t === 'wallrock' ? 2.5 : 1));
+  const dx = (ground(o.x + step, o.z) - ground(o.x - step, o.z)) / (2 * step);
+  const dz = (ground(o.x, o.z + step) - ground(o.x, o.z - step)) / (2 * step);
+  return [dx, dz];
+}
+
 /**
  * Bir harita nesnesinin dünyadaki kaya örneği (world.js ile aynı yerleşim kuralları) ya da null.
  * baseH(x, z): oyundaki zemin yüksekliği (core.heightFn).
  */
-export function solidInstance(o, seed, baseH) {
+export function solidInstance(o, seed, baseH, slopeH) {
   const shapes = ROCK_SHAPES[o.t];
   if (!shapes) return null;
   const q = hq(Math.round(o.x * 100), Math.round(o.z * 100), seed);
   const k = q % shapes.length;
   const s = o.s;
-  let y, rx = 0, rz = 0, sy = s;
-  if (STONE_TYPES.has(o.t)) {
+  const stone = STONE_TYPES.has(o.t);
+  let y, rx = 0, rz = 0, sy = s, followsSlope = false;
+  const c = Math.cos(o.r), d = Math.sin(o.r);
+  const ground = baseH(o.x, o.z);
+  if (stone) {
     const r = mulberry32(q);
-    y = baseH(o.x, o.z) - 0.05 * s;
+    y = ground - 0.05 * s;
     rx = (r() - 0.5) * 0.15; rz = (r() - 0.5) * 0.15;
     sy = s * (0.8 + mulberry32(q ^ 0x5bd1e995)() * 0.45);
   } else {
     // Kaya duvarı: yapı gibi, ayaklarının altındaki en alçak zemine oturur (world.js STRUCT_SPHERES tabanı)
-    const c = Math.cos(o.r), sn = Math.sin(o.r);
-    y = baseH(o.x, o.z);
-    for (const lx of [-4, -2, 0, 2, 4]) y = Math.min(y, baseH(o.x + lx * c * s, o.z - lx * sn * s));
+    y = ground;
+    for (const lx of [-4, -2, 0, 2, 4]) y = Math.min(y, baseH(o.x + lx * c * s, o.z - lx * d * s));
     y -= 0.1 * s;
+  }
+  if (slopeH) {
+    const [dx, dz] = stoneSlope(o, slopeH);
+    const slope = Math.hypot(dx, dz);
+    const mix = smoothstep(0.15, 0.46, slope);
+    if (mix > 0) {
+      const cap = Math.min(1, (stone ? 0.9 : 1.4) / slope);
+      const gx = (dx * c - dz * d) * cap;
+      const gz = (dx * d + dz * c) * cap;
+      rx = lerp(rx, -Math.atan(gz), mix);
+      rz = lerp(rz, Math.atan2(gx, Math.hypot(1, gz)), mix);
+      // İnce plakalar daha az gömülür; duvarın tabanı eğime oturduktan sonra tekrar ölçülür.
+      if (stone) y -= s * mix * (o.t === 'slab' ? 0.105 : 0.19);
+      else y = lerp(y, ground - 0.42 * s, mix);
+      followsSlope = true;
+    }
   }
   const T = shapeTop(o.t, k);
   // Euler YXZ dönüş matrisi (three Matrix4.makeRotationFromEuler ile aynı): dünya = M · (X, Y, Z)
-  const a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(o.r), d = Math.sin(o.r), e = Math.cos(rz), f = Math.sin(rz);
+  const a = Math.cos(rx), b = Math.sin(rx), e = Math.cos(rz), f = Math.sin(rz);
   const ce = c * e, cf = c * f, de = d * e, df = d * f;
   const M = [ce + df * b, de * b - cf, a * d, a * f, a * e, -b, cf * b - de, df + ce * b, a * c];
-  return { x: o.x, y, z: o.z, s, sy, cr: c, sr: d, M, T, R: T.radius * s * 1.02, k };
+  if (followsSlope && !stone) {
+    // Uzun duvarın her parçası yamaçla temas etsin.
+    for (const lx of [-4, -2, 0, 2, 4]) for (const lz of [-0.65, 0.65]) {
+      const wx = o.x + (M[0] * lx + M[2] * lz) * s, wz = o.z + (M[6] * lx + M[8] * lz) * s;
+      y = Math.min(y, baseH(wx, wz) + (0.12 - M[3] * lx - M[5] * lz) * s);
+    }
+  }
+  const R = followsSlope ? Math.hypot(T.radius * s, Math.max(-T.minY, T.maxY) * sy) : T.radius * s * 1.02;
+  return { x: o.x, y, z: o.z, s, sy, rx, ry: o.r, rz, cr: c, sr: d, M, T, R, k, followsSlope };
+}
+
+/** Eğik kayaya inen düşey ışın, yerel yükseklik alanında çapraz ilerler. */
+function slopedTopAt(I, dx, dz) {
+  const { M, T, s, sy } = I;
+  const inv = 1 / ((M[0] * M[8] - M[2] * M[6]) * s);
+  const x0 = (dx * M[8] - dz * M[2]) * inv, z0 = (dz * M[0] - dx * M[6]) * inv;
+  const xh = (M[1] * M[8] - M[7] * M[2]) * inv * sy, zh = (M[7] * M[0] - M[1] * M[6]) * inv * sy;
+  const inside = (h) => h <= shapeTopAt(T, x0 - xh * h, z0 - zh * h);
+  let hi = T.maxY + 0.001;
+  const step = (hi - T.minY) / 10;
+  for (let i = 1; i <= 10; i++) {
+    let lo = Math.max(T.minY, hi - step);
+    if (inside(lo)) {
+      for (let j = 0; j < 8; j++) {
+        const mid = (hi + lo) * 0.5;
+        if (inside(mid)) lo = mid;
+        else hi = mid;
+      }
+      return I.y + M[3] * (x0 - xh * lo) * s + M[4] * lo * sy + M[5] * (z0 - zh * lo) * s;
+    }
+    hi = lo;
+  }
+  return NaN;
 }
 
 /** Örneğin (x, z) noktasındaki dünya üst yüzeyi ya da NaN (eğik kayada yerel nokta iki adımda düzeltilir) */
 export function instanceTopAt(I, x, z) {
   const dx = x - I.x, dz = z - I.z;
   if (dx * dx + dz * dz > I.R * I.R) return NaN;
+  if (I.followsSlope) return slopedTopAt(I, dx, dz);
   const M = I.M, s = I.s, sy = I.sy;
   // Y ekseni dönüşünün tersi (three: x' = x·cos + z·sin, z' = −x·sin + z·cos)
   let lx = (dx * I.cr - dz * I.sr) / s, lz = (dx * I.sr + dz * I.cr) / s, h = NaN;
@@ -216,12 +276,14 @@ export function instanceTopAt(I, x, z) {
  * Harita nesnelerinden kaya üst yüzeyi dizini: topAt(x, z) → en yüksek kaya tepesi ya da −Infinity.
  * 4 m hücreli ızgarada örnek listeleri.
  */
-export function buildSolidIndex(objects, seed, baseH) {
-  const CELL = 4, cells = new Map(), list = [];
-  for (const o of objects) {
-    const I = solidInstance(o, seed, baseH);
+export function buildSolidIndex(objects, seed, baseH, slopeH) {
+  const CELL = 4, cells = new Map(), byIndex = new Array(objects.length);
+  let count = 0;
+  for (let k = 0; k < objects.length; k++) {
+    const I = solidInstance(objects[k], seed, baseH, slopeH);
     if (!I) continue;
-    list.push(I);
+    byIndex[k] = I;
+    count++;
     const i0 = Math.floor((I.x - I.R) / CELL), i1 = Math.floor((I.x + I.R) / CELL);
     const j0 = Math.floor((I.z - I.R) / CELL), j1 = Math.floor((I.z + I.R) / CELL);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -238,5 +300,5 @@ export function buildSolidIndex(objects, seed, baseH) {
     for (const I of a) { const h = instanceTopAt(I, x, z); if (h > best) best = h; }
     return best;
   };
-  return { topAt, count: list.length, list };
+  return { topAt, count, byIndex };
 }

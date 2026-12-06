@@ -6,7 +6,7 @@ import { ALL_SPECIES } from './species.js';
 
 const GEO_CACHE = new Map();
 
-function ensureAttrs(g, color = [1, 1, 1]) {
+function ensureAttrs(g, color) {
   const out = g.index ? g.toNonIndexed() : g.clone();
   const pos = out.attributes.position;
   const n = pos.count;
@@ -16,6 +16,8 @@ function ensureAttrs(g, color = [1, 1, 1]) {
     for (let i = 0; i < n; i++) { uv[i * 2] = 0.5; uv[i * 2 + 1] = 0.5; }
     out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   }
+  if (!color && out.attributes.color) return out;
+  color ??= [1, 1, 1];
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const c = typeof color === 'function' ? color(pos, i) : color;
@@ -28,7 +30,22 @@ function ensureAttrs(g, color = [1, 1, 1]) {
 function mergeUV(parts) {
   const list = parts.map(({ geo, matrix, color }) => {
     const g = ensureAttrs(geo, color);
-    if (matrix) g.applyMatrix4(matrix);
+    if (matrix) {
+      g.applyMatrix4(matrix);
+      if (matrix.determinant() < 0) {
+        // Yansıtılan parçanın üçgen yönünü normallerle aynı tut.
+        for (const { array, itemSize, count } of Object.values(g.attributes)) {
+          for (let i = 0; i < count; i += 3) {
+            for (let c = 0; c < itemSize; c++) {
+              const a = (i + 1) * itemSize + c, b = (i + 2) * itemSize + c;
+              const value = array[a];
+              array[a] = array[b];
+              array[b] = value;
+            }
+          }
+        }
+      }
+    }
     return g;
   });
   let total = 0;
@@ -512,42 +529,90 @@ function buildSquid() {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Caretta caretta: plakalı kabuk + kafa + organik yüzgeçler (editör statik & canlı ortak)
+// 7. Caretta caretta: aynı kabuk, kafa ve paletler editörde ve dalışta kullanılır.
+let turtle;
+export function turtleParts() {
+  if (turtle) return turtle;
+  const shell = new THREE.SphereGeometry(1, 40, 24);
+  const pos = shell.attributes.position, uv = shell.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const width = 0.37 * (1 + 0.21 * z);
+    const rim = (1 - Math.abs(y)) ** 5 * 0.008 * Math.cos(24 * Math.atan2(x, z));
+    const height = y > 0 ? y * (0.185 - 0.02 * z) : y * 0.034;
+    pos.setXYZ(i, x * (width + rim), height, z * (0.50 + rim));
+    uv.setXY(i, 0.5 - z * 0.48, 0.75 + x * 0.24);
+  }
+  shell.computeVertexNormals();
+
+  function oval(center, radii, color, detail = 16) {
+    const geo = new THREE.SphereGeometry(1, detail, Math.ceil(detail * 0.6));
+    const coords = geo.attributes.uv;
+    for (let i = 0; i < coords.count; i++) {
+      if (color) coords.setXY(i, 0.91, 0.25);
+      else coords.setXY(i, 0.016 + coords.getX(i) * 0.70, 0.017 + coords.getY(i) * 0.465);
+    }
+    geo.scale(...radii);
+    geo.translate(...center);
+    return { geo, color };
+  }
+
+  const bodyParts = [
+    { geo: shell },
+    oval([0, -0.033, 0.014], [0.317, 0.081, 0.441], [0.66, 0.47, 0.22], 28),
+    oval([0, -0.013, 0.445], [0.088, 0.066, 0.156]),
+    oval([0, 0.020, 0.579], [0.120, 0.089, 0.143], null, 24),
+    oval([0, -0.032, 0.615], [0.094, 0.043, 0.107], [0.47, 0.31, 0.15]),
+    oval([0, 0.004, 0.688], [0.060, 0.043, 0.049], [0.31, 0.18, 0.087]),
+    oval([0, -0.046, -0.472], [0.036, 0.026, 0.100]),
+  ];
+  const mouth = new THREE.CatmullRomCurve3([
+    [-0.107, -0.020, 0.604], [-0.079, -0.030, 0.680], [0, -0.032, 0.726],
+    [0.079, -0.030, 0.680], [0.107, -0.020, 0.604],
+  ].map((p) => new THREE.Vector3(...p)));
+  const mouthGeo = new THREE.TubeGeometry(mouth, 20, 0.003, 5, false);
+  const mouthUV = mouthGeo.attributes.uv;
+  for (let i = 0; i < mouthUV.count; i++) mouthUV.setXY(i, 0.91, 0.25);
+  bodyParts.push({ geo: mouthGeo, color: [0.085, 0.042, 0.019] });
+  for (const s of [1, -1]) {
+    bodyParts.push(
+      oval([s * 0.102, 0.043, 0.636], [0.024, 0.027, 0.030], [0.32, 0.19, 0.09], 12),
+      oval([s * 0.119, 0.046, 0.642], [0.013, 0.018, 0.019], [0.034, 0.023, 0.016], 12),
+      oval([s * 0.034, 0.038, 0.716], [0.008, 0.006, 0.006], [0.061, 0.035, 0.017], 10),
+    );
+  }
+  const body = mergeUV(bodyParts);
+  for (const { geo } of bodyParts) geo.dispose();
+
+  function flipper(length, width, sweep) {
+    const geo = new THREE.SphereGeometry(1, 24, 12);
+    const p = geo.attributes.position, coords = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const u = (p.getX(i) + 1) * 0.5, y = p.getY(i), z = p.getZ(i);
+      p.setXYZ(i, u * length - 0.05, y * (0.038 - u * 0.028) - u ** 2 * 0.051,
+        z * width * (1 - 0.59 * u) - sweep * u ** 1.5);
+      coords.setXY(i, 0.04 + u * 0.64, 0.24 + 0.19 * z);
+    }
+    geo.computeVertexNormals();
+    const fin = ensureAttrs(geo, (p, i) => p.getY(i) < -0.015 ? [0.91, 0.88, 0.77] : [1, 1, 1]);
+    geo.dispose();
+    return fin;
+  }
+  const front = flipper(0.64, 0.154, 0.30), rear = flipper(0.29, 0.108, 0.20);
+  const fins = [[1, front, 0.26, 0.25], [-1, front, 0.26, 0.25],
+    [1, rear, 0.19, -0.32], [-1, rear, 0.19, -0.32]].map(([side, geo, x, z]) => ({
+    geo, side, x: x * side, y: -0.035, z,
+  }));
+  turtle = { body, fins };
+  return turtle;
+}
+
 function buildTurtleGeo() {
-  const parts = [];
-  const shell = new THREE.SphereGeometry(0.5, 22, 14);
-  shell.scale(0.74, 0.26, 0.96);
-  // UV: üstten kabuk plakalarını eşle
-  const sp = shell.attributes.position, suv = shell.attributes.uv;
-  for (let i = 0; i < sp.count; i++) {
-    suv.setXY(i, clamp(0.5 - sp.getZ(i) / 0.98, 0.02, 0.98), clamp(0.5 + sp.getX(i) / 0.78, 0.02, 0.98));
-  }
-  parts.push({ geo: shell, color: [1, 1, 1] });
-
-  const belly = new THREE.SphereGeometry(0.46, 16, 8);
-  belly.scale(0.68, 0.12, 0.9);
-  belly.translate(0, -0.055, 0);
-  parts.push({ geo: belly, color: [1.35, 1.3, 1.1] });
-
-  const head = new THREE.SphereGeometry(0.12, 12, 10);
-  head.scale(0.95, 0.82, 1.32);
-  head.translate(0, 0.02, 0.58);
-  parts.push({ geo: head, color: [0.92, 0.92, 0.82] });
-
-  // Editör statik önizleme için açık ön/arka paletler (canlı Caretta ayrı hareketli yüzgeç kullanır)
-  for (const s of [-1, 1]) {
-    const f = new THREE.SphereGeometry(0.28, 10, 6);
-    f.scale(1.1, 0.08, 0.34);
-    f.rotateY(s * -0.35);
-    f.translate(s * 0.44, -0.02, 0.22);
-    parts.push({ geo: f, color: [0.88, 0.88, 0.78] });
-    const r = new THREE.SphereGeometry(0.14, 8, 6);
-    r.scale(0.95, 0.08, 0.45);
-    r.rotateY(s * 0.45);
-    r.translate(s * 0.26, -0.03, -0.40);
-    parts.push({ geo: r, color: [0.85, 0.85, 0.76] });
-  }
-  return mergeUV(parts);
+  const { body, fins } = turtleParts();
+  return mergeUV([{ geo: body }, ...fins.map(({ geo, side, x, y, z }) => ({
+    geo,
+    matrix: new THREE.Matrix4().makeScale(side, 1, 1).setPosition(x, y, z),
+  }))]);
 }
 
 /** Tür geometrisi (önbellekli). lo: sürü balıklarının uzak görünüm sürümü (aynı biçim, seyrek ağ; diğer biçimlerde tam geometri) */

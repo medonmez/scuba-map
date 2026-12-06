@@ -12,7 +12,7 @@ import { DAKOTA_COLLIDERS, DAKOTA_WING_BOXES, dakotaGeometries } from './dakota.
 import { RESIDENTS } from './species.js';
 import { speciesGeometry } from './fauna-geo.js';
 import { speciesMaterial } from './life.js';
-import { hq, buildSolidIndex, SOLID_TYPES } from '../maps/rocks.js';
+import { hq, buildSolidIndex, STONE_TYPES } from '../maps/rocks.js';
 
 // ---------------------------------------------------------------------------
 // Prosedürel mercan geometrileri (yerel birim boyut)
@@ -117,7 +117,6 @@ const PALETTES = {
 };
 for (const k of ['wallrock', 'arch', 'tunnel']) PALETTES[k] = PALETTES.rock;
 const COLLIDE = { branching: [0.55, 0.4], table: [0.9, 0.4], brain: [0.55, 0.15], fan: [0.5, 0.6], sponge: [0.4, 0.45], soft: [0.35, 0.25], rock: [0.85, 0.1], boulder: [0.85, 0.1], slab: [1.0, 0.05], amphora: [0.3, 0.2], pinna: [0.15, 0.3], anchor: [0.55, 0.12], column: [0.5, 0.22], ribs: [1.0, 0.3] };
-const STONE = new Set(['rock', 'boulder', 'slab']);
 const ROCKY = new Set(['rock', 'boulder', 'slab', 'wallrock', 'arch', 'tunnel']);
 const ROCK_TILE_SIZE = 24;
 const GRASS_TILE_SIZE = 24;
@@ -402,7 +401,8 @@ export function buildWorld(siteKey, scene, map = null) {
   const wreckAngles = new THREE.Euler(), wreckPoint = new THREE.Vector3();
   const dakotaRotationOrder = 'YZX'; // Yana yatış burun yönünü değiştirmesin.
   const fillObjects = () => {
-    solid = buildSolidIndex(map.objects, map.seed, heightAt);
+    const slopeH = map.terrain?.rocksFollowSlope === true ? (x, z) => baseHeight(map, x, z) : undefined;
+    solid = buildSolidIndex(map.objects, map.seed, slopeH ? heightFn(map) : heightAt, slopeH);
     map.objects.forEach((o, oi) => {
       const type = o.t;
       const dakota = DAKOTA_COLLIDERS[type];
@@ -431,6 +431,12 @@ export function buildWorld(siteKey, scene, map = null) {
         }
         return;
       }
+      const stone = solid.byIndex[oi];
+      if (stone) {
+        const { x, y, z, s, sy, rx, ry, rz } = stone;
+        placements[type].push({ x, y, z, s, sy, rx, ry, rz, q, oi });
+        return;
+      }
       const sph = STRUCT_SPHERES[type];
       if (sph) {
         const c = Math.cos(o.r), sn = Math.sin(o.r), W = (lx, lz) => [o.x + (lx * c + lz * sn) * o.s, o.z + (-lx * sn + lz * c) * o.s];
@@ -448,7 +454,7 @@ export function buildWorld(siteKey, scene, map = null) {
           return;
         }
         placements[type].push({ ...base, y });
-        if (!SOLID_TYPES.has(type)) for (const [lx, ly, lz, rr] of sph) { const [wx, wz] = W(lx, lz); addSphere(wx, y + ly * o.s, wz, rr * o.s, type === 'wreck' || type === 'platform' ? 'coral' : 'rock'); }   // kaya duvarı: yüzey sorgusu
+        for (const [lx, ly, lz, rr] of sph) { const [wx, wz] = W(lx, lz); addSphere(wx, y + ly * o.s, wz, rr * o.s, type === 'wreck' || type === 'platform' ? 'coral' : 'rock'); }
         if (type === 'mooring') {
           const top = y + 0.86 * o.s;
           if (top < -0.5) { placements.mrope.push({ x: o.x, y: top, z: o.z, s: 1, sy: -top, ry: 0, rx: 0, rz: 0, q, oi }); placements.mbuoy.push({ x: o.x, y: 0.05, z: o.z, s: 1, ry: 0, rx: 0, rz: 0, q, oi }); }
@@ -461,13 +467,12 @@ export function buildWorld(siteKey, scene, map = null) {
         placements[type].push({ x: o.x, y, z: o.z, s: o.s * sp.size, ry: o.r, rx: 0, rz: 0, q, oi, creature: true });
         return;
       }
-      // Kayalar zemine oturur; mercan, sünger, kirpi vb. altındaki kayanın tepesine (kayanın içinde kaybolmaz)
-      const solidType = SOLID_TYPES.has(type);
-      const y = (solidType ? heightAt(o.x, o.z) : surfaceAt(o.x, o.z)) - 0.05 * o.s;
+      // Mercan, sünger ve kirpi gibi nesneler altındaki kayanın tepesine oturur.
+      const y = surfaceAt(o.x, o.z) - 0.05 * o.s;
       const rx = type === 'amphora' ? 1.35 + (r() - 0.5) * 0.3 : (r() - 0.5) * 0.15;
       placements[type].push({ x: o.x, y, z: o.z, s: o.s, ry: o.r, rx, rz: (r() - 0.5) * 0.15, q, oi });
       const cc = COLLIDE[type];
-      if (cc && !solidType) addSphere(o.x, y + cc[1] * o.s, o.z, cc[0] * o.s, 'coral');   // kayalar küre değil yüzey sorgusuyla çarpışır
+      if (cc) addSphere(o.x, y + cc[1] * o.s, o.z, cc[0] * o.s, 'coral');
     });
   };
   const fillCustom = () => {
@@ -554,8 +559,8 @@ export function buildWorld(siteKey, scene, map = null) {
           const pr = mulberry32(p.q ^ 0x5bd1e995);
           te.set(p.rx, p.ry, p.rz, p.rotationOrder ?? 'YXZ');
           tq.setFromEuler(te);
-          const yk = STONE.has(type) ? 0.8 + pr() * 0.45 : 1;
-          tmpM.compose(tv.set(p.x, p.y, p.z), tq, ts.set(p.s, p.sy ?? p.s * yk, p.s));
+          if (STONE_TYPES.has(type)) pr();   // Önceki kaya renklerinin sırasını koru.
+          tmpM.compose(tv.set(p.x, p.y, p.z), tq, ts.set(p.s, p.sy ?? p.s, p.s));
           merged.setMatrixAt(i, tmpM);
           maxScale = Math.max(maxScale, p.s);
           const c = pal[Math.floor(pr() * pal.length)];

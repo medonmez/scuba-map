@@ -111,6 +111,7 @@ function summary(m, gridN = 0) {
     `Boyut: ${m.size} × ${m.size} m, ızgara ${m.res}² (hücre ${(m.size / (m.res - 1)).toFixed(2)} m). x: ${-m.size / 2}..${m.size / 2} (batı→doğu), z: ${-m.size / 2}..${m.size / 2} (kuzey→güney).`,
     `Derinlik: ${st.minDepth} – ${st.maxDepth} m (ortalama ${st.meanDepth}). Kara: %${st.landPct}. Kaya zemin: %${st.rockPct}. Posidonia: %${st.seagrassPct}. Kum: ${M.SAND_TONES[m.terrain.sandTone || 'default']} (varsayılan)${(() => { if (!m.sand) return ''; const c = [0, 0, 0, 0, 0]; for (const v of m.sand) c[v]++; const t = m.sand.length; return c.slice(1).some((n) => n) ? '; boyalı: ' + M.SAND_IDS.map((id, i) => c[i + 1] ? `${id} %${Math.round(c[i + 1] / t * 100)}` : '').filter(Boolean).join(', ') : ''; })()}.`,
     `Nesneler (${st.objectTotal}): ${Object.entries(st.objects).map(([k, n]) => `${k} ${n}`).join(', ') || 'yok'}`,
+    `Kayaları yamaca oturt: ${m.terrain.rocksFollowSlope === true ? 'açık' : 'kapalı'}`,
     `Su: ${JSON.stringify(m.water)}`,
     m.entry
       ? `Kıyı girişi: x ${m.entry.x}, z ${m.entry.z}, yön ${m.entry.heading}° (${(-M.baseHeight(m, m.entry.x, m.entry.z)).toFixed(1)} m su)${(() => { const s = M.entryStand(m); return s ? `; hazırlık karada x ${s.x.toFixed(1)}, z ${s.z.toFixed(1)}` : '; arkasında kara yok'; })()}. Tekne kullanılmaz. Uzak süs teknesi: ${M.hasFarBoat(m) ? 'var' : 'yok'}. Yaşam: ${JSON.stringify(m.life)}`
@@ -320,8 +321,8 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, units: UNITS, x: { type: 'number' }, z: { type: 'number' }, heading_deg: num('Açık denize bakış yönü (pusula derecesi; ref biriminde görüntü açısı)'), remove: { type: 'boolean' } } },
   },
   {
-    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), haritanın varsayılan kum tonu (sand_tone; bölgesel kum için paint_sand), uzakta demirli süs teknesi (far_boat). Canlı ayarları için set_life.',
-    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, sand_tone: { type: 'string', enum: M.SAND_IDS, description: `Varsayılan kum: ${Object.entries(M.SAND_TONES).map(([k, v]) => `${k} = ${v}`).join(', ')}` }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
+    name: 'set_info', description: 'Ad, tür, açıklama, bölge, resmî harita bayrağı (official), zemin ayrıntısı (detail 0..2), kaya tonu (rock_tone), kayaları yamaca oturtma (rocks_follow_slope), haritanın varsayılan kum tonu (sand_tone; bölgesel kum için paint_sand), uzakta demirli süs teknesi (far_boat). Canlı ayarları için set_life.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: ID, region: { type: 'string', description: `Dalış bölgesi: ${Object.keys(M.REGIONS).join(', ')}; boş metin bölgeyi kaldırır` }, name: { type: 'string' }, kind: { type: 'string' }, description: { type: 'string' }, detail: { type: 'number' }, rock_tone: { type: 'string', enum: Object.keys(M.ROCK_TONES) }, rocks_follow_slope: { type: 'boolean', description: 'Kaya, iri kaya, yassı kaya ve kaya duvarlarını eğimli zemine yatırıp kısmen gömer.' }, sand_tone: { type: 'string', enum: M.SAND_IDS, description: `Varsayılan kum: ${Object.entries(M.SAND_TONES).map(([k, v]) => `${k} = ${v}`).join(', ')}` }, far_boat: { type: 'boolean', description: 'Uzakta demirli süs teknesi (atmosfer; çarpışmasız). Varsayılan: tekneli haritada var, kıyı girişli haritada yok.' }, official: { type: 'boolean', description: 'Resmî harita: bölgenin sabit setine girer, editörde kilitlenir (üzerine kaydetmek ana şifre ister). false: Çalışmalarım. Kullanıcı istemedikçe değiştirme; gerçek bir dalış noktası bölge haritası olarak bitince true yapılır.' } } },
   },
   {
     name: 'set_life',
@@ -645,6 +646,7 @@ const HANDLERS = {
     }
     if (a.detail !== undefined) m.terrain.detail = a.detail;
     if (a.rock_tone !== undefined) m.terrain.rockTone = a.rock_tone;
+    if (a.rocks_follow_slope !== undefined) m.terrain.rocksFollowSlope = a.rocks_follow_slope === true;
     if (a.sand_tone !== undefined) {
       if (!M.SAND_IDS.includes(a.sand_tone)) throw new Error(`Bilinmeyen kum tonu: ${a.sand_tone} (${M.SAND_IDS.join(', ')})`);
       m.terrain.sandTone = a.sand_tone;

@@ -4,6 +4,8 @@
 // (duraklat, fener, tablet, mini harita, zaman hızlandırma). Bilek kalkıkken ▲▼‹› düğmeleri çıkar.
 // Klavye karşılıkları main.js'in `keys` kümesi üzerinden çalışır (hold), anlık eylemler onAction ile.
 
+import { viewPoint, viewRect } from '../device.js';
+
 const svg = (d, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}><path d="${d}"/></svg>`;
 const I = {
   pause: 'M8 5v14M16 5v14',
@@ -58,8 +60,8 @@ export function createTouchControls(opts) {
   const pad = el.querySelector('#tJoy'), knob = pad.firstElementChild;
   let jid = null;
   const setJoy = (e) => {
-    const r = pad.getBoundingClientRect(), R = r.width / 2;
-    let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+    const r = viewRect(pad), p = viewPoint(e), R = r.width / 2;
+    let x = (p.x - r.left - R) / R, y = (p.y - r.top - R) / R;
     const m = Math.hypot(x, y);
     if (m > 1) { x /= m; y /= m; }
     knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
@@ -100,13 +102,15 @@ export function createTouchControls(opts) {
   const canvas = document.getElementById('c');
   canvas.addEventListener('pointerdown', (e) => {
     if (el.classList.contains('hidden') || lid !== null) return;
-    lid = e.pointerId; lx = e.clientX; ly = e.clientY; cap(canvas, e);
+    const { x, y } = viewPoint(e);
+    lid = e.pointerId; lx = x; ly = y; cap(canvas, e);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== lid) return;
     const k = opts.lookScale();
-    look.dx += (e.clientX - lx) * k; look.dy += (e.clientY - ly) * k;
-    lx = e.clientX; ly = e.clientY;
+    const { x, y } = viewPoint(e);
+    look.dx += (x - lx) * k; look.dy += (y - ly) * k;
+    lx = x; ly = y;
   });
   for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, (e) => { if (e.pointerId === lid) lid = null; });
 

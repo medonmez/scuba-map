@@ -105,9 +105,12 @@ export class Hud {
   titleCard(kind, name) {
     this.el.tcKind.textContent = kind;
     this.el.tcName.textContent = name;
-    const el = this.el.titleCard;
-    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    this.titleCardOpacity(0);
+    this.el.titleCard.classList.remove('hidden');
   }
+
+  titleCardOpacity(opacity) { this.el.titleCard.style.opacity = opacity; }
+  hideTitleCard() { this.el.titleCard.classList.add('hidden'); }
 
   /** Tür kimlik kartı (info: species.js speciesInfo) — fresh: koleksiyona ilk kez giriyor */
   species(info, fresh) {

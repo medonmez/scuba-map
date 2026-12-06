@@ -2,6 +2,7 @@
 // Oynat/duraklat, durak atla, 1×/2× hız, tıklanabilir durak çubuğu ve geçici etrafa bakma.
 import * as THREE from 'three';
 import * as M from '../maps/core.js';
+import { viewPoint } from '../device.js';
 import { $, esc, clamp, ICON, ico } from './constants.js';
 import { buildBriefingTrack, sampleBriefingPose, briefingSpeedFactor } from './briefing-math.js';
 
@@ -166,7 +167,7 @@ export function createBriefingTour(ctx) {
   function onPointerDown(e) {
     if (!active) return;
     if (e.pointerType === 'touch' || e.button === 2 || e.button === 0) {
-      lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      lookDrag = { id: e.pointerId, ...viewPoint(e) };
       try { canvas.setPointerCapture(e.pointerId); } catch { /* yapay olay */ }
       e.stopImmediatePropagation();
       e.preventDefault();
@@ -174,8 +175,8 @@ export function createBriefingTour(ctx) {
   }
   function onPointerMove(e) {
     if (!active || !lookDrag || e.pointerId !== lookDrag.id) return;
-    const dx = e.clientX - lookDrag.x, dy = e.clientY - lookDrag.y;
-    lookDrag.x = e.clientX; lookDrag.y = e.clientY;
+    const { x, y } = viewPoint(e), dx = x - lookDrag.x, dy = y - lookDrag.y;
+    lookDrag.x = x; lookDrag.y = y;
     lookOffYaw = clamp(lookOffYaw - dx * 0.005, -2.2, 2.2);
     lookOffPitch = clamp(lookOffPitch - dy * 0.004, -0.7, 0.7);
     e.stopImmediatePropagation();

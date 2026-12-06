@@ -103,7 +103,7 @@ Haritalar `maps/<id>.json` olarak saklanır ve `js/maps/core.js` içindeki `enco
   - Gizli dizinler (`.git`, `.env`, `.trash` vb.) ve `maps/kaynak/` HTTP isteklerine kapatılmıştır.
 - **Statik PWA yayını (`tools/build-static.mjs` + `sw.js`):**
   - `index.html` içine `data-hosting="static"` yazar, `js/brand.js` içindeki `MASTER_SHA256`'yı `null` yapar.
-  - Yalnız `official: true` haritaları kopyalar, her biri için `maps/thumbs/<id>.png` (256×256) ve hafif `maps/index.json` kataloğunu üretir.
+  - Yalnız `official: true` haritaları kopyalar, her biri için `maps/thumbs/<id>.png` (384×384) ve hafif `maps/index.json` kataloğunu üretir.
   - Cloudflare Pages `_headers` dosyasına katı CSP (`default-src 'self'`, importmap için otomatik `sha256-...` hash) yazar.
   - `sw.js` iki ayrı önbellek yönetir: uygulama kabuğu (`scuba-map-app-<hash>`) ve resmî haritalar için delta önbelleği (`scuba-map-maps-v1`, yalnız değişen harita iner).
 - **Tarayıcı depolaması (`js/storage.js`):** Ziyaretçinin kişisel haritaları, taslakları, referans görüntüleri ve önizleme önbelleği IndexedDB (`derinlik-db`) içinde saklanır; eski `localStorage` verileri açılışta tek seferlik taşınır.

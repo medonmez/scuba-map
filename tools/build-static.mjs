@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../js/brand.js';
-import { FORMAT, ID_RE, decode, mapSummary, previewRGBA } from '../js/maps/core.js';
+import { FORMAT, ID_RE, decode, mapSummary, mapCardRGBA } from '../js/maps/core.js';
 import { encodePNG } from './mcp/png.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -14,7 +14,7 @@ mkdirSync(join(output, 'maps', 'thumbs'), { recursive: true });
 
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 writeFileSync(join(output, 'index.html'), html.replace(/<html\b/, '<html data-hosting="static"'));
-for (const [directory, exts] of [['js', ['.js']], ['css', ['.css']], ['vendor', ['.js', '.css', '.woff2']], ['icons', ['.png', '.svg']]]) {
+for (const [directory, exts] of [['js', ['.js']], ['css', ['.css']], ['vendor', ['.js', '.css', '.woff2']], ['icons', ['.png', '.svg']], ['images', ['.webp']]]) {
   cpSync(join(root, directory), join(output, directory), {
     recursive: true,
     filter: (source) => statSync(source).isDirectory() || exts.some((ext) => source.endsWith(ext)),
@@ -42,7 +42,7 @@ for (const file of readdirSync(join(root, 'maps')).sort()) {
   if (!ID_RE.test(id) || file !== `${id}.json` || file === 'index.json') throw new Error(`Geçersiz harita dosya adı: ${file}`);
   const mapHash = createHash('sha256').update(source, 'utf8').digest('hex').slice(0, 12);
   const decoded = decode(parsed);
-  const img = previewRGBA(decoded, { size: 256, mode: 'depth', contourStep: 2, grid: 50, objects: true, route: true, boat: true });
+  const img = mapCardRGBA(decoded);
   const thumbRel = `maps/thumbs/${id}.png`;
   writeFileSync(join(output, thumbRel), encodePNG(img.width, img.height, img.data));
   const mapRel = `maps/${file}`;

@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MAP_CARD_SIZE } from '../js/maps/core.js';
+import { COLLECTION_IDS } from '../js/render/species.js';
+import { SPECIES_PHOTOS } from '../js/ui/species-photos.js';
 
 test('statik paket resmî haritaları ve uygulamayı içerir', () => {
   const output = mkdtempSync(join(tmpdir(), 'scuba-static-test-'));
@@ -25,6 +28,8 @@ test('statik paket resmî haritaları ve uygulamayı içerir', () => {
       assert.ok(entry.site && entry.site.depthRange && Number.isFinite(entry.site.visibility));
       const thumbBuf = readFileSync(join(output, entry.thumb));
       assert.equal(thumbBuf.readUInt32BE(0), 0x89504e47, `${entry.thumb} geçerli PNG olmalı`);
+      assert.equal(thumbBuf.readUInt32BE(16), MAP_CARD_SIZE);
+      assert.equal(thumbBuf.readUInt32BE(20), MAP_CARD_SIZE);
     }
     assert.deepEqual(readdirSync(join(output, 'maps')).sort(), ['index.json', 'thumbs', ...catalog.map((m) => `${m.id}.json`)].sort());
     assert.deepEqual(readdirSync(join(output, 'maps', 'thumbs')).sort(), catalog.map((m) => `${m.id}.png`).sort());
@@ -38,6 +43,15 @@ test('statik paket resmî haritaları ve uygulamayı içerir', () => {
     const assets = JSON.parse(sw.match(/^const ASSETS = (.*);$/m)[1]);
     const mapAssets = JSON.parse(sw.match(/^const MAP_ASSETS = (.*);$/m)[1]);
     for (const a of ['./', 'js/boot.js', 'js/storage.js', 'vendor/three/three.module.js', 'vendor/fonts/fonts.css', 'maps/index.json', 'maps/thumbs/bodrum-pacoz.png', 'icons/icon-192.png']) assert.ok(assets.includes(a), a);
+    for (const id of COLLECTION_IDS) {
+      for (const kind of ['wild', 'sim']) {
+        const path = `images/species/${kind}/${id}.webp`;
+        const media = readFileSync(join(output, path));
+        assert.equal(media.toString('ascii', 8, 12), 'WEBP', path);
+        assert.ok(assets.includes(path), path);
+      }
+      assert.ok(SPECIES_PHOTOS[id].author && SPECIES_PHOTOS[id].licenseUrl && SPECIES_PHOTOS[id].source, id);
+    }
     for (const a of assets) assert.ok(existsSync(join(output, a === './' ? 'index.html' : a)), a);
     assert.ok(!assets.includes('sw.js') && !assets.includes('index.html') && !assets.includes('_headers'));
     for (const entry of catalog) {

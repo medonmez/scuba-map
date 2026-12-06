@@ -1,6 +1,6 @@
 // Prosedürel Canvas2D deniz canlısı dokuları (harici resim dosyası gerektirmez, tür başına tek kez üretilir).
 // UV eşlemesi: u = 0 (burun/ön) → 1 (kuyruk/arka), v = 0 (sırt/üst) → 1 (karın/alt)
-// Vatoz / kaplumbağa / ahtapot üst görünümlerinde u = 0..1 (ön→arka), v = 0..1 (merkez→kenar).
+// Caretta dokusunda üst yarı kabuk, alt yarı deri ve düz renk örneğidir.
 import * as THREE from 'three';
 import { ALL_SPECIES } from './species.js';
 
@@ -48,6 +48,90 @@ function drawGillAndEye(ctx, W, H, eyeCol, eyeSize = 0.065, eyeX = 0.14, eyeY = 
   ctx.fillStyle = 'rgba(255,255,255,0.82)';
   ctx.beginPath(); ctx.arc(ex - er * 0.24, ey - er * 0.24, er * 0.22, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
+}
+
+function paintTurtle(ctx, W, H) {
+  const shellH = H / 2;
+  const base = ctx.createLinearGradient(0, 0, W, shellH);
+  base.addColorStop(0, '#7e492a');
+  base.addColorStop(0.4, '#9e5d31');
+  base.addColorStop(1, '#60371f');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, W, shellH);
+
+  function plate(points, shade) {
+    function outline(inset) {
+      const x0 = points.reduce((sum, p) => sum + p[0], 0) / points.length;
+      const y0 = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+      ctx.beginPath();
+      for (const [x, y] of points) ctx.lineTo((x0 + (x - x0) * inset) * W, (y0 + (y - y0) * inset) * shellH);
+      ctx.closePath();
+    }
+    outline(1);
+    ctx.fillStyle = `hsl(${25 + shade * 9} 49% ${31 + shade * 16}%)`;
+    ctx.fill();
+    ctx.strokeStyle = '#53311e';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(241,174,96,0.46)';
+    ctx.lineWidth = 1.5;
+    outline(0.87);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(83,44,25,0.26)';
+    ctx.lineWidth = 1.1;
+    outline(0.70);
+    ctx.stroke();
+  }
+
+  const cuts = [0.065, 0.21, 0.39, 0.58, 0.76, 0.94];
+  const spine = [0.041, 0.086, 0.083, 0.079, 0.072, 0.034];
+  const sides = [0.14, 0.32, 0.40, 0.39, 0.32, 0.16];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const a = cuts[i], b = cuts[i + 1], mid = (a + b) * 0.5;
+    const sa = spine[i], sb = spine[i + 1], sm = Math.max(sa, sb) + 0.035;
+    plate([[a, 0.5 - sa], [mid, 0.5 - sm], [b, 0.5 - sb],
+      [b, 0.5 + sb], [mid, 0.5 + sm], [a, 0.5 + sa]], hash(i + 13));
+    for (const s of [-1, 1]) {
+      const sideY = (d) => 0.5 + s * d;
+      const wa = sides[i], wb = sides[i + 1];
+      const wm = (wa + wb) * 0.5 + 0.025;
+      plate([[a, sideY(sa)], [mid, sideY(sm)], [b, sideY(sb)], [b, sideY(wb)], [mid, sideY(wm)], [a, sideY(wa)]],
+        hash(i * 7 + s));
+      const outer = (x) => 0.48 * Math.sqrt(Math.max(0, 1 - ((x - 0.5) / 0.48) ** 2)) + 0.02;
+      plate([[a, sideY(wa)], [mid, sideY(wm)], [mid, sideY(outer(mid))], [a, sideY(outer(a))]], hash(i * 13 + s));
+      plate([[mid, sideY(wm)], [b, sideY(wb)], [b, sideY(outer(b))], [mid, sideY(outer(mid))]], hash(i * 19 + s));
+    }
+  }
+
+  // Paletlerde ve başta açık derinin üstüne düzensiz küçük pullar.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, shellH, W * 0.75, shellH);
+  ctx.clip();
+  ctx.fillStyle = '#b68c5b';
+  ctx.fillRect(0, shellH, W * 0.75, shellH);
+  for (let row = 0; row <= 13; row++) for (let col = -1; col <= 20; col++) {
+    const n = row * 23 + col, x = (col + (row % 2) * 0.5) * 20, y = shellH + row * 20;
+    const r = 8 + hash(n + 3) * 3;
+    ctx.fillStyle = `hsl(${27 + hash(n + 4) * 13} 31% ${30 + hash(n + 7) * 17}%)`;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = k * Math.PI / 3;
+      const radius = r * (0.80 + hash(n * 7 + k) * 0.38);
+      ctx.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(W * 0.75, shellH, W * 0.25, shellH);
+
+  // Küçük renk farklılıkları kabuk çizgilerinin arasında yüzey dokusu verir.
+  for (let i = 0; i < 1800; i++) {
+    ctx.fillStyle = i % 2 ? 'rgba(240,181,111,0.16)' : 'rgba(59,34,20,0.15)';
+    ctx.fillRect(W * hash(i), shellH * hash(i + 19), 1 + hash(i + 9) * 2, 1.1);
+  }
 }
 
 function paintSpecies(ctx, W, H, sp) {
@@ -278,22 +362,6 @@ function paintSpecies(ctx, W, H, sp) {
       ctx.fillStyle = k % 2 ? 'rgba(168,68,84,0.34)' : 'rgba(255,240,235,0.26)';
       ctx.beginPath(); ctx.arc(W * hash(k * 5 + 1), H * hash(k * 7 + 3), 1.5 + hash(k * 3) * 3.2, 0, Math.PI * 2); ctx.fill();
     }
-  } else if (pat === 'turtle') {
-    // Caretta altıgen kabuk plakaları (scutes)
-    ctx.strokeStyle = tx.accent;
-    ctx.lineWidth = 4;
-    const cols = 5, rows = 4, cw = W / cols, ch = H / rows;
-    for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) {
-      const cx = (c + (r % 2) * 0.5) * cw, cy = r * ch;
-      ctx.fillStyle = (r + c) % 2 ? 'rgba(122,88,44,0.42)' : 'rgba(84,60,30,0.42)';
-      ctx.beginPath();
-      for (let s = 0; s < 6; s++) {
-        const a = (s / 6) * Math.PI * 2;
-        const px = cx + Math.cos(a) * cw * 0.52, py = cy + Math.sin(a) * ch * 0.56;
-        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-    }
   } else {
     drawScales(ctx, W, H, 0.1);
     drawGillAndEye(ctx, W, H, tx.eye);
@@ -305,11 +373,12 @@ export function speciesTexture(id) {
   if (CACHE.has(id)) return CACHE.get(id);
   const sp = ALL_SPECIES[id];
   if (!sp || typeof document === 'undefined') return null;
-  const W = 256, H = 128;
+  const W = sp.shape === 'turtle' ? 512 : 256, H = sp.shape === 'turtle' ? 512 : 128;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
-  paintSpecies(ctx, W, H, sp);
+  if (sp.shape === 'turtle') paintTurtle(ctx, W, H);
+  else paintSpecies(ctx, W, H, sp);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
