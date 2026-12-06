@@ -538,9 +538,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .ed-go.danger:hover { background: #4d2226; box-shadow: inset 0 0 0 1px rgba(239,90,95,.75); }
 .ed-close { background: transparent; color: var(--e-tx2); box-shadow: inset 0 0 0 1px var(--e-line2); }
 .ed-close:hover { color: var(--e-tx); }
-.ed-simbtn { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 14px; border-radius: 5px; background: #192d35; color: #ebf7fa; font: 500 12.5px var(--ui); box-shadow: inset 0 0 0 1px rgba(95,224,240,.34), inset 0 1px 0 rgba(255,255,255,.06); transition: background .14s, box-shadow .14s; }
-.ed-simbtn:hover { background: #213c47; box-shadow: inset 0 0 0 1px rgba(95,224,240,.58); }
-.ed-simbtn svg { width: 14px; height: 14px; color: #78e8f5; }
 .ed-cmd { display: inline-flex; align-items: center; gap: 8px; height: 28px; width: 210px; padding: 0 6px 0 9px; border-radius: 6px; background: var(--e-bg2); color: var(--e-tx3); font: 400 12.5px var(--ui); margin-right: 6px; }
 .ed-cmd svg { width: 14px; height: 14px; }
 .ed-cmd span { flex: 1; text-align: left; }
@@ -937,7 +934,7 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 
 /* üst çubuk */
 .is-mobile .ed-top { padding: var(--sa-t) max(8px, var(--sa-r)) 0 max(8px, var(--sa-l)); gap: 4px; }
-.is-mobile .ed-brand, .is-mobile .ed-close, .is-mobile .ed-top .ed-go, .is-mobile .ed-simbtn, .is-mobile #editor:not(.ed-nomap) .ed-cmd,
+.is-mobile .ed-brand, .is-mobile .ed-close, .is-mobile .ed-top .ed-go, .is-mobile #editor:not(.ed-nomap) .ed-cmd,
 .is-mobile .ed-top > .ed-dd:not(#edMoreWrap), .is-mobile .ed-top .ed-icos .ed-dd,
 .is-mobile .ed-top .ed-icos [data-act="frame"], .is-mobile .ed-top .ed-icos [data-act="fly"], .is-mobile .ed-top .ed-icos [data-act="mini"],
 .is-mobile .ed-status, .is-mobile .ed-meta, .is-mobile .ed-hints, .is-mobile .ew-keys { display: none !important; }
@@ -1383,5 +1380,6 @@ html.view-ccw { --sl: env(safe-area-inset-bottom, 0px); --sr: env(safe-area-inse
 #touch.t-boat .t-joy, #touch.t-boat .t-bc, #touch.t-boat .t-strong, #touch.t-boat .t-eq, #touch.t-boat [data-a="torch"], #touch.t-boat [data-a="warp"] { display: none; }
 #touch.t-boat .t-pad { grid-template-columns: auto; grid-template-areas: 'wr'; }
 
-.ew-act.ew-sim { margin-bottom: 8px; background: #192d35; box-shadow: inset 0 0 0 1px rgba(95,224,240,.34); }
+.ew-act.ew-sim { margin-bottom: 8px; background: #192d35; box-shadow: inset 0 0 0 1px rgba(95,224,240,.34); transition: background .14s, box-shadow .14s; }
+.ew-act.ew-sim:hover { background: #213c47; box-shadow: inset 0 0 0 1px rgba(95,224,240,.58); }
 .ew-act.ew-sim > svg { color: #78e8f5; }

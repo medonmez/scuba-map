@@ -131,7 +131,7 @@ export function createWelcome(ctx) {
       <div class="ew-cols">
         <div class="ew-side">
           <h2>Başlat</h2>
-          ${isMobile ? `<button class="ew-act ew-sim" data-act="menu">${ico(ICON.diver)}<span><b>Simülasyona git</b><small>${GAME_NAME} dalış simülasyonu</small></span></button>` : ''}
+          <button class="ew-act ew-sim" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller">${ico(ICON.diver)}<span><b>Simülasyona git</b><small>${GAME_NAME} dalış simülasyonu</small></span></button>
           <button class="ew-act" data-act="new">${ico(ICON.plus)}<span><b>Yeni harita</b><small>Boş ya da şablondan</small></span></button>
           <button class="ew-act" data-act="import">${ico(ICON.upload)}<span><b>Bilgisayardan yükle</b><small>.json dosyası, sürükle-bırak da olur</small></span></button>
           <h2>Son açılanlar</h2>

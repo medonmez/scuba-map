@@ -244,7 +244,7 @@ export function createEditor(engine) {
             <button role="menuitem" data-act="publish"><b>Resmî haritalara ekle…</b><small>Bu çalışmayı bölgenin resmî haritası yap (ana şifre)</small></button>
             <div class="ed-msep">Dalış brifingi</div>
             <button role="menuitem" data-act="briefTour"><b>Brifing turu</b><small>Rota boyunca su altı ve üstten otomatik tur</small></button>
-            <button role="menuitem" data-act="briefCard"><b>Brifing kartı (PNG / PDF)</b><small>Tek sayfa harita, derinlik kesiti ve rota tablosu</small></button>
+            <button role="menuitem" data-act="briefCard"><b>Brifing kartı (PDF / PNG)</b><small>Harita, rota ve canlılar (yatay A4 PDF / PNG)</small></button>
             <div class="ed-msep">Dosya olarak taşı</div>
             <button role="menuitem" data-act="export"><b>Bilgisayara indir (.json)</b><small>Yedek almak ya da başkasıyla paylaşmak için</small></button>
             <button role="menuitem" data-act="import"><b>Bilgisayardan yükle (.json)</b><small>İndirilmiş bir harita dosyasını editörde aç</small></button>
@@ -282,7 +282,6 @@ export function createEditor(engine) {
         </div>
         <button class="ed-ico ed-barhide ed-mapbar ed-monly" data-act="barHide" title="Çubuğu gizle: harita tam ekran" aria-label="Üst çubuğu gizle">${ico(ICON.chevUp)}</button>
         <button class="ed-btn ed-close ed-mapbar" data-act="closeMap" title="Haritayı kapat ve başlangıç ekranına dön">${ico(ICON.close)}Haritayı kapat</button>
-        <button class="ed-simbtn ed-homeonly" data-act="menu" title="${GAME_NAME} dalış simülasyonu: dalışa başla, dalış noktaları, ayarlar, kontroller">Simülasyona git${ico(ICON.arrow)}</button>
       </header>
       <nav class="ed-tools" id="edTools" aria-label="Araçlar">${TOOLS.map((g) => `<div class="ed-group"><span>${g.group}</span>${g.items.map((t) => `
         <button data-tool="${t.id}" title="${esc(t.desc)}">${ico(t.icon)}<em>${t.label}</em>${t.key ? `<kbd>${t.key}</kbd>` : ''}</button>`).join('')}</div>`).join('')}
