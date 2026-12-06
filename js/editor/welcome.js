@@ -65,9 +65,9 @@ export function createWelcome(ctx) {
     const meta = ctx.getMapList().find((x) => x.id === id);
     if (a === 'open') return ctx.openById(id);
     if (a === 'briefTour') return ctx.openById(id, { startBriefing: true });
+    if (a === 'briefCard') return ctx.openBriefingCard({ name: meta?.name || id, load: () => ctx.engine.getMap(id) });
     try {
       const src = await ctx.engine.getMap(id);
-      if (a === 'briefCard') return ctx.openBriefingCard(src);
       if (a === 'export') return ctx.downloadMap(src);
       if (a === 'copy') {
         const m = M.decode(M.encode(src));

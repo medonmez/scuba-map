@@ -269,14 +269,34 @@ export function createMenu(opts) {
     });
   }
 
-  $('collGuide').onclick = () => {
-    guideMode = !guideMode;
-    sfx('move');
+  const GUIDE_TIP_KEY = 'derinlik.rehberIpucu.v1';
+  const hideGuideTip = (persist = true) => {
+    $('collGuideTip')?.classList.add('hidden');
+    if (persist) { try { localStorage.setItem(GUIDE_TIP_KEY, '1'); } catch { /* yok */ } }
+  };
+  const maybeShowGuideTip = () => {
+    const tip = $('collGuideTip');
+    if (!tip || guideMode) return;
+    const allSeen = collItems.length > 0 && collItems.every((x) => x.seen);
+    if (allSeen) return;
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(GUIDE_TIP_KEY) === '1'; } catch { dismissed = false; }
+    tip.classList.toggle('hidden', dismissed);
+  };
+  const setGuideMode = (on) => {
+    guideMode = !!on;
     const b = $('collGuide');
     b.classList.toggle('on', guideMode);
     b.setAttribute('aria-pressed', guideMode ? 'true' : 'false');
+    hideGuideTip(true);
     renderCollectionGrid();
   };
+  $('collGuide').onclick = () => {
+    sfx('move');
+    setGuideMode(!guideMode);
+  };
+  $('collGuideTipOpen').onclick = () => { sfx('select'); setGuideMode(true); };
+  $('collGuideTipOk').onclick = () => { sfx('move'); hideGuideTip(true); };
 
   $('collFilters').querySelectorAll('button[data-f]').forEach((btn) => {
     btn.onclick = () => {
@@ -306,6 +326,7 @@ export function createMenu(opts) {
       renderCollectionGrid();
       $('collGrid').scrollTop = 0;
     }
+    maybeShowGuideTip();
     nav(`${K('Esc')} Geri`);
   }
 

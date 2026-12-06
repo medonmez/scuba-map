@@ -50,6 +50,49 @@ export function setViewOrientation(orientation) {
   lockView();
 }
 
+/**
+ * Android/iOS dikey→yatay geçişinde yarım siyah ekran ve dikeyde açılan yükleme yazısını önler:
+ * ekran kilidi beklenirken görünümü kısa süreliğine koyu perdeyle örter; OS fiziksel yönü çevirirse
+ * gereksiz CSS 90° taklası atmaz, reddederse hemen CSS döndürmeyi uygular.
+ */
+export async function ensureViewOrientation(orientation, timeoutMs = 420) {
+  if (!isMobile) return;
+  wanted = orientation || null;
+  if (!wanted) { syncView(); lockView(); return; }
+  const isTarget = () => (innerWidth > innerHeight) === (wanted === 'landscape');
+  if (isTarget()) { syncView(); lockView(); return; }
+
+  const root = document.documentElement;
+  root.classList.add('view-turning');
+  let settled = false;
+  try {
+    await new Promise((resolve) => {
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(tm);
+        removeEventListener('resize', onChange);
+        screen.orientation?.removeEventListener?.('change', onChange);
+        resolve();
+      };
+      const onChange = () => { if (isTarget()) done(); };
+      const tm = setTimeout(done, timeoutMs);
+      addEventListener('resize', onChange);
+      screen.orientation?.addEventListener?.('change', onChange);
+      const lockP = screen.orientation?.lock?.(wanted);
+      if (lockP && typeof lockP.then === 'function') {
+        lockP.then(() => { if (isTarget()) done(); }).catch(() => done());
+      } else {
+        done();
+      }
+    });
+    syncView();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  } finally {
+    root.classList.remove('view-turning');
+  }
+}
+
 // CSS 90° döndürülmüş görünümde (view-cw / view-ccw) yerel kaydırma fiziksel eksenle çakıştığı için
 // parmak sürüklemesini döndürülmüş eksenlere çevirip en yakın kaydırılabilir kapsayıcıyı kaydırır.
 function setupRotatedScroll() {

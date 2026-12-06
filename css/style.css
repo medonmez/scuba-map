@@ -15,6 +15,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); color: var(--ink); font-family: var(--body); -webkit-font-smoothing: antialiased; }
 body { width: 100vw; height: 100dvh; container: viewport / size; }
+html.view-turning { background: #121314; }
+html.view-turning body { opacity: 0; pointer-events: none; }
 html.view-cw body, html.view-ccw body { width: 100dvh; height: 100vw; transform-origin: top left; }
 html.view-cw body { transform: translateX(100vw) rotate(90deg); }
 html.view-ccw body { transform: translateY(100dvh) rotate(-90deg); }
@@ -67,14 +69,25 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .site-life { margin-top: 14px; max-width: 640px; font-size: 15px; line-height: 1.45; color: #c4d8de; }
 .site-life span { display: block; margin-bottom: 2px; font: 600 12px var(--cond); letter-spacing: .32em; text-transform: uppercase; color: var(--accent); }
 .coll-panel { max-height: 86cqh; display: flex; flex-direction: column; }
-.coll-hint { margin: -14px 0 10px; font-size: 13.5px; color: #a8c0c8; }
-.coll-filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; }
+.coll-panel h2 { margin-bottom: 6px; }
+.coll-hint { margin: 0 0 10px; font-size: 13.5px; line-height: 1.38; color: #a8c0c8; }
+.coll-filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; position: relative; }
 .coll-filters button { padding: 4px 11px; border-radius: 999px; font: 600 12.5px var(--cond); letter-spacing: .12em; text-transform: uppercase;
   color: #a5bec6; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px var(--line); transition: background .15s, color .15s; }
 .coll-filters button:hover { color: #fff; background: rgba(255,255,255,.12); }
 .coll-filters button.on { background: var(--accent); color: #05131a; box-shadow: none; }
-.coll-filters .coll-guide { margin-left: auto; color: #b9d7e0; background: rgba(95,224,240,.08); box-shadow: inset 0 0 0 1px rgba(95,224,240,.32); }
+.coll-guide-wrap { position: relative; margin-left: auto; }
+.coll-filters .coll-guide { color: #b9d7e0; background: rgba(95,224,240,.08); box-shadow: inset 0 0 0 1px rgba(95,224,240,.32); }
 .coll-filters .coll-guide.on { background: rgba(102,232,168,.92); color: #051711; }
+.coll-guide-tip { position: absolute; right: 0; top: calc(100% + 10px); z-index: 15; width: min(290px, 74cqw);
+  padding: 11px 13px; border-radius: 9px; background: #0c2230; color: #e2f2f7;
+  box-shadow: 0 14px 36px rgba(0,0,0,.62), inset 0 0 0 1px rgba(95,224,240,.52); animation: fadein .2s ease; }
+.coll-guide-tip::before { content: ""; position: absolute; right: 26px; top: -6px; width: 11px; height: 11px;
+  background: #0c2230; border-left: 1px solid rgba(95,224,240,.52); border-top: 1px solid rgba(95,224,240,.52); transform: rotate(45deg); }
+.coll-guide-tip p { margin: 0 0 9px; font-size: 12.5px; line-height: 1.45; color: #cde3eb; }
+.coll-guide-tip b { color: var(--accent); font-weight: 600; }
+.coll-tip-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.coll-tip-acts button { padding: 5px 11px; font-size: 12px; letter-spacing: .08em; }
 .coll-grid { list-style: none; padding: 0 6px 0 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 7px; overflow-y: auto; }
 .coll-grid li { border-radius: 8px; background: rgba(4,16,24,.64); }
 .coll-grid .unseen, .coll-grid button { display: grid; grid-template-columns: 58px 1fr; column-gap: 10px; row-gap: 1px; align-items: center; padding: 7px 9px; }
@@ -1143,10 +1156,14 @@ html:not(.is-mobile) .ed-monly { display: none !important; }
 .ed-bc-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--e-tx3); }
 .ed-bc-toggles { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ed-bc-toggles .ed-seg { margin-left: 0; }
-.ed-bc-preview { border-radius: 10px; overflow: hidden; background: #0c151d; box-shadow: inset 0 0 0 1px var(--e-line2); max-height: 64cqh; display: grid; place-items: center; touch-action: none; }
+.ed-bc-preview { position: relative; border-radius: 10px; overflow: hidden; background: #0c151d; box-shadow: inset 0 0 0 1px var(--e-line2); min-height: min(360px, 52cqh); max-height: 64cqh; display: grid; place-items: center; touch-action: none; }
 .ed-bc-preview img { display: block; width: 100%; height: auto; max-height: 64cqh; object-fit: contain; }
+.ed-bc-loading { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(12, 21, 29, .86); color: #dcebf2; font: 500 13.5px var(--ui); backdrop-filter: blur(4px); }
+.ed-dialog.ed-bc-modal.ed-bc-light .ed-bc-loading { background: rgba(235, 243, 248, .9); color: #163344; }
+.ed-dialog.ed-bc-modal.ed-bc-light .ed-spin { border-color: rgba(14, 124, 138, .22); border-top-color: #0e7c8a; }
 .ed-bc-acts { margin-top: 12px; flex-wrap: wrap; }
 .ed-bc-acts button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; }
+.ed-bc-acts button:disabled { opacity: .45; cursor: default; }
 .ed-bc-acts svg, .ed-bc-acts .ed-go svg { width: 15px; height: 15px; fill: none; stroke: currentColor; }
 
 /* Açık tema Brifing Kartı penceresi */
@@ -1221,7 +1238,9 @@ html.view-ccw { --sl: env(safe-area-inset-bottom, 0px); --sr: env(safe-area-inse
 /* Paneller dikeyde ortalı; telefonda neredeyse tam boy, tablette kenarlardan boşluklu */
 .is-mobile .side-panel { top: 50%; bottom: auto; transform: translateY(-50%); max-height: calc(100% - 2 * var(--my)); right: var(--mxr); width: min(520px, 58cqw); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 2px; }
 .is-mobile .side-panel.wide { width: min(780px, 74cqw); }
-.is-mobile .side-panel h2 { font-size: clamp(30px, 6.5cqh, 52px); margin: 0 0 clamp(8px, 2cqh, 20px); }
+.is-mobile .side-panel h2 { font-size: clamp(28px, 6.5cqh, 52px); margin: 0 0 clamp(6px, 1.8cqh, 18px); }
+.is-mobile .coll-panel h2 { margin-bottom: 4px; }
+.is-mobile .coll-hint { font-size: 12.5px; margin: 0 0 8px; }
 .is-mobile .panel-kicker { font-size: 12px; }
 .is-mobile .mlist.rows .mi { height: clamp(44px, 7.2cqh, 56px); padding: 0 6px 0 14px; font-size: clamp(17px, 2.7cqh, 21px); }
 .is-mobile .mlist.rows .mi:not(.choice) { margin-top: 8px; }

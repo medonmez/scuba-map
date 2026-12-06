@@ -6,7 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as M from '../maps/core.js';
 import * as SP from '../render/species.js';
 import { APP_NAME, APP_TAGLINE, GAME_NAME } from '../brand.js';
-import { isMobile, isPhone, enterFullscreen, setViewOrientation, viewPoint, viewRect } from '../device.js';
+import { isMobile, isPhone, enterFullscreen, setViewOrientation, ensureViewOrientation, viewPoint, viewRect } from '../device.js';
 import {
   $, esc, clamp, MOD, LOGO, ICON, ico, TOOLS, ALL_TOOLS, toolDef,
   SCULPT, PAINT, BRUSH_TOOLS, ANCHOR_TOOLS, LINE_TOOLS, PANEL_ONLY,
@@ -223,7 +223,7 @@ export function createEditor(engine) {
         <button class="ed-ico" data-act="fly" id="edFlyBtn" title="Uçuş modu (G): sağ tık basılı bak, WASD ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri">${ico(ICON.fly)}</button>
         <button class="ed-ico" data-act="diver" id="edDiverBtn" title="Su altı bakışı (H): imlecin altındaki noktaya dalgıç gözüyle in, oyundaki ışık ve renklerle etrafa bak">${ico(ICON.diver)}</button>
         <button class="ed-ico" data-act="briefTour" id="edBriefBtn" title="Brifing turu: rota boyunca otomatik su altı ve üstten tur">${ico(ICON.briefTour)}</button>
-        <button class="ed-ico" data-act="briefCard" id="edCardBtn" title="Brifing kartı: 2 sayfa PNG indir / paylaş / PDF yazdır">${ico(ICON.briefCard)}</button>
+        <button class="ed-ico" data-act="briefCard" id="edCardBtn" title="Brifing kartı: çok sayfalı PNG indir / paylaş / PDF yazdır">${ico(ICON.briefCard)}</button>
         <button class="ed-ico" data-act="mini" id="edMiniBtn" title="Mini harita (N)">${ico(ICON.mini)}</button>
         <div class="ed-dd"><button class="ed-ico" data-pop="edLayers" title="Katmanlar: nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı geçici gizle">${ico(ICON.layers)}</button><div class="ed-pop ed-menu hidden" id="edLayers" role="menu"></div></div>
         </span>
@@ -1976,14 +1976,14 @@ export function createEditor(engine) {
   async function openById(id, { startBriefing = false } = {}) {
     const go = async () => {
       const meta = mapList.find((x) => x.id === id);
+      // Harita JSON'u arka planda yüklenirken önce yön yataya otursun; yükleniyor yazısı dikeyde belirip dönmesin
+      const mapP = engine.loadMap(id);
+      await ensureViewOrientation('landscape');
       showLoading(meta?.name || 'Harita yükleniyor…', startBriefing ? 'Brifing hazırlanıyor' : 'Harita hazırlanıyor');
-      // Yükleniyor perdesi boyanmadan yön dönüşü ve ağır kurulum başlamasın (yarım siyah ekran önlenir)
       await new Promise((r) => requestAnimationFrame(r));
       try {
-        const m = await engine.loadMap(id);
+        const m = await mapP;
         $('#edModal', root).classList.add('hidden');
-        setViewOrientation('landscape');
-        await new Promise((r) => requestAnimationFrame(r));
         load(m, true, { skipOnboarding: startBriefing });
         if (startBriefing) briefing.start();
       } catch (err) { toast(err.message, 'bad'); }

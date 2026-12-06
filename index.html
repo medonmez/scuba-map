@@ -126,7 +126,16 @@
         <button type="button" data-f="seen" role="tab" aria-selected="false">Görülenler</button>
         <button type="button" data-f="invasive" role="tab" aria-selected="false">İstilacı</button>
         <button type="button" data-f="night" role="tab" aria-selected="false">Gece</button>
-        <button type="button" id="collGuide" class="coll-guide" aria-pressed="false" title="Henüz görmediğin türleri de rehber olarak incele">Rehber modu</button>
+        <span class="coll-guide-wrap">
+          <button type="button" id="collGuide" class="coll-guide" aria-pressed="false" title="Henüz görmediğin türleri de rehber olarak incele">Rehber modu</button>
+          <div id="collGuideTip" class="coll-guide-tip hidden" role="dialog" aria-label="Rehber modu ipucu">
+            <p><b>Rehber modu:</b> Henüz dalışta görmediğin tüm canlıları da fotoğraf ve bilgileriyle incelemek için buradan açabilirsin.</p>
+            <div class="coll-tip-acts">
+              <button type="button" id="collGuideTipOpen" class="on">Şimdi aç</button>
+              <button type="button" id="collGuideTipOk">Tamam</button>
+            </div>
+          </div>
+        </span>
       </div>
       <ul id="collGrid" class="coll-grid"></ul>
     </div>

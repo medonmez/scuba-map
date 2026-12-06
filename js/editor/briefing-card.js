@@ -79,7 +79,10 @@ function wrapText(g, text, maxW, maxLines = 2) {
   if (line && lines.length < maxLines) lines.push(line);
   if (overflow && lines.length) {
     let last = lines[lines.length - 1].replace(/[.,;:–—\- ]+$/, '');
-    while (last.length > 3 && g.measureText(`${last}…`).width > maxW) last = last.slice(0, -1).replace(/[.,;:–—\- ]+$/, '');
+    while (last.length > 3 && g.measureText(`${last}…`).width > maxW) {
+      const cut = last.replace(/\s+\S*$/, '');
+      last = (cut && cut.length < last.length ? cut : last.slice(0, -1)).replace(/[.,;:–—\- ]+$/, '');
+    }
     lines[lines.length - 1] = `${last}…`;
   }
   return lines;
@@ -104,7 +107,7 @@ function depthAtS(prof, s) {
   return a.depth + (b.depth - a.depth) * t;
 }
 
-export function renderBriefingCard(map, { theme = 'light' } = {}) {
+export function renderBriefingCard(map, { theme = 'light', totalPages = 1 } = {}) {
   const T = THEMES[theme] || THEMES.light;
   const W = 1920, H = 1080;
   const cv = document.createElement('canvas');
@@ -147,7 +150,7 @@ export function renderBriefingCard(map, { theme = 'light' } = {}) {
   g.textAlign = 'right';
   g.fillStyle = T.accent;
   g.font = '700 18px "Barlow Condensed", "Inter", sans-serif';
-  g.fillText(`${APP_NAME.toUpperCase()} · DALIŞ BRİFİNGİ`, W - pad, pad + 32);
+  g.fillText(`${APP_NAME.toUpperCase()} · ${totalPages > 1 ? `SAYFA 1 / ${totalPages}` : 'DALIŞ BRİFİNGİ'}`, W - pad, pad + 32);
   g.fillStyle = T.muted;
   g.font = '500 16px "Inter", system-ui, sans-serif';
   g.fillText(new Date().toLocaleDateString('tr-TR', { dateStyle: 'long' }), W - pad, pad + 60);
@@ -474,10 +477,23 @@ function drawCoverImage(g, img, x, y, w, h, r = 10) {
   g.restore();
 }
 
+const SPECIES_PER_PAGE = 8;
+
+/** Haritadaki tüm beklenen canlıları (gündüz + yalnızca gece öne çıkanlar) tek listede toplar. */
+export function collectBriefingSpecies(map) {
+  const ex = expectedSpecies(map);
+  const dayIds = new Set(ex.day.map((s) => s.id));
+  return [
+    ...ex.day.map((s) => ({ ...s, nightOnly: false })),
+    ...ex.night.filter((s) => !dayIds.has(s.id)).map((s) => ({ ...s, nightOnly: true })),
+  ];
+}
+
 /**
- * Sayfa 2: Haritada görülebilecek canlılar kartı (1920×1080, gerçek su altı fotoğraflarıyla).
+ * Canlılar sayfası (1920×1080, sayfa başına en fazla 8 canlı · 4×2 büyük kartlar).
+ * Gerçek su altı fotoğrafları ve simülasyon tür kartına yakın zengin bilgi sunar.
  */
-export async function renderBriefingSpeciesCard(map, { theme = 'light' } = {}) {
+export async function renderBriefingSpeciesCard(map, { theme = 'light', speciesPage = 0, totalPages = 2, allSpecies = null } = {}) {
   const T = THEMES[theme] || THEMES.light;
   const isLight = theme !== 'dark';
   const W = 1920, H = 1080, pad = 44;
@@ -488,33 +504,21 @@ export async function renderBriefingSpeciesCard(map, { theme = 'light' } = {}) {
   g.fillStyle = T.bg;
   g.fillRect(0, 0, W, H);
 
-  // Beklenen türler: gündüz + yalnızca gece öne çıkanlar (16'dan fazlaysa yerleşik/önemli türleri kaybetmeden seç)
-  const ex = expectedSpecies(map);
-  const dayIds = new Set(ex.day.map((s) => s.id));
-  const allExpected = [
-    ...ex.day.map((s) => ({ ...s, nightOnly: false })),
-    ...ex.night.filter((s) => !dayIds.has(s.id)).map((s) => ({ ...s, nightOnly: true })),
-  ];
-  let combined = allExpected;
-  if (allExpected.length > 16) {
-    // Önce dikkat çekici (koruma, zehirli, yerleşik, gece) türleri garanti et, kalan slotları sürülerle doldur
-    const priority = (s) => (s.cautionKind === 'protect' ? 4 : s.kind === 'resident' ? 3 : s.nightOnly ? 2 : s.cautionKind === 'venom' ? 2 : 0);
-    const picked = new Set(
-      [...allExpected].sort((a, b) => priority(b) - priority(a)).slice(0, 16).map((s) => s.id),
-    );
-    combined = allExpected.filter((s) => picked.has(s.id)).slice(0, 16);
-  }
+  const list = allSpecies || collectBriefingSpecies(map);
+  const start = speciesPage * SPECIES_PER_PAGE;
+  const pageItems = list.slice(start, start + SPECIES_PER_PAGE);
+  const pageNum = speciesPage + 2;
 
-  const photos = await Promise.all(combined.map((sp) => {
-    const list = SPECIES_PHOTOS[sp.id];
-    const file = Array.isArray(list) ? list[0]?.file : `images/species/wild/${sp.id}.webp`;
+  const photos = await Promise.all(pageItems.map((sp) => {
+    const p = SPECIES_PHOTOS[sp.id];
+    const file = Array.isArray(p) ? p[0]?.file : `images/species/wild/${sp.id}.webp`;
     return loadPhoto(file);
   }));
 
-  // ---------------- ÜST BAŞLIK BANDI ----------------
-  const headH = 82;
+  // ---------------- ÜST BAŞLIK BANDI (sade) ----------------
+  const headH = 78;
   g.save();
-  g.translate(pad + 26, pad + 34);
+  g.translate(pad + 26, pad + 32);
   g.strokeStyle = T.muted; g.lineWidth = 2.4;
   g.beginPath(); g.ellipse(0, 0, 22, 18, -0.25, 0, Math.PI * 2); g.stroke();
   g.strokeStyle = T.accent; g.lineWidth = 2.6;
@@ -525,132 +529,174 @@ export async function renderBriefingSpeciesCard(map, { theme = 'light' } = {}) {
   g.fillStyle = T.text;
   g.font = '700 38px "Barlow", "Inter", system-ui, sans-serif';
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  g.fillText(fitText(g, `${map.name || map.id} · Görülebilecek Canlılar`, 1220), pad + 66, pad + 38);
+  g.fillText(fitText(g, `${map.name || map.id} · Görülebilecek Canlılar`, 1320), pad + 66, pad + 36);
 
   const eco = resolveEcosystem(map);
   const ecoName = ECOSYSTEMS[eco.region] || M.regionLabel(map.region);
-  const subParts = [
-    ecoName,
-    allExpected.length > combined.length ? `Öne çıkan ${combined.length} / ${allExpected.length} tür` : `${combined.length} beklenen tür`,
-    ex.night.length ? `Gece aktif: ${ex.night.length}` : '',
-    combined.some((s) => s.invasive) ? 'İstilacı türler işaretli' : '',
-  ].filter(Boolean);
   g.fillStyle = T.muted;
   g.font = '500 18px "Inter", system-ui, sans-serif';
-  g.fillText(subParts.join('  ·  '), pad + 66, pad + 66);
+  g.fillText(ecoName, pad + 66, pad + 63);
 
   g.textAlign = 'right';
   g.fillStyle = T.accent;
   g.font = '700 18px "Barlow Condensed", "Inter", sans-serif';
-  g.fillText(`${APP_NAME.toUpperCase()} · SAYFA 2 / 2`, W - pad, pad + 34);
+  g.fillText(`${APP_NAME.toUpperCase()} · SAYFA ${pageNum} / ${totalPages}`, W - pad, pad + 32);
   g.fillStyle = T.muted;
-  g.font = '500 14px "Inter", sans-serif';
-  g.fillText('Çevrimdışı Dalış Brifing Kartı', W - pad, pad + 58);
+  g.font = '500 14.5px "Inter", sans-serif';
+  g.fillText('Dalış Brifing Kartı', W - pad, pad + 56);
   g.textAlign = 'left';
 
   g.strokeStyle = T.border; g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(pad, pad + headH); g.lineTo(W - pad, pad + headH); g.stroke();
 
-  // ---------------- CANLI KART IZGARASI ----------------
+  // ---------------- CANLI KART IZGARASI (4×2 · büyük, net kartlar) ----------------
   const topY = pad + headH + 20;
-  const footH = 34;
+  const footH = 30;
   const gridW = W - pad * 2;
   const gridH = H - topY - pad - footH;
 
-  if (!combined.length) {
+  if (!pageItems.length) {
     g.fillStyle = T.muted;
     g.font = '500 22px "Inter", sans-serif';
     g.fillText('Bu haritada kayıtlı beklenen tür bulunmuyor.', pad, topY + 60);
   } else {
-    const n = combined.length;
-    const cols = n <= 6 ? 3 : 4;
-    const rows = Math.ceil(n / cols);
-    const gap = rows >= 4 ? 14 : 18;
+    const cols = pageItems.length <= 3 ? pageItems.length : pageItems.length <= 6 ? 3 : 4;
+    const rows = Math.ceil(pageItems.length / cols);
+    const gap = 18;
     const cw = (gridW - gap * (cols - 1)) / cols;
     const ch = (gridH - gap * (rows - 1)) / rows;
-    const compact = rows >= 4;
 
-    combined.forEach((sp, i) => {
+    pageItems.forEach((sp, i) => {
       const col = i % cols, row = Math.floor(i / cols);
       const x = pad + col * (cw + gap);
       const y = topY + row * (ch + gap);
 
       // Kart gövdesi
-      roundRect(g, x, y, cw, ch, 12);
+      roundRect(g, x, y, cw, ch, 14);
       g.fillStyle = T.card; g.fill();
-      g.strokeStyle = T.border; g.lineWidth = 1.25; g.stroke();
+      g.strokeStyle = T.border; g.lineWidth = 1.3; g.stroke();
 
-      const inner = compact ? 9 : 12;
-      const photoH = Math.round(ch * (compact ? 0.55 : 0.57));
+      const inner = 12;
+      const photoH = Math.round(ch * (rows === 1 ? 0.46 : 0.45));
       const px = x + inner, py = y + inner, pw = cw - inner * 2;
 
       const photo = photos[i];
       if (photo) {
-        drawCoverImage(g, photo, px, py, pw, photoH, 8);
+        drawCoverImage(g, photo, px, py, pw, photoH, 9);
       } else {
-        roundRect(g, px, py, pw, photoH, 8);
+        roundRect(g, px, py, pw, photoH, 9);
         g.fillStyle = T.cardAlt; g.fill();
       }
 
-      // Sağ üst fotoğraf üstü rozetler (Gece / İstilacı / Zehirli / Koruma)
+      // Sağ üst fotoğraf üstü rozetler
       const badges = [];
-      if (sp.nightOnly || sp.active === 'night') badges.push({ t: 'GECE', bg: '#1a2f4b', fg: '#9ce7ff' });
+      if (sp.nightOnly || sp.active === 'night') badges.push({ t: 'GECE', bg: '#162d47', fg: '#9ce7ff' });
       if (sp.invasive) badges.push({ t: 'İSTİLACI', bg: '#8a4b00', fg: '#ffe0a3' });
       if (sp.cautionKind === 'venom') badges.push({ t: 'ZEHİRLİ', bg: '#8f1f24', fg: '#ffd4d6' });
       else if (sp.cautionKind === 'protect') badges.push({ t: 'KORUMA', bg: '#0f5c3e', fg: '#c8fae2' });
       let bx = px + pw - 8;
-      g.font = '700 12px "Barlow Condensed", "Inter", sans-serif';
-      for (const b of badges.slice(0, 2)) {
-        const tw = g.measureText(b.t).width + 14;
-        bx -= tw;
-        roundRect(g, bx, py + 7, tw, 20, 5);
+      g.font = '700 12.5px "Barlow Condensed", "Inter", sans-serif';
+      for (const b of badges.slice(0, 3)) {
+        const bw = g.measureText(b.t).width + 14;
+        bx -= bw;
+        roundRect(g, bx, py + 8, bw, 22, 5);
         g.fillStyle = b.bg; g.fill();
         g.fillStyle = b.fg; g.textAlign = 'center';
-        g.fillText(b.t, bx + tw / 2, py + 21);
+        g.fillText(b.t, bx + bw / 2, py + 23);
         g.textAlign = 'left';
-        bx -= 5;
+        bx -= 6;
       }
 
-      // Metin bloğu
+      // Metin alanı
       const tx = x + inner + 2;
       const tw = cw - inner * 2 - 4;
-      let ty = py + photoH + (compact ? 20 : 24);
+      let ty = py + photoH + 26;
 
+      // 1) Tür adı + Latince
       g.fillStyle = T.text;
-      g.font = `700 ${compact ? 19 : 21}px "Barlow", "Inter", sans-serif`;
-      const nameStr = fitText(g, sp.name, tw * 0.58);
-      g.fillText(nameStr, tx, ty);
+      g.font = '700 22px "Barlow", "Inter", sans-serif';
+      g.fillText(fitText(g, sp.name, tw), tx, ty);
 
-      // Sağda derinlik & ortam
-      g.textAlign = 'right';
+      ty += 18;
       g.fillStyle = T.accent;
-      g.font = `600 ${compact ? 12.5 : 13.5}px "Inter", sans-serif`;
-      const metaR = [sp.habitatLabel, sp.depth ? `${sp.depth[0]}–${sp.depth[1]} m` : ''].filter(Boolean).join(' · ');
-      g.fillText(metaR, x + cw - inner - 2, ty - 1);
-      g.textAlign = 'left';
+      g.font = 'italic 500 13.5px "Inter", sans-serif';
+      g.fillText(fitText(g, sp.latin || '', tw), tx, ty);
 
-      ty += compact ? 16 : 18;
-      g.fillStyle = T.muted;
-      g.font = `italic 500 ${compact ? 12.5 : 13.5}px "Inter", sans-serif`;
-      g.fillText(fitText(g, sp.latin + (sp.sizeCm ? `  ·  ${sp.sizeCm}` : ''), tw), tx, ty);
+      // 2) Bilgi hapları (Ortam · Derinlik · Boy · Aktiflik)
+      ty += 11;
+      const facts = [
+        sp.habitatLabel,
+        sp.depth ? `${sp.depth[0]}–${sp.depth[1]} m` : '',
+        sp.sizeCm || '',
+        sp.activeLabel || '',
+      ].filter(Boolean);
+      let fx = tx;
+      const pillH = 22;
+      g.font = '600 11.5px "Inter", sans-serif';
+      for (const f of facts) {
+        const fw = g.measureText(f).width + 14;
+        if (fx + fw > tx + tw + 1) break;
+        roundRect(g, fx, ty, fw, pillH, 6);
+        g.fillStyle = T.cardAlt; g.fill();
+        g.strokeStyle = T.border; g.lineWidth = 1; g.stroke();
+        g.fillStyle = isLight ? '#203b4d' : '#cfe3ee';
+        g.fillText(f, fx + 7, ty + 15);
+        fx += fw + 6;
+      }
+      ty += pillH + 17;
 
-      ty += compact ? 18 : 21;
-      g.fillStyle = isLight ? '#2a4152' : '#c6dae6';
-      g.font = `400 ${compact ? 12.5 : 13.5}px "Inter", sans-serif`;
-      const lines = wrapText(g, sp.note || sp.detail, tw, compact ? 2 : 3);
-      const lh = compact ? 16 : 18;
-      for (const ln of lines) {
-        if (ty > y + ch - 8) break;
+      // 3) Denizler (Türkiye dağılımı)
+      if (sp.seas) {
+        g.fillStyle = T.muted;
+        g.font = '600 12px "Inter", sans-serif';
+        g.fillText(fitText(g, `Denizler: ${sp.seas}`, tw), tx, ty);
+        ty += 19;
+      }
+
+      // 4) Zengin saha rehberi açıklaması (varsa uyarı bandı için altta yer bırak)
+      const hasCaution = !!sp.caution;
+      let cautionH = 0;
+      let cautionLines = [];
+      if (hasCaution) {
+        g.font = '600 12px "Inter", sans-serif';
+        cautionLines = wrapText(g, sp.caution, tw - 18, 2);
+        cautionH = 12 + cautionLines.length * 16;
+      }
+      const descLimitY = y + ch - inner - (hasCaution ? cautionH + 8 : 2);
+      const lh = 17.5;
+      const maxDescLines = Math.max(2, Math.floor((descLimitY - ty + 14) / lh));
+
+      g.fillStyle = isLight ? '#233b4a' : '#cde0eb';
+      g.font = '400 13px "Inter", sans-serif';
+      const descLines = wrapText(g, sp.detail || sp.note, tw, maxDescLines);
+      for (const ln of descLines) {
+        if (ty > descLimitY) break;
         g.fillText(ln, tx, ty);
         ty += lh;
+      }
+
+      // 5) Zehirli / Koruma uyarı bandı (simülasyon tür kartıyla tutarlı)
+      if (hasCaution && cautionLines.length) {
+        const cy = y + ch - inner - cautionH;
+        const isVenom = sp.cautionKind === 'venom';
+        roundRect(g, tx, cy, tw, cautionH, 6);
+        g.fillStyle = isVenom
+          ? (isLight ? 'rgba(185, 38, 44, 0.10)' : 'rgba(255, 93, 93, 0.14)')
+          : (isLight ? 'rgba(16, 128, 86, 0.10)' : 'rgba(102, 232, 168, 0.12)');
+        g.fill();
+        g.fillStyle = isVenom ? '#c62828' : '#128558';
+        roundRect(g, tx, cy, 4, cautionH, 2); g.fill();
+        g.fillStyle = isVenom ? (isLight ? '#7c1a1e' : '#ffd2d2') : (isLight ? '#0d5338' : '#caf5e0');
+        g.font = '600 12px "Inter", sans-serif';
+        cautionLines.forEach((ln, idx) => g.fillText(ln, tx + 11, cy + 16 + idx * 16));
       }
     });
   }
 
   // Alt bilgi satırı
   g.fillStyle = T.muted;
-  g.font = '500 13px "Inter", sans-serif';
-  g.fillText('Doğal fotoğraflar: iNaturalist (CC0 / CC BY / CC BY-SA) · Zehirli ve koruma altındaki türlere dokunmadan, mesafeyi koruyarak gözlemle.', pad, H - pad + 6);
+  g.font = '500 12.5px "Inter", sans-serif';
+  g.fillText('Doğal fotoğraflar: iNaturalist (CC0 / CC BY / CC BY-SA)', pad, H - pad + 6);
 
   return cv;
 }
@@ -689,9 +735,12 @@ function openStandaloneModal(html, bind, cls = '') {
     if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
       e.preventDefault(); e.stopImmediatePropagation();
-      const cur = wrap.querySelector('[data-bcp].on');
-      const next = cur?.dataset.bcp === '1' ? '2' : '1';
-      wrap.querySelector(`[data-bcp="${next}"]`)?.click();
+      const btns = [...wrap.querySelectorAll('[data-bcp]')];
+      if (btns.length < 2) return;
+      const curIdx = btns.findIndex((b) => b.classList.contains('on'));
+      const d = e.code === 'ArrowRight' ? 1 : -1;
+      const next = btns[(curIdx + d + btns.length) % btns.length];
+      next?.click();
     }
   };
   wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
@@ -703,11 +752,16 @@ function openStandaloneModal(html, bind, cls = '') {
 }
 
 /**
- * İki sayfalık Brifing Kartı önizleme modalını açar (Sayfa 1: Harita & Rota, Sayfa 2: Canlılar).
- * Hem editörden (ctx.modal ile) hem Scuba Sim menüsünden (bağımsız) açılabilir.
+ * Çok sayfalı Brifing Kartı önizleme modalını açar (Sayfa 1: Harita & Rota, Sayfa 2..N: Canlılar).
+ * Anında "yükleniyor" durumuyla açılır; map nesnesi ya da { name, load: () => Promise<map> } alabilir.
  */
-export function openBriefingCardModal(map, ctx = {}) {
-  if (!map) return;
+export function openBriefingCardModal(mapOrLoader, ctx = {}) {
+  if (!mapOrLoader) return;
+  const isLoader = typeof mapOrLoader.load === 'function';
+  const initialName = mapOrLoader.name || 'Dalış Brifing Kartı';
+  let map = isLoader ? null : mapOrLoader;
+  let allSpecies = map ? collectBriefingSpecies(map) : [];
+  let totalPages = map ? 1 + Math.max(1, Math.ceil(allSpecies.length / SPECIES_PER_PAGE)) : 2;
   let theme = 'light';
   let page = 1;
   const cache = new Map(); // `${page}:${theme}` -> { cv, url }
@@ -716,86 +770,116 @@ export function openBriefingCardModal(map, ctx = {}) {
   async function ensurePage(p, th) {
     const key = `${p}:${th}`;
     if (cache.has(key)) return cache.get(key);
-    const cv = p === 1 ? renderBriefingCard(map, { theme: th }) : await renderBriefingSpeciesCard(map, { theme: th });
+    const cv = p === 1
+      ? renderBriefingCard(map, { theme: th, totalPages })
+      : await renderBriefingSpeciesCard(map, { theme: th, speciesPage: p - 2, totalPages, allSpecies });
     const entry = { cv, url: cv.toDataURL('image/png') };
     cache.set(key, entry);
     return entry;
   }
-
-  const first = renderBriefingCard(map, { theme });
-  const firstEntry = { cv: first, url: first.toDataURL('image/png') };
-  cache.set('1:light', firstEntry);
 
   const openModal = ctx.modal || openStandaloneModal;
   const notify = (msg, kind) => ctx.toast?.(msg, kind);
 
   openModal(`
     <div class="ed-bc-head">
-      <div><h3>Dalış Brifing Kartı</h3><p>${esc(map.name)} · 2 sayfa · 1920×1080 PNG / A4 yatay PDF</p></div>
+      <div><h3>Dalış Brifing Kartı</h3><p id="edBcSub">${esc(initialName)} · Yükleniyor…</p></div>
       <div class="ed-bc-toggles">
-        <div class="ed-seg" id="edBcPage" role="tablist" aria-label="Brifing sayfası">
-          <button type="button" data-bcp="1" class="on" role="tab" aria-selected="true">1 · Harita &amp; Rota</button>
-          <button type="button" data-bcp="2" role="tab" aria-selected="false">2 · Canlılar</button>
-        </div>
+        <div class="ed-seg" id="edBcPage" role="tablist" aria-label="Brifing sayfası"></div>
         <div class="ed-seg" id="edBcTheme" role="group" aria-label="Kart teması">
           <button type="button" data-bct="light" class="on">Açık</button>
           <button type="button" data-bct="dark">Koyu</button>
         </div>
       </div>
     </div>
-    <div class="ed-bc-preview" id="edBcPreview"><img id="edBcImg" src="${firstEntry.url}" alt="${esc(map.name)} brifing kartı"></div>
+    <div class="ed-bc-preview" id="edBcPreview">
+      <div class="ed-bc-loading" id="edBcLoading"><span class="ed-spin" aria-hidden="true"></span><span id="edBcLoadTxt">Brifing kartı hazırlanıyor…</span></div>
+      <img id="edBcImg" class="hidden" alt="${esc(initialName)} brifing kartı">
+    </div>
     <div class="ed-actions ed-bc-acts">
-      <button type="button" class="ed-go" data-a="download">${ico(ICON.download)}PNG indir</button>
-      ${canShareFiles ? `<button type="button" class="ed-btn" data-a="share">${ico(ICON.share)}Paylaş</button>` : ''}
-      <button type="button" class="ed-btn" data-a="print">${ico(ICON.print)}2 Sayfa Yazdır / PDF</button>
+      <button type="button" class="ed-go" data-a="download" disabled>${ico(ICON.download)}PNG indir</button>
+      ${canShareFiles ? `<button type="button" class="ed-btn" data-a="share" disabled>${ico(ICON.share)}Paylaş</button>` : ''}
+      <button type="button" class="ed-btn" data-a="print" disabled>${ico(ICON.print)}Yazdır / PDF</button>
       <button type="button" class="ed-btn" data-close>Kapat</button>
-    </div>`, (md) => {
+    </div>`, (md, close) => {
     const imgEl = md.querySelector('#edBcImg');
+    const loadEl = md.querySelector('#edBcLoading');
+    const loadTxt = md.querySelector('#edBcLoadTxt');
+    const subEl = md.querySelector('#edBcSub');
+    const pageBar = md.querySelector('#edBcPage');
     const previewEl = md.querySelector('#edBcPreview');
+    const dlBtn = md.querySelector('[data-a="download"]');
+    const shareBtn = md.querySelector('[data-a="share"]');
+    const printBtn = md.querySelector('[data-a="print"]');
     let reqSeq = 0;
 
+    function setLoading(on, msg = 'Brifing kartı hazırlanıyor…') {
+      loadTxt.textContent = msg;
+      loadEl.classList.toggle('hidden', !on);
+    }
+
+    function renderPageTabs() {
+      const spPages = totalPages - 1;
+      const html = [];
+      html.push(`<button type="button" data-bcp="1" class="${page === 1 ? 'on' : ''}" role="tab" aria-selected="${page === 1}">1 · Harita</button>`);
+      for (let i = 0; i < spPages; i++) {
+        const p = i + 2;
+        const lbl = spPages === 1 ? '2 · Canlılar' : (i === 0 ? `${p} · Canlılar` : `${p}`);
+        html.push(`<button type="button" data-bcp="${p}" class="${page === p ? 'on' : ''}" role="tab" aria-selected="${page === p}" title="Canlılar (${i + 1} / ${spPages})">${lbl}</button>`);
+      }
+      pageBar.innerHTML = html.join('');
+      pageBar.querySelectorAll('[data-bcp]').forEach((b) => {
+        b.onclick = () => { const p = +b.dataset.bcp; if (p !== page) { page = p; refresh(); } };
+      });
+    }
+
     async function refresh() {
+      if (!map) return;
       const seq = ++reqSeq;
       md.classList.toggle('ed-bc-light', theme === 'light');
-      md.querySelectorAll('[data-bcp]').forEach((b) => {
+      pageBar.querySelectorAll('[data-bcp]').forEach((b) => {
         const on = +b.dataset.bcp === page;
         b.classList.toggle('on', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
       md.querySelectorAll('[data-bct]').forEach((b) => b.classList.toggle('on', b.dataset.bct === theme));
+      const key = `${page}:${theme}`;
+      if (!cache.has(key)) {
+        setLoading(true, page === 1 ? 'Harita sayfası hazırlanıyor…' : `Canlılar sayfası hazırlanıyor (${page - 1} / ${totalPages - 1})…`);
+        await new Promise((r) => requestAnimationFrame(r));
+        if (seq !== reqSeq) return;
+      }
       const entry = await ensurePage(page, theme);
       if (seq !== reqSeq) return;
       imgEl.src = entry.url;
-      imgEl.alt = `${map.name} · ${page === 1 ? 'Harita ve rota brifing kartı' : 'Görülebilecek canlılar kartı'}`;
+      imgEl.classList.remove('hidden');
+      imgEl.alt = `${map.name} · ${page === 1 ? 'Harita ve rota brifing kartı' : `Görülebilecek canlılar (${page - 1}/${totalPages - 1})`}`;
+      setLoading(false);
     }
 
-    // 2. sayfayı arka planda hazırla
-    ensurePage(2, theme).catch(() => {});
-
-    md.querySelectorAll('[data-bcp]').forEach((b) => {
-      b.onclick = () => { const p = +b.dataset.bcp; if (p !== page) { page = p; refresh(); } };
-    });
     md.querySelectorAll('[data-bct]').forEach((b) => {
       b.onclick = () => { const th = b.dataset.bct; if (th !== theme) { theme = th; refresh(); } };
     });
 
-    // Mobilde yatay kaydırma ile Sayfa 1 ↔ Sayfa 2 geçişi
+    // Mobilde yatay kaydırma ile sayfalar arası geçiş
     let start = null;
     previewEl.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') start = { ...viewPoint(e), id: e.pointerId }; });
     previewEl.addEventListener('pointerup', (e) => {
-      if (!start || e.pointerId !== start.id) return;
+      if (!start || e.pointerId !== start.id || !map) return;
       const { x, y } = viewPoint(e), dx = x - start.x, dy = y - start.y;
       start = null;
       if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        page = page === 1 ? 2 : 1;
+        const d = dx < 0 ? 1 : -1;
+        page = ((page - 1 + d + totalPages) % totalPages) + 1;
         refresh();
       }
     });
 
-    md.querySelector('[data-a="download"]').onclick = async () => {
+    dlBtn.onclick = async () => {
+      if (!map) return;
       const entry = await ensurePage(page, theme);
       const blob = await canvasToBlob(entry.cv);
-      const fname = page === 1 ? `${map.id}-brifing.png` : `${map.id}-canlilar.png`;
+      const fname = page === 1 ? `${map.id}-brifing.png` : `${map.id}-canlilar-${page - 1}.png`;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = fname;
@@ -803,29 +887,61 @@ export function openBriefingCardModal(map, ctx = {}) {
       setTimeout(() => URL.revokeObjectURL(a.href), 1500);
       notify(`${fname} indirildi`, 'good');
     };
-    const shareBtn = md.querySelector('[data-a="share"]');
     if (shareBtn) {
       shareBtn.onclick = async () => {
+        if (!map) return;
+        setLoading(true, 'Tüm sayfalar paylaşım için hazırlanıyor…');
         try {
-          const [p1, p2] = await Promise.all([ensurePage(1, theme), ensurePage(2, theme)]);
-          const [b1, b2] = await Promise.all([canvasToBlob(p1.cv), canvasToBlob(p2.cv)]);
-          const files = [
-            new File([b1], `${map.id}-brifing.png`, { type: 'image/png' }),
-            new File([b2], `${map.id}-canlilar.png`, { type: 'image/png' }),
-          ];
+          const pages = await Promise.all(Array.from({ length: totalPages }, (_, i) => ensurePage(i + 1, theme)));
+          const blobs = await Promise.all(pages.map((p) => canvasToBlob(p.cv)));
+          const files = blobs.map((b, i) => new File([b], i === 0 ? `${map.id}-brifing.png` : `${map.id}-canlilar-${i}.png`, { type: 'image/png' }));
+          setLoading(false);
           if (navigator.canShare({ files })) {
             await navigator.share({ title: `${map.name} · Dalış Brifingi`, files });
             return;
           }
         } catch (err) {
+          setLoading(false);
           if (err?.name === 'AbortError') return;
         }
-        md.querySelector('[data-a="download"]').click();
+        dlBtn.click();
       };
     }
-    md.querySelector('[data-a="print"]').onclick = async () => {
-      const [p1, p2] = await Promise.all([ensurePage(1, theme), ensurePage(2, theme)]);
-      printDataUrls([p1.url, p2.url]);
+    printBtn.onclick = async () => {
+      if (!map) return;
+      setLoading(true, `${totalPages} sayfa yazdırma için hazırlanıyor…`);
+      try {
+        const pages = await Promise.all(Array.from({ length: totalPages }, (_, i) => ensurePage(i + 1, theme)));
+        setLoading(false);
+        printDataUrls(pages.map((p) => p.url));
+      } catch {
+        setLoading(false);
+      }
     };
+
+    // Başlat: yükleniyor ekranı hemen boyansın, ardından harita (gerekirse) ve Sayfa 1 çizilsin
+    (async () => {
+      await new Promise((r) => requestAnimationFrame(r));
+      try {
+        if (isLoader) {
+          map = await mapOrLoader.load();
+          if (!map) { close?.(); return; }
+        }
+        allSpecies = collectBriefingSpecies(map);
+        totalPages = 1 + Math.max(1, Math.ceil(allSpecies.length / SPECIES_PER_PAGE));
+        subEl.textContent = `${map.name} · ${totalPages} sayfa · 1920×1080 PNG / A4 yatay PDF`;
+        printBtn.innerHTML = `${ico(ICON.print)}${totalPages} Sayfa Yazdır / PDF`;
+        dlBtn.disabled = false;
+        if (shareBtn) shareBtn.disabled = false;
+        printBtn.disabled = false;
+        renderPageTabs();
+        await refresh();
+        // 2. sayfayı arka planda hazırla
+        if (totalPages >= 2) ensurePage(2, theme).catch(() => {});
+      } catch (err) {
+        notify(err?.message || 'Brifing kartı hazırlanamadı', 'bad');
+        close?.();
+      }
+    })();
   }, 'ed-bc-modal ed-bc-light');
 }

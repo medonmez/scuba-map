@@ -17,7 +17,7 @@ import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
 import { openBriefingCardModal } from './editor/briefing-card.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
-import { isMobile, setViewOrientation } from './device.js';
+import { isMobile, setViewOrientation, ensureViewOrientation } from './device.js';
 import { createTouchControls } from './ui/touch.js';
 import { Q, setQuality, qualityPixelRatio, QUALITY_TIERS, QUALITY_LABELS } from './quality.js';
 import { storage } from './storage.js';
@@ -460,7 +460,7 @@ function inscatterColor(d, dir) {
 // ---------------------------------------------------------------------------
 // Geçişler (siyaha kararma)
 const fader = $('fader');
-const fadeOut = () => new Promise((res) => { fader.classList.remove('clear'); setTimeout(res, 420); });
+const fadeOut = (ms = 420) => new Promise((res) => { fader.classList.remove('clear'); setTimeout(res, ms); });
 const fadeIn = () => requestAnimationFrame(() => requestAnimationFrame(() => fader.classList.add('clear')));
 
 let previewTimer = 0;
@@ -558,11 +558,17 @@ const menu = createMenu({
     const list = (cfg.night ? ex.night : ex.day).slice(0, 7).map((x) => x.name);
     return list.length ? `${cfg.night ? 'Gece: ' : ''}${list.join(', ')}` : '';
   },
-  onBriefingCard: async (key) => {
+  onBriefingCard: (key) => {
     if (!key) return;
-    try { await ensureMap(key); } catch { return; }
-    const m = MAPS.get(key);
-    if (m) openBriefingCardModal(m);
+    const loaded = MAPS.get(key);
+    if (loaded) { openBriefingCardModal(loaded); return; }
+    openBriefingCardModal({
+      name: SITES[key]?.name || 'Dalış Brifing Kartı',
+      load: async () => {
+        await ensureMap(key);
+        return MAPS.get(key);
+      },
+    });
   },
 });
 
@@ -583,7 +589,7 @@ const editor = createEditor({
 // Uygulama editörde açılır; Menü dalış simülasyonuna (dalışa başla, ayarlar, kontroller) geçer.
 // m verilmezse editör açık haritaya (kaydedilmemiş değişiklikleriyle) ya da başlangıç ekranına döner.
 async function openEditor(m) {
-  await fadeOut();
+  await fadeOut(220);
   finishDiveIntro();
   menu.close();
   hud.show(false); hud.reset();
@@ -600,9 +606,17 @@ async function openEditor(m) {
 }
 async function goMenu() {
   if (fromEditor) return openEditor();
-  await fadeOut();
-  setViewOrientation('landscape');
-  await catalogReady;
+  // Kararma, katalog ve yön dönüşü paralel yürüsün; varsayılan harita da beklemeden çekilsin
+  const orientP = ensureViewOrientation('landscape');
+  const dataP = catalogReady.then(async () => {
+    const officialKeys = officialSiteKeys();
+    const initialKey = officialKeys.length ? (officialKeys.includes(cfg.site) ? cfg.site : officialKeys[0]) : cfg.site;
+    if (initialKey && !MAPS.has(initialKey)) {
+      try { await ensureMap(initialKey); } catch { /* bozuk dosya */ }
+    }
+    return initialKey;
+  });
+  const [, , initialKey] = await Promise.all([fadeOut(200), orientP, dataP]);
   editor.close();
   audio.mute(false);
   paused = false;
@@ -616,15 +630,11 @@ async function goMenu() {
   state = 'menu';
   splash = wet = fog = 0;
   resetMenuCamera();
-  const officialKeys = officialSiteKeys();
-  const initialKey = officialKeys.length ? (officialKeys.includes(cfg.site) ? cfg.site : officialKeys[0]) : cfg.site;
-  if (initialKey && (siteKey !== initialKey || !MAPS.has(initialKey))) {
-    try { await ensureMap(initialKey); } catch { /* bozuk dosya */ }
-    if (MAPS.has(initialKey)) buildScene(initialKey);
-  } else { life?.rebuildResidents?.(); applyLighting(); }
+  if (initialKey && siteKey !== initialKey && MAPS.has(initialKey)) buildScene(initialKey);
+  else { life?.rebuildResidents?.(); applyLighting(); }
   menu.title();
   updateTitleShowcase();
-  prefetchNextShowcase();
+  setTimeout(() => { if (state === 'menu' && menu.screen === 'title') prefetchNextShowcase(); }, 1400);
   fadeIn();
 }
 
@@ -1805,6 +1815,14 @@ editor.open(null);
 // Açılışta yalnız hafif katalog okunur (0 harita JSON'ı, 0 3D sahne kurulumu).
 // Harita ve 3D sahne kullanıcı bir harita açtığında ya da simülasyona girdiğinde kurulur.
 const catalogReady = loadCatalog();
+// Başlangıç ekranı oturunca simülasyonun ilk resmî harita JSON'unu arka planda önbelleğe al (geçiş hızlansın)
+catalogReady.then(() => {
+  setTimeout(() => {
+    const officialKeys = officialSiteKeys();
+    const initialKey = officialKeys.length ? (officialKeys.includes(cfg.site) ? cfg.site : officialKeys[0]) : cfg.site;
+    if (initialKey && !MAPS.has(initialKey)) ensureMap(initialKey).catch(() => {});
+  }, 900);
+});
 requestAnimationFrame(frame);
 setTimeout(fadeIn, 150);
 
