@@ -481,13 +481,15 @@ function previewSite(k) {
 // Ana menüde tüm resmî haritaları sırayla önizle (kullanıcının seçtiği cfg.site değişmez)
 const SHOWCASE_ORDER = ['oasis-banko', 'bodrum-pacoz', 'ibrice-cehennem', 'ibrice-cennet'];
 let showcaseBusy = false, showcaseToken = 0, showcasePrefetched = null;
+// Yüklenemeyen resmî haritalar bu oturumda vitrin döngüsünden çıkarılır (her karede yeniden denenmez)
+const showcaseFailed = new Set();
 function officialSiteKeys() {
   const keys = SHOWCASE_ORDER.map((id) => 'map:' + id).filter((k) => SITES[k]?.official);
   for (const k of Object.keys(SITES)) if (SITES[k]?.official && !keys.includes(k)) keys.push(k);
   return keys;
 }
 function nextShowcaseKey() {
-  const keys = officialSiteKeys();
+  const keys = officialSiteKeys().filter((k) => k === siteKey || !showcaseFailed.has(k));
   if (keys.length < 2) return null;
   return keys[(keys.indexOf(siteKey) + 1) % keys.length];
 }
@@ -495,7 +497,7 @@ function prefetchNextShowcase() {
   const next = nextShowcaseKey();
   if (!next || MAPS.has(next) || showcasePrefetched === next) return;
   showcasePrefetched = next;
-  ensureMap(next).catch(() => { if (showcasePrefetched === next) showcasePrefetched = null; });
+  ensureMap(next).catch(() => { showcaseFailed.add(next); if (showcasePrefetched === next) showcasePrefetched = null; });
 }
 function updateTitleShowcase() {
   const box = $('titleShowcase');
@@ -524,7 +526,11 @@ async function advanceShowcase() {
     if (tok !== showcaseToken || state !== 'menu' || menu.screen !== 'title') return;
     attract.start = performance.now() / 1000;
     prefetchNextShowcase();
-  } catch { /* bozuk ya da çevrimdışı eksik harita */ }
+  } catch {
+    // Bozuk ya da çevrimdışı eksik harita: atla, kararan kadrajı geri getirip döngüyü baştan başlat
+    showcaseFailed.add(next);
+    if (tok === showcaseToken && state === 'menu') { attract.start = null; setMenuFade(1); }
+  }
   finally { showcaseBusy = false; }
 }
 
@@ -1251,7 +1257,7 @@ function attractCamera(now, dt) {
   let t = still ? 0 : elapsed;
   const H = world.surfaceAt;
   const views = site.official && MENU_VIEWS[site.mapId];
-  const cyclingTitle = menu.screen === 'title' && !still && officialSiteKeys().length > 1;
+  const cyclingTitle = menu.screen === 'title' && !still && !!nextShowcaseKey();
   if (views) {
     const totalDur = views.length * MENU_SHOT_SECONDS;
     if (cyclingTitle && elapsed >= totalDur - 3) prefetchNextShowcase();

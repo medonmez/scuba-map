@@ -874,7 +874,9 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
   }
 
   const openModal = ctx.modal || openStandaloneModal;
-  const notify = (msg, kind) => ctx.toast?.(msg, kind);
+  // Editör dışında (menüden) açıldığında editörün bildirimi görünmez: kartın kendi bildirimi kullanılır
+  let localToast = null;
+  const notify = (msg, kind) => (ctx.toast ? ctx.toast(msg, kind) : localToast?.(msg, kind));
 
   openModal(`
     <div class="ed-bc-bar">
@@ -897,6 +899,7 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
       <img id="edBcImg" class="hidden" alt="${esc(initialName)} brifing kartı" draggable="false">
       <button type="button" class="ed-bc-nav l hidden" id="edBcPrev" aria-label="Önceki sayfa">‹</button>
       <button type="button" class="ed-bc-nav r hidden" id="edBcNext" aria-label="Sonraki sayfa">›</button>
+      <div class="ed-bc-toast" id="edBcToast" role="status" aria-live="polite"></div>
     </div>`, (md, close) => {
     const imgEl = md.querySelector('#edBcImg');
     const loadEl = md.querySelector('#edBcLoading');
@@ -911,6 +914,14 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
     const shareBtn = md.querySelector('[data-a="share"]');
     const printBtn = md.querySelector('[data-a="print"]');
     let reqSeq = 0;
+    const toastEl = md.querySelector('#edBcToast');
+    let toastTm = 0;
+    localToast = (msg, kind = '') => {
+      toastEl.textContent = msg;
+      toastEl.className = `ed-bc-toast on ${kind}`;
+      clearTimeout(toastTm);
+      toastTm = setTimeout(() => (toastEl.className = 'ed-bc-toast'), 3200);
+    };
 
     function applyZoom() {
       const box = previewEl.getBoundingClientRect();
@@ -992,7 +1003,14 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
 
     // Yakınlaştır (çift tık / pinch / tekerlek), gezin (yakınken sürükle) ve sayfa değiştir (1×'te yatay kaydır)
     const ptrs = new Map();
-    let swipeStart = null, panStart = null, pinchStart = null, lastTap = 0;
+    // Çift dokunma pointerup ile (yalnız dokunmatik), çift tık dblclick ile algılanır; ikisi birden
+    // çalışırsa yakınlaştırma açılıp hemen geri kapanır.
+    let swipeStart = null, panStart = null, pinchStart = null, lastTap = 0, touchToggleAt = 0;
+    const tapToggle = () => {
+      const now = performance.now();
+      if (now - lastTap < 300) { lastTap = 0; touchToggleAt = now; toggleZoom(); }
+      else lastTap = now;
+    };
     previewEl.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button')) return;
       const p = viewPoint(e);
@@ -1029,11 +1047,7 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
       if (panStart && panStart.id === e.pointerId) {
         const moved = Math.hypot(p.x - panStart.x, p.y - panStart.y);
         panStart = null;
-        if (moved < 8) {
-          const now = performance.now();
-          if (now - lastTap < 300) { lastTap = 0; toggleZoom(); }
-          else lastTap = now;
-        }
+        if (moved < 8 && e.pointerType === 'touch') tapToggle();
         return;
       }
       if (swipeStart && swipeStart.id === e.pointerId) {
@@ -1043,16 +1057,15 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
           stepPage(dx < 0 ? 1 : -1);
           return;
         }
-        if (Math.hypot(dx, dy) < 10) {
-          const now = performance.now();
-          if (now - lastTap < 300) { lastTap = 0; toggleZoom(); }
-          else lastTap = now;
-        }
+        if (Math.hypot(dx, dy) < 10) tapToggle();
       }
     };
     previewEl.addEventListener('pointerup', endPtr);
     previewEl.addEventListener('pointercancel', endPtr);
-    previewEl.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleZoom(); });
+    previewEl.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button') || performance.now() - touchToggleAt < 600) return;
+      toggleZoom();
+    });
     previewEl.addEventListener('wheel', (e) => {
       e.preventDefault();
       zoom = Math.max(1, Math.min(3.2, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
@@ -1069,17 +1082,23 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
         const fname = `${map.id}-brifing.pdf`;
         downloadBlob(blob, fname);
         notify(`${fname} indirildi (${totalPages} sayfa yatay A4)`, 'good');
+      } catch (err) {
+        notify(err?.message || 'PDF hazırlanamadı', 'bad');
       } finally {
         setLoading(false);
       }
     };
     pngBtn.onclick = async () => {
       if (!map) return;
-      const entry = await ensurePage(page, theme);
-      const blob = await canvasToBlob(entry.cv);
-      const fname = page === 1 ? `${map.id}-brifing.png` : `${map.id}-canlilar-${page - 1}.png`;
-      downloadBlob(blob, fname);
-      notify(`${fname} indirildi`, 'good');
+      try {
+        const entry = await ensurePage(page, theme);
+        const blob = await canvasToBlob(entry.cv);
+        const fname = page === 1 ? `${map.id}-brifing.png` : `${map.id}-canlilar-${page - 1}.png`;
+        downloadBlob(blob, fname);
+        notify(`${fname} indirildi`, 'good');
+      } catch (err) {
+        notify(err?.message || 'PNG hazırlanamadı', 'bad');
+      }
     };
     if (shareBtn) {
       shareBtn.onclick = async () => {
@@ -1108,8 +1127,9 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
         const pages = await Promise.all(Array.from({ length: totalPages }, (_, i) => ensurePage(i + 1, theme)));
         setLoading(false);
         printDataUrls(pages.map((p) => p.url), theme);
-      } catch {
+      } catch (err) {
         setLoading(false);
+        notify(err?.message || 'Yazdırma hazırlanamadı', 'bad');
       }
     };
 
@@ -1131,8 +1151,12 @@ export function openBriefingCardModal(mapOrLoader, ctx = {}) {
         await refresh();
         if (totalPages >= 2) ensurePage(2, theme).catch(() => {});
       } catch (err) {
-        notify(err?.message || 'Brifing kartı hazırlanamadı', 'bad');
-        close?.();
+        const msg = err?.message || 'Brifing kartı hazırlanamadı';
+        if (ctx.toast) { ctx.toast(msg, 'bad'); close?.(); return; }
+        // Menüden açıldı: pencere sessizce kapanmasın, hata yükleme alanında kalsın
+        setLoading(true, msg);
+        loadEl.classList.add('err');
+        loadEl.querySelector('.ed-spin')?.remove();
       }
     })();
   }, 'ed-bc-modal ed-bc-light');
