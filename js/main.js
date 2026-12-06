@@ -15,6 +15,7 @@ import { createMenu } from './ui/menu.js';
 import { Wrist, PAGES } from './ui/wrist.js';
 import * as MAP from './maps/core.js';
 import { createEditor } from './editor/editor.js';
+import { openBriefingCardModal } from './editor/briefing-card.js';
 import { APP_NAME, MASTER_SHA256 } from './brand.js';
 import { isMobile, setViewOrientation } from './device.js';
 import { createTouchControls } from './ui/touch.js';
@@ -479,11 +480,22 @@ function previewSite(k) {
 // Menü
 // Ana menüde tüm resmî haritaları sırayla önizle (kullanıcının seçtiği cfg.site değişmez)
 const SHOWCASE_ORDER = ['oasis-banko', 'bodrum-pacoz', 'ibrice-cehennem', 'ibrice-cennet'];
-let showcaseBusy = false, showcaseToken = 0;
+let showcaseBusy = false, showcaseToken = 0, showcasePrefetched = null;
 function officialSiteKeys() {
   const keys = SHOWCASE_ORDER.map((id) => 'map:' + id).filter((k) => SITES[k]?.official);
   for (const k of Object.keys(SITES)) if (SITES[k]?.official && !keys.includes(k)) keys.push(k);
   return keys;
+}
+function nextShowcaseKey() {
+  const keys = officialSiteKeys();
+  if (keys.length < 2) return null;
+  return keys[(keys.indexOf(siteKey) + 1) % keys.length];
+}
+function prefetchNextShowcase() {
+  const next = nextShowcaseKey();
+  if (!next || MAPS.has(next) || showcasePrefetched === next) return;
+  showcasePrefetched = next;
+  ensureMap(next).catch(() => { if (showcasePrefetched === next) showcasePrefetched = null; });
 }
 function updateTitleShowcase() {
   const box = $('titleShowcase');
@@ -497,17 +509,21 @@ function updateTitleShowcase() {
 }
 async function advanceShowcase() {
   if (showcaseBusy || state !== 'menu' || menu.screen !== 'title') return;
-  const keys = officialSiteKeys();
-  if (keys.length < 2) return;
-  const next = keys[(keys.indexOf(siteKey) + 1) % keys.length];
+  const next = nextShowcaseKey();
+  if (!next) return;
   showcaseBusy = true;
   const tok = ++showcaseToken;
   try {
-    await ensureMap(next);
+    if (!MAPS.has(next)) await ensureMap(next);
     if (tok !== showcaseToken || state !== 'menu' || menu.screen !== 'title') return;
     buildScene(next);
     setMenuFade(0);
     updateTitleShowcase();
+    // Sahne ilk kez çizilip GPU'ya yüklendikten sonra zamanlayıcı başlasın: uzun karanlık bekleme yok
+    await new Promise((r) => requestAnimationFrame(r));
+    if (tok !== showcaseToken || state !== 'menu' || menu.screen !== 'title') return;
+    attract.start = performance.now() / 1000;
+    prefetchNextShowcase();
   } catch { /* bozuk ya da çevrimdışı eksik harita */ }
   finally { showcaseBusy = false; }
 }
@@ -541,6 +557,12 @@ const menu = createMenu({
     const ex = expectedSpecies(m);
     const list = (cfg.night ? ex.night : ex.day).slice(0, 7).map((x) => x.name);
     return list.length ? `${cfg.night ? 'Gece: ' : ''}${list.join(', ')}` : '';
+  },
+  onBriefingCard: async (key) => {
+    if (!key) return;
+    try { await ensureMap(key); } catch { return; }
+    const m = MAPS.get(key);
+    if (m) openBriefingCardModal(m);
   },
 });
 
@@ -602,6 +624,7 @@ async function goMenu() {
   } else { life?.rebuildResidents?.(); applyLighting(); }
   menu.title();
   updateTitleShowcase();
+  prefetchNextShowcase();
   fadeIn();
 }
 
@@ -745,6 +768,7 @@ function wristInput(code) {
 }
 window.addEventListener('keydown', (e) => {
   audio.init();
+  if (document.querySelector('.ed-bc-standalone')) return;
   if (state === 'editor') { editor.key(e); return; }
   if (menu.screen === 'collection' || menu.screen === 'species') {
     if (e.code === 'Tab' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || (['Space', 'Enter'].includes(e.code) && e.target.closest?.('button, a'))) return;
@@ -1202,6 +1226,8 @@ function setMenuFade(opacity) {
   if (opacity === attract.opacity) return;
   attract.opacity = opacity;
   canvas.style.opacity = opacity < 1 ? opacity : '';
+  const ts = $('titleShowcase');
+  if (ts && !ts.classList.contains('hidden')) ts.style.opacity = opacity < 1 ? opacity : '';
 }
 function resetMenuCamera() {
   attract.y = null;
@@ -1218,6 +1244,7 @@ function attractCamera(now, dt) {
   const cyclingTitle = menu.screen === 'title' && !still && officialSiteKeys().length > 1;
   if (views) {
     const totalDur = views.length * MENU_SHOT_SECONDS;
+    if (cyclingTitle && elapsed >= totalDur - 3) prefetchNextShowcase();
     if (cyclingTitle && elapsed >= totalDur) {
       setMenuFade(0);
       advanceShowcase();

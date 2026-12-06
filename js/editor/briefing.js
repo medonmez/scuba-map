@@ -72,7 +72,6 @@ export function createBriefingTour(ctx) {
             <button data-br="mode-underwater" class="on" title="Dalgıç gözüyle su altı bakışı">Su altı</button>
             <button data-br="mode-overview" title="Derinlik haritasında üstten takip">Üstten</button>
           </div>
-          <button class="ed-btn" data-br="card" title="Tek sayfa brifing kartı (PNG / PDF)">${ico(ICON.briefCard)}<span>Kart</span></button>
           <button class="ed-btn" data-br="exit" title="Brifing turundan çık (Esc)">${ico(ICON.close)}<span>Çık</span></button>
         </div>
       </div>`;

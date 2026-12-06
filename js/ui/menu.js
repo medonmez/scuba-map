@@ -466,20 +466,41 @@ export function createMenu(opts) {
   $('speciesLightbox').addEventListener('click', (e) => {
     if (e.target === $('speciesLightbox')) { sfx('back'); closeLightbox(); }
   });
-  // Dokunmatik: tür detayında ve lightbox'ta yatay kaydırma
+  // Dokunmatik: tür detayında ve lightbox'ta sağ/sol geçiş + aşağıdan yukarı geri jesti
   {
-    let start = null;
-    const el = $('s-species');
-    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button, a')) start = viewPoint(e); });
+    let start = null, swiped = false;
+    const el = $('s-species'), detail = document.querySelector('.species-detail');
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      if (e.target.closest('a, button:not(.species-photo-btn)')) return;
+      const p = viewPoint(e);
+      const atBottom = !detail || (detail.scrollTop + detail.clientHeight >= detail.scrollHeight - 8);
+      start = { ...p, atBottom, inLb: lbIdx >= 0, id: e.pointerId };
+      swiped = false;
+    });
     el.addEventListener('pointerup', (e) => {
-      if (!start) return;
+      if (!start || e.pointerId !== start.id) return;
       const { x, y } = viewPoint(e), dx = x - start.x, dy = y - start.y;
+      const { atBottom, inLb } = start;
       start = null;
-      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        if (lbIdx >= 0) stepLightbox(dx < 0 ? 1 : -1);
-        else stepSpecies(dx < 0 ? 1 : -1);
+      if (inLb && lbIdx >= 0) {
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          swiped = true; stepLightbox(dx < 0 ? 1 : -1);
+        } else if (dy < -52 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+          swiped = true; sfx('back'); closeLightbox();
+        }
+        return;
+      }
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        swiped = true; stepSpecies(dx < 0 ? 1 : -1);
+      } else if (dy < -65 && Math.abs(dy) > Math.abs(dx) * 1.35 && atBottom) {
+        swiped = true; sfx('back'); back?.();
       }
     });
+    el.addEventListener('pointercancel', () => { start = null; });
+    el.addEventListener('click', (e) => {
+      if (swiped) { swiped = false; e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
   }
 
   // ---------------- Kontroller
@@ -504,21 +525,42 @@ export function createMenu(opts) {
     nav(`${K('↑')}${K('↓')} Seç &nbsp; ${K('Enter')} Onayla &nbsp; ${K('Esc')} Devam`);
   }
 
-  // Site ekranındaki ok düğmeleri
+  // Site ekranındaki ok düğmeleri ve brifing kartı kısayolları
   $('sitePrev').onclick = () => stepSite(-1);
   $('siteNext').onclick = () => stepSite(1);
   $('siteGo').onclick = confirmSite;
-  // Dokunmatik: dalış noktası ekranında yatay kaydırma noktayı değiştirir
+  $('siteCard').onclick = () => { sfx('select'); opts.onBriefingCard?.(cfg.site); };
+  $('gearCard').onclick = () => { sfx('select'); opts.onBriefingCard?.(cfg.site); };
+  // Dokunmatik: dalış noktası ekranında yatay kaydırma noktayı, dikey kaydırma bölgeyi değiştirir
   {
     let start = null;
     const el = $('s-sites');
-    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button')) start = viewPoint(e); });
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !e.target.closest('button')) start = { ...viewPoint(e), id: e.pointerId }; });
     el.addEventListener('pointerup', (e) => {
-      if (!start) return;
+      if (!start || e.pointerId !== start.id) return;
       const { x, y } = viewPoint(e), dx = x - start.x, dy = y - start.y;
       start = null;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) stepSite(dx < 0 ? 1 : -1);
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) stepSite(dx < 0 ? 1 : -1);
+      else if (Math.abs(dy) > 55 && Math.abs(dy) > Math.abs(dx) * 1.4) stepRegion(dy < 0 ? 1 : -1);
     });
+    el.addEventListener('pointercancel', () => { start = null; });
+  }
+  // Dokunmatik: sol kenardan sağa kaydırarak önceki menüye dön (koleksiyon, ekipman, ayarlar, kontroller)
+  {
+    let edge = null;
+    const uiEl = $('ui');
+    uiEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' || !cur || cur === 'title' || cur === 'pause' || (cur === 'species' && lbIdx >= 0)) return;
+      const p = viewPoint(e);
+      if (p.x <= 34) edge = { ...p, id: e.pointerId };
+    });
+    uiEl.addEventListener('pointerup', (e) => {
+      if (!edge || e.pointerId !== edge.id) return;
+      const { x, y } = viewPoint(e), dx = x - edge.x, dy = y - edge.y;
+      edge = null;
+      if (dx > 65 && dx > Math.abs(dy) * 1.5 && back) { sfx('back'); back(); }
+    });
+    uiEl.addEventListener('pointercancel', () => { edge = null; });
   }
   $('toEditor').onclick = () => { sfx('back'); opts.onEditor(); };
   document.querySelectorAll('[data-back]').forEach((b) => (b.onclick = () => { sfx('back'); back?.(); }));

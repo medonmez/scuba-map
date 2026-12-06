@@ -223,7 +223,7 @@ export function createEditor(engine) {
         <button class="ed-ico" data-act="fly" id="edFlyBtn" title="Uçuş modu (G): sağ tık basılı bak, WASD ilerle, Q/E alçal/yüksel, Shift hızlı, tekerlek ileri/geri">${ico(ICON.fly)}</button>
         <button class="ed-ico" data-act="diver" id="edDiverBtn" title="Su altı bakışı (H): imlecin altındaki noktaya dalgıç gözüyle in, oyundaki ışık ve renklerle etrafa bak">${ico(ICON.diver)}</button>
         <button class="ed-ico" data-act="briefTour" id="edBriefBtn" title="Brifing turu: rota boyunca otomatik su altı ve üstten tur">${ico(ICON.briefTour)}</button>
-        <button class="ed-ico" data-act="briefCard" id="edCardBtn" title="Brifing kartı: tek sayfa PNG indir / paylaş / PDF yazdır">${ico(ICON.briefCard)}</button>
+        <button class="ed-ico" data-act="briefCard" id="edCardBtn" title="Brifing kartı: 2 sayfa PNG indir / paylaş / PDF yazdır">${ico(ICON.briefCard)}</button>
         <button class="ed-ico" data-act="mini" id="edMiniBtn" title="Mini harita (N)">${ico(ICON.mini)}</button>
         <div class="ed-dd"><button class="ed-ico" data-pop="edLayers" title="Katmanlar: nesneleri, Posidonia'yı, balıkları, su yüzeyini, rotayı geçici gizle">${ico(ICON.layers)}</button><div class="ed-pop ed-menu hidden" id="edLayers" role="menu"></div></div>
         </span>
