@@ -47,6 +47,7 @@ export const OBJECTS = {
   wallrock: { label: 'Kaya duvarı', group: 'Yapı', r: 2.2, cy: 1.2, scale: [1, 1.6], fp: 5.5 },
   arch: { label: 'Kaya kemeri', group: 'Yapı', r: 1.2, cy: 1.5, scale: [1, 1.6], fp: 4.2 },
   tunnel: { label: 'Tünel / mağara', group: 'Yapı', r: 3.5, cy: 1.5, scale: [1, 1.5], fp: 5 },
+  passage: { label: 'Doğal geçit', group: 'Yapı', r: 3.2, cy: 1.6, scale: [0.8, 1.4], fp: 5.5 },
   wreck: { label: 'Tekne batığı', group: 'Yapı', r: 2.2, cy: 1, scale: [0.9, 1.3], fp: 6.5 },
   dakota_engine: { label: 'Dakota · Kopmuş motor', group: 'Yapı', r: 0.8, cy: 0.5, scale: [1, 1], fp: 2, tilt: true },
   dakota_wing: { label: 'Dakota · Kokpit ve kanatlar', group: 'Yapı', r: 1.4, cy: 1.3, scale: [1, 1], fp: 14.6, tilt: true },
@@ -151,9 +152,9 @@ export function resizeMap(m, { size, offsetX = 0, offsetZ = 0 } = {}) {
   const removedObjects = prevObjs - m.objects.length;
   m.boat.x = Math.round(clamp(m.boat.x - ox, -lim, lim) * 10) / 10;
   m.boat.z = Math.round(clamp(m.boat.z - oz, -lim, lim) * 10) / 10;
-  if (m.entry) {
-    m.entry.x = Math.round(clamp(m.entry.x - ox, -lim, lim) * 10) / 10;
-    m.entry.z = Math.round(clamp(m.entry.z - oz, -lim, lim) * 10) / 10;
+  for (const e of [m.entry, m.drop]) if (e) {
+    e.x = Math.round(clamp(e.x - ox, -lim, lim) * 10) / 10;
+    e.z = Math.round(clamp(e.z - oz, -lim, lim) * 10) / 10;
   }
   let removedWaypoints = 0;
   if (m.route?.pts?.length) {
@@ -248,7 +249,7 @@ function solidSig(m) {
   const ground = (x, z) => baseHeight(m, x, z);
   for (const o of m.objects) {
     if (!SOLID_TYPES.has(o.t)) continue;
-    h += o.x * 31.7 + o.z * 17.3 + o.s * 7.1 + o.r * 3.3 + ground(o.x, o.z) * 5.9;
+    h += o.x * 31.7 + o.z * 17.3 + o.s * 7.1 + o.r * 3.3 + ground(o.x, o.z) * 5.9 + (o.lift || 0) * 11.9;
     if (followsSlope) {
       const [dx, dz] = stoneSlope(o, ground);
       h += dx * (o.x + 277) + dz * (o.z + 379);
@@ -336,7 +337,7 @@ export function createMap({ id, name, size = 200, res, depth = 14, template = 'f
     format: FORMAT, version: VERSION, id: id || slugify(name || 'harita'), name: name || 'Yeni harita', kind, description, region: cleanRegion(region), official: !!official,
     size, res, seed: seed ?? Math.floor(Math.random() * 1e6), terrain: { detail: 1, rockTone: 'default', sandTone: 'default' },
     heights: new Float32Array(n * n), rock: new Float32Array(n * n), seagrass: new Float32Array(n * n), sand: new Uint8Array(n * n),
-    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, life: { fish: 1, ecosystem: 'auto', biolum: 1 }, route: null,
+    objects: [], water: structuredClone(WATER_DEFAULTS), boat: { x: 0, z: -size * 0.12, yaw: 0.4 }, entry: null, drop: null, life: { fish: 1, ecosystem: 'auto', biolum: 1 }, route: null,
     updated: new Date().toISOString(),
   };
   const nz = new Noise2D(m.seed);
@@ -902,12 +903,20 @@ export function setObjectTilt(o, pitch, roll) {
   return o;
 }
 
-export function addObject(m, t, x, z, rot, s, { pitch, roll } = {}) {
+/** Dikey konum (m): 0 = zemine/kayaya oturur, pozitif havaya kaldırır, negatif gömer */
+export const LIFT_MIN = -5, LIFT_MAX = 30;
+export function setObjectLift(o, lift) {
+  const v = Number.isFinite(lift) ? Math.round(clamp(lift, LIFT_MIN, LIFT_MAX) * 100) / 100 : 0;
+  if (v) o.lift = v; else delete o.lift;
+  return o;
+}
+
+export function addObject(m, t, x, z, rot, s, { pitch, roll, lift } = {}) {
   if (!OBJECTS[t]) throw new Error(`Bilinmeyen nesne türü: ${t}. Geçerli: ${Object.keys(OBJECTS).join(', ')}`);
   const half = m.size / 2 - 1;
   if (Math.abs(x) > half || Math.abs(z) > half) return false;
   const o = { t, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, r: Math.round((rot ?? 0) * 1000) / 1000, s: Math.round((s ?? 1) * 100) / 100 };
-  m.objects.push(setObjectTilt(o, pitch, roll));
+  m.objects.push(setObjectLift(setObjectTilt(o, pitch, roll), lift));
   return true;
 }
 
@@ -1019,7 +1028,7 @@ export function placeAlongLine(m, { points, type, spacing = 2, jitter = 0, align
  * Seçilen nesneleri taşır, döndürür ve büyütür. Döndürme/ölçek seçimin ağırlık merkezi (ya da pivot) etrafında.
  * Dönüş: etkilenen nesne sayısı
  */
-export function transformObjects(m, { types, region, dx = 0, dz = 0, rotateDeg = 0, scaleMul = 1, pivot } = {}) {
+export function transformObjects(m, { types, region, dx = 0, dz = 0, dy = 0, rotateDeg = 0, scaleMul = 1, pivot } = {}) {
   const list = m.objects.filter((o) => (!types || types.includes(o.t)) && inRegion(region, o.x, o.z));
   if (!list.length) return 0;
   const [px, pz] = pivot || [list.reduce((a, o) => a + o.x, 0) / list.length, list.reduce((a, o) => a + o.z, 0) / list.length];
@@ -1031,6 +1040,7 @@ export function transformObjects(m, { types, region, dx = 0, dz = 0, rotateDeg =
     o.z = Math.round(clamp(pz + lx * sn + lz * c + dz, -half, half) * 100) / 100;
     o.r = Math.round((o.r - a) * 1000) / 1000;
     o.s = Math.round(clamp(o.s * scaleMul, 0.1, 10) * 100) / 100;
+    if (dy) setObjectLift(o, (o.lift || 0) + dy);
   }
   return list.length;
 }
@@ -1086,7 +1096,7 @@ export function mapToSite(m) {
     temp: w.temp, tempDeep: w.tempDeep, thermocline: w.thermocline,
     current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, sunElev: w.sunElev, sunAz: w.sunAz,
     deepTint: [0.05, 0.3, 0.5], suggestedSuit: suit, fishDensity: m.life?.fish ?? 1, particles: w.particles ?? 1,
-    custom: true, mapId: m.id, region: m.official ? (m.region || 'diger') : 'calisma', official: !!m.official, shore: !!m.entry,
+    custom: true, mapId: m.id, region: m.official ? (m.region || 'diger') : 'calisma', official: !!m.official, shore: !!m.entry, drop: !m.entry && !!m.drop,
   };
 }
 
@@ -1158,9 +1168,10 @@ export function encode(m) {
     updated: new Date().toISOString(),
     heights: b64FromBytes(new Uint8Array(h16.buffer)), rock: b64FromBytes(r8), seagrass: b64FromBytes(g8),
     ...(m.sand && m.sand.some((v) => v) ? { sand: b64FromBytes(Uint8Array.from(m.sand)) } : {}),
-    objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s, ...(o.pitch || o.roll ? [o.pitch, o.roll] : [])]),
+    objects: m.objects.map((o) => [o.t, o.x, o.z, o.r, o.s, ...(o.lift ? [o.pitch || 0, o.roll || 0, o.lift] : o.pitch || o.roll ? [o.pitch, o.roll] : [])]),
     ...(route ? { route } : {}),
     ...(m.entry ? { entry: m.entry } : {}),
+    ...(m.drop && !m.entry ? { drop: m.drop } : {}),
     ...(typeof m.farBoat === 'boolean' ? { farBoat: m.farBoat } : {}),
   };
 }
@@ -1197,10 +1208,10 @@ export function decode(j) {
     size: j.size, res: j.res, seed: j.seed ?? 1, terrain: { detail: 1, rockTone: 'default', sandTone: 'default', ...(j.terrain || {}) },
     heights, rock: toF(j.rock), seagrass: toF(j.seagrass),
     sand: (() => { const u = new Uint8Array(n); if (j.sand) { const b = bytesFromB64(j.sand); for (let k = 0; k < n; k++) u[k] = Math.min(b[k] || 0, SAND_IDS.length); } return u; })(),
-    objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s, pitch, roll]) => setObjectTilt({ t, x, z, r, s }, pitch, roll)),
+    objects: (j.objects || []).filter((o) => OBJECTS[o[0]]).map(([t, x, z, r, s, pitch, roll, lift]) => setObjectLift(setObjectTilt({ t, x, z, r, s }, pitch, roll), lift)),
     water: { ...structuredClone(WATER_DEFAULTS), ...(j.water || {}), current: { ...WATER_DEFAULTS.current, ...(j.water?.current || {}) } },
     boat: { x: 0, z: 0, yaw: 0, ...(j.boat || {}) }, life: cleanLife(j.life), updated: j.updated,
-    route: cleanRoute(j.route), entry: cleanEntry(j.entry), farBoat: typeof j.farBoat === 'boolean' ? j.farBoat : undefined,
+    route: cleanRoute(j.route), entry: cleanEntry(j.entry), drop: j.entry ? null : cleanEntry(j.drop), farBoat: typeof j.farBoat === 'boolean' ? j.farBoat : undefined,
   };
 }
 
@@ -1212,6 +1223,72 @@ export function cleanEntry(e) {
   const h = Number.isFinite(e.heading) ? e.heading : 90;
   return { x: Math.round(e.x * 10) / 10, z: Math.round(e.z * 10) / 10, heading: Math.round(((h % 360) + 360) % 360) };
 }
+// drop: { x, z, heading } — drop-off (bırakma) dalışı: tekne dalgıcı bu noktada bırakır (heading teknenin baş yönü,
+// pusula derecesi), dalgıç suya atlayınca tekne motorla m.boat'a (alma noktası) gider ve orada rölantide bekler.
+// Kıyı girişiyle birlikte kullanılmaz (entry varsa drop yok sayılır).
+/** Pusula baş yönü (derece) → tekne yaw'ı (radyan; m.boat.yaw ile aynı kural: ileri = (cos yaw, −sin yaw)) */
+export const headingToYaw = (deg) => (90 - deg) * Math.PI / 180;
+export const yawToHeading = (yaw) => Math.round((((90 - yaw * 180 / Math.PI) % 360) + 360) % 360);
+/** Haritada drop-off var mı (kıyı girişi yoksa) */
+export const dropOf = (m) => (!m.entry && m.drop ? m.drop : null);
+
+/**
+ * Teknenin bırakma noktasından alma noktasına gideceği yol: en az minDepth suda kalan, karayı/sığlığı dolanan
+ * kaba ızgara A* + görüş hattı kısaltması. Dönüş [{x,z}, ...] (ilk = a, son = b) ya da yol yoksa null.
+ */
+export function boatPath(m, a, b, minDepth = 2.5) {
+  const half = m.size / 2, step = Math.max(2, m.size / 160), n = Math.floor(m.size / step) + 1;
+  const deep = (x, z) => Math.abs(x) <= half && Math.abs(z) <= half && -baseHeight(m, x, z) >= minDepth;
+  const clear = (p, q) => {
+    const d = Math.hypot(q.x - p.x, q.z - p.z), k = Math.max(1, Math.ceil(d / (step * 0.5)));
+    for (let i = 0; i <= k; i++) if (!deep(lerp(p.x, q.x, i / k), lerp(p.z, q.z, i / k))) return false;
+    return true;
+  };
+  if (clear(a, b)) return [{ x: a.x, z: a.z }, { x: b.x, z: b.z }];
+  const X = (i) => -half + i * step, idx = (x) => clamp(Math.round((x + half) / step), 0, n - 1);
+  const ok = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) ok[j * n + i] = deep(X(i), X(j)) ? 1 : 0;
+  const s = idx(a.z) * n + idx(a.x), g = idx(b.z) * n + idx(b.x);
+  ok[s] = ok[g] = 1;
+  const G = new Float32Array(n * n).fill(Infinity), from = new Int32Array(n * n).fill(-1), done = new Uint8Array(n * n);
+  const heap = [];   // ikili yığın: [f, düğüm]
+  const push = (f, v) => { heap.push([f, v]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let mi = c; if (l < heap.length && heap[l][0] < heap[mi][0]) mi = l; if (r < heap.length && heap[r][0] < heap[mi][0]) mi = r; if (mi === c) break; [heap[mi], heap[c]] = [heap[c], heap[mi]]; c = mi; } } return top; };
+  const gi = g % n, gj = Math.floor(g / n), hEst = (v) => Math.hypot(v % n - gi, Math.floor(v / n) - gj);
+  G[s] = 0; push(hEst(s), s);
+  while (heap.length) {
+    const [, v] = pop();
+    if (done[v]) continue;
+    done[v] = 1;
+    if (v === g) break;
+    const vi = v % n, vj = Math.floor(v / n);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const i = vi + di, j = vj + dj;
+      if (i < 0 || j < 0 || i >= n || j >= n) continue;
+      const w = j * n + i;
+      if (!ok[w] || done[w]) continue;
+      const c = G[v] + (di && dj ? Math.SQRT2 : 1);
+      if (c < G[w]) { G[w] = c; from[w] = v; push(c + hEst(w), w); }
+    }
+  }
+  if (!done[g]) return null;
+  const raw = [];
+  for (let v = g; v !== -1; v = from[v]) raw.push({ x: X(v % n), z: X(Math.floor(v / n)) });
+  raw.reverse();
+  raw[0] = { x: a.x, z: a.z }; raw[raw.length - 1] = { x: b.x, z: b.z };
+  // Görüş hattı kısaltması: her noktadan doğrudan görülebilen en uzak noktaya atla
+  const out = [raw[0]];
+  for (let k = 0; k < raw.length - 1;) {
+    let far = k + 1;
+    for (let q = raw.length - 1; q > k + 1; q--) if (clear(raw[k], raw[q])) { far = q; break; }
+    out.push(raw[far]); k = far;
+  }
+  return out;
+}
+/** Yol uzunluğu (m) */
+export const pathLength = (P) => P.reduce((s, p, k) => (k ? s + Math.hypot(p.x - P[k - 1].x, p.z - P[k - 1].z) : 0), 0);
+
 /** Uzakta demirli süs teknesi görünür mü: açıkça ayarlanmadıysa teknesiz (kıyı girişli) haritada yok */
 export const hasFarBoat = (m) => (typeof m.farBoat === 'boolean' ? m.farBoat : !m.entry);
 /** Pusula yönü → birim vektör (x doğu, z güney) */
@@ -1314,6 +1391,13 @@ export function validate(m) {
   } else {
     const bh = baseHeight(m, m.boat.x, m.boat.z);
     if (bh > -2.5) issues.push(`Tekne ${(-bh).toFixed(1)} m derinlikte; en az 2.5 m olmalı (karaya oturur).`);
+    const dr = dropOf(m);
+    if (dr) {
+      const dh = baseHeight(m, dr.x, dr.z), half = m.size / 2;
+      if (Math.abs(dr.x) > half || Math.abs(dr.z) > half) issues.push('Bırakma noktası harita dışında.');
+      else if (dh > -2.5) issues.push(`Bırakma noktası ${(-dh).toFixed(1)} m suda; tekne için en az 2.5 m olmalı.`);
+      else if (bh <= -2.5 && !boatPath(m, dr, m.boat)) issues.push('Tekne bırakma noktasından alma noktasına derin sudan gidemiyor (arada kara ya da sığlık var).');
+    }
   }
   if (st.maxDepth < 3) issues.push('Harita çok sığ; dalış için en az 3 m derinlik gerekir.');
   if (st.maxDepth > 60) issues.push(`En derin nokta ${st.maxDepth} m; eğlence dalışı sınırı 40 m.`);
@@ -1331,7 +1415,7 @@ const OBJ_COLORS = {
   cucumber: [90, 60, 40], anchor: [120, 70, 50], column: [235, 230, 215], ribs: [100, 70, 45],
   orfoz: [158, 130, 72], muren: [178, 140, 46], ahtapot: [182, 102, 78], aslan: [225, 76, 58],
   iskorpit: [214, 82, 54], vatoz: [148, 134, 104], bocek: [200, 70, 42], caretta: [132, 118, 66],
-  wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40], statue: [90, 200, 170],
+  wallrock: [80, 74, 68], arch: [140, 120, 95], tunnel: [60, 52, 48], passage: [74, 66, 58], wreck: [170, 80, 40], pier: [230, 230, 230], mooring: [255, 120, 20], platform: [250, 210, 40], statue: [90, 200, 170],
   dakota_engine: [187, 165, 115], dakota_wing: [176, 155, 109], dakota_tail: [166, 145, 102],
 };
 export function depthColor(d) {
@@ -1436,6 +1520,18 @@ export function previewRGBA(m, { size = 512, mode = 'depth', contourStep, grid =
     for (let k = 0; k <= 8; k++) dot(e.x + ex * k, e.z + ez * k, Math.max(1.2, 1.4 / px), [255, 220, 40]);
     dot(e.x, e.z, Math.max(3.2, 2.6 / px), [30, 20, 10]); dot(e.x, e.z, Math.max(2.4, 2 / px), [255, 220, 40]);
     return { width: W, height: H, data, contourStep: step };
+  }
+  // drop-off: bırakma noktasında soluk tekne + alma noktasına giden kesikli tekne yolu
+  const dr = dropOf(m);
+  if (boat && dr) {
+    const P = boatPath(m, dr, m.boat) || [dr, m.boat], rw = Math.max(0.6, 0.6 / px);
+    for (let k = 1; k < P.length; k++) {
+      const a = P[k - 1], c = P[k], n = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.z - a.z) / (px * 0.7)));
+      for (let t = 0; t <= n; t++) if ((t % 8) < 4) dot(lerp(a.x, c.x, t / n), lerp(a.z, c.z, t / n), rw, [235, 240, 245]);
+    }
+    const y = headingToYaw(dr.heading), gx = Math.cos(y), gz = -Math.sin(y);
+    for (let k = -7; k <= 7; k++) dot(dr.x + gx * k, dr.z + gz * k, Math.max(1.5, 2.2 / px), [190, 200, 210]);
+    dot(dr.x + gx * 7.5, dr.z + gz * 7.5, Math.max(1.5, 2.4 / px), [230, 40, 40]);
   }
   // tekne: beyaz gövde + kırmızı baş
   const b = m.boat, fx = Math.cos(b.yaw), fz = -Math.sin(b.yaw);

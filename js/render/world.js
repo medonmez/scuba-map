@@ -5,7 +5,7 @@ import { merge, mat, branch, lumpySphere } from '../util/geom.js';
 import { patchMaterial } from './water.js';
 import { Q } from '../quality.js';
 import { waveHeight } from '../config.js';
-import { heightFn, baseHeight, layerAt, hasFarBoat, sandColorAt, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
+import { heightFn, baseHeight, layerAt, hasFarBoat, sandColorAt, dropOf, headingToYaw, boatPath, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
 import { surface } from './surfaces.js';
 import { propGeometries } from './props.js';
 import { DAKOTA_COLLIDERS, DAKOTA_WING_BOXES, dakotaGeometries } from './dakota.js';
@@ -115,9 +115,9 @@ const PALETTES = {
   wreck: [[1, 1, 1], [0.92, 0.9, 0.88]], pier: [[1, 1, 1], [0.94, 0.95, 0.9]], pierdeck: [[1, 1, 1]], mooring: [[1, 1, 1], [0.92, 0.94, 0.9]],
   mrope: [[1, 1, 1]], mbuoy: [[1, 1, 1]], platform: [[1, 1, 1], [0.9, 0.92, 0.95]], statue: [[1, 1, 1], [0.94, 0.97, 0.93]],
 };
-for (const k of ['wallrock', 'arch', 'tunnel']) PALETTES[k] = PALETTES.rock;
+for (const k of ['wallrock', 'arch', 'tunnel', 'passage']) PALETTES[k] = PALETTES.rock;
 const COLLIDE = { branching: [0.55, 0.4], table: [0.9, 0.4], brain: [0.55, 0.15], fan: [0.5, 0.6], sponge: [0.4, 0.45], soft: [0.35, 0.25], rock: [0.85, 0.1], boulder: [0.85, 0.1], slab: [1.0, 0.05], amphora: [0.3, 0.2], pinna: [0.15, 0.3], anchor: [0.55, 0.12], column: [0.5, 0.22], ribs: [1.0, 0.3] };
-const ROCKY = new Set(['rock', 'boulder', 'slab', 'wallrock', 'arch', 'tunnel']);
+const ROCKY = new Set(['rock', 'boulder', 'slab', 'wallrock', 'arch', 'tunnel', 'passage']);
 const ROCK_TILE_SIZE = 24;
 const GRASS_TILE_SIZE = 24;
 const ROCK_TILE_MIN_TRIANGLES = 40000;
@@ -140,6 +140,8 @@ const STRUCT_SPHERES = (() => {
     wallrock: [-4, -2, 0, 2, 4].flatMap((x) => [[x, 0.9, 0, 1.6], [x, 2.2, 0, 1.1]]),
     arch: [...arc(3.4, 0.9, [0]), [-3.5, 0.4, 0, 1.4], [3.5, 0.4, 0, 1.4]],
     tunnel: arc(3.45, 0.85, [-3.6, -2.2, -0.8, 0.6, 2, 3.4]),
+    passage: [-3.6, -1.8, 0, 1.8, 3.6].flatMap((z) => [[-3.6, 0.9, z + 0.4, 1.6], [-3.6, 2.5, z + 0.4, 1.3], [3.7, 0.9, z - 0.5, 1.6], [3.7, 2.3, z - 0.5, 1.3]])
+      .concat([-2.6, 0, 2.6].flatMap((x) => [-1.9, 0.2, 2.3].map((z) => [x, 3.55, z, 0.95]))),
     wreck: [-4.8, -3.2, -1.6, 0, 1.6, 3.2, 4.6].map((x) => [x, 0.9, 0, x > 3 ? 1.1 : 1.6]).concat([[-2.6, 3.1, 0, 1.3]]),
     mooring: [[0, 0.4, 0, 0.75]],
     platform: [[-0.8, 0.75, -0.8, 0.75], [0.8, 0.75, -0.8, 0.75], [-0.8, 0.75, 0.8, 0.75], [0.8, 0.75, 0.8, 0.75], [0, 0.75, 0, 0.75]],
@@ -363,7 +365,7 @@ export function buildWorld(siteKey, scene, map = null) {
     rock: rockMat, boulder: rockMat, slab: rockMat, algae: algaeMat, kelp: kelpMat, grass: grassMat, amphora: amphoraMat,
     anchor: relicMat, column: relicMat, ribs: relicMat, pinna: shellMat, urchin: critterMat, starfish: critterMat, cucumber: critterMat,
     anemone: anemoneMat, fanworm: wormMat,
-    wallrock: rockMat, arch: rockMat, tunnel: rockMat, wreck: relicMat, pier: relicMat, pierdeck: relicMat, mooring: relicMat, platform: relicMat, statue: relicMat,
+    wallrock: rockMat, arch: rockMat, tunnel: rockMat, passage: rockMat, wreck: relicMat, pier: relicMat, pierdeck: relicMat, mooring: relicMat, platform: relicMat, statue: relicMat,
     dakota_engine: dakotaMat, dakota_wing: dakotaMat, dakota_tail: dakotaMat,
     mrope: patchMaterial(std({ roughness: 0.8 })), mbuoy: patchMaterial(std({ roughness: 0.45 })),
   };
@@ -412,7 +414,7 @@ export function buildWorld(siteKey, scene, map = null) {
       // Nesnenin konumundan türeyen sabit rastgelelik: zemin düzenlense de biçim/renk değişmez
       const q = hq(Math.round(o.x * 100), Math.round(o.z * 100), map.seed), r = mulberry32(q);
       if (dakota) {
-        const y = heightAt(o.x, o.z) - 0.06 * o.s;
+        const y = heightAt(o.x, o.z) - 0.06 * o.s + (o.lift || 0);
         const rx = o.roll || 0, ry = o.r, rz = o.pitch || 0;
         placements[type].push({ x: o.x, y, z: o.z, s: o.s, rx, ry, rz, q, oi, rotationOrder: dakotaRotationOrder });
         wreckAngles.set(rx, ry, rz, dakotaRotationOrder);
@@ -445,6 +447,7 @@ export function buildWorld(siteKey, scene, map = null) {
         let y = heightAt(o.x, o.z);
         for (const [lx, lz] of foot) { const [wx, wz] = W(lx, lz); y = Math.min(y, heightAt(wx, wz)); }
         y -= 0.1 * o.s;
+        y += o.lift || 0;
         const base = { x: o.x, z: o.z, s: o.s, ry: o.r, rx: 0, rz: 0, q, oi };
         if (type === 'pier') {
           // Kazıklar zeminden su yüzünün 1 m üstüne uzanır; üstte iskele tabliyesi
@@ -468,7 +471,7 @@ export function buildWorld(siteKey, scene, map = null) {
         return;
       }
       // Mercan, sünger ve kirpi gibi nesneler altındaki kayanın tepesine oturur.
-      const y = surfaceAt(o.x, o.z) - 0.05 * o.s;
+      const y = surfaceAt(o.x, o.z) - 0.05 * o.s + (o.lift || 0);
       const rx = type === 'amphora' ? 1.35 + (r() - 0.5) * 0.3 : (r() - 0.5) * 0.15;
       placements[type].push({ x: o.x, y, z: o.z, s: o.s, ry: o.r, rx, rz: (r() - 0.5) * 0.15, q, oi });
       const cc = COLLIDE[type];
@@ -694,6 +697,9 @@ export function buildWorld(siteKey, scene, map = null) {
   // Kıyı girişli haritada tekne yok: haritanın çok dışına alınır ve gizlenir (uzaktaki tekne girişe göre aranır)
   const shoreEntry = map?.entry ? new THREE.Vector3(map.entry.x, 0, map.entry.z) : null;
   if (shoreEntry) boatPos.set(map.size * 4, 0, map.size * 4);
+  // Drop-off: tekne dalışa bırakma noktasında başlar (demirsiz); dalgıç suya atlayınca alma noktasına (map.boat) gider
+  const dropPt = shoreEntry ? null : dropOf(map);
+  if (dropPt) { boatPos.set(dropPt.x, 0, dropPt.z); boatYaw = headingToYaw(dropPt.heading); }
   const boat = buildBoat();
   boat.position.copy(boatPos);
   boat.rotation.y = boatYaw;
@@ -736,7 +742,49 @@ export function buildWorld(siteKey, scene, map = null) {
   const lineUp = new THREE.Vector3(0, 1, 0), lineDir = new THREE.Vector3(), lineTop = new THREE.Vector3();
   const lineMesh = new THREE.Mesh(branch(new THREE.Vector3(), lineUp, 0.014, 0.014, 5), rope);
   group.add(lineMesh);
-  if (shoreEntry) { lineMesh.visible = false; if (anchorMesh) anchorMesh.visible = false; }
+  if (shoreEntry || dropPt) { lineMesh.visible = false; if (anchorMesh) anchorMesh.visible = false; }
+
+  // --- Drop-off: tekne motorla alma noktasına gider (kinematik sürüş: hızlanma, dönüş hızı, yavaşlayıp yanaşma) ---
+  const BOAT_VMAX = 4.5;   // ≈ 9 knot
+  let drive = null, boatSpeed = 0, throttle = 0, lastT = null;
+  const startDrive = () => {
+    if (!dropPt || drive) return false;
+    const a = { x: boatPos.x, z: boatPos.z }, b = { x: map.boat.x, z: map.boat.z };
+    // Yanaşma: alma noktasının 20 m gerisinden onun baş yönünde düz gelir (varınca hizalı durur)
+    const ap = { x: b.x - Math.cos(map.boat.yaw) * 20, z: b.z + Math.sin(map.boat.yaw) * 20 };
+    const toAp = boatPath(map, a, ap), last = boatPath(map, ap, b);
+    drive = { P: toAp && last?.length === 2 && Math.hypot(ap.x - a.x, ap.z - a.z) > 25 ? [...toAp, b] : boatPath(map, a, b) || [a, b], k: 1, done: false };
+    return true;
+  };
+  const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const stepBoat = (dt) => {
+    if (!drive || drive.done) {
+      boatSpeed = Math.max(0, boatSpeed - 1.2 * dt); throttle += (0 - throttle) * Math.min(1, dt * 1.5);
+      if (drive) {   // durduktan sonra kalan süzülme ve baş yönünü bekleme yönüne yavaşça çevirme
+        boatPos.x += Math.cos(boatYaw) * boatSpeed * dt; boatPos.z += -Math.sin(boatYaw) * boatSpeed * dt;
+        boatYaw += clamp(wrapPi(map.boat.yaw - boatYaw), -0.07 * dt, 0.07 * dt);
+      }
+      return;
+    }
+    const P = drive.P, last = drive.k === P.length - 1, tg = P[drive.k];
+    const dx = tg.x - boatPos.x, dz = tg.z - boatPos.z, d = Math.hypot(dx, dz);
+    let rem = d;
+    for (let k = drive.k + 1; k < P.length; k++) rem += Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z);
+    const want = Math.atan2(-dz, dx);
+    const err = wrapPi(want - boatYaw);
+    const turnRate = 0.12 + 0.3 * Math.min(1, boatSpeed / 2);
+    boatYaw += clamp(err, -turnRate * dt, turnRate * dt);
+    let vt = Math.min(BOAT_VMAX, Math.sqrt(2 * 0.45 * Math.max(0, rem - 1)) + 0.3) * clamp(Math.cos(err), 0.25, 1);
+    // Vardı: noktaya 1.5 m'den yakın ya da yanından geçip arkada bıraktı
+    if (last && (d < 2 || (d < 8 && Math.cos(boatYaw) * dx - Math.sin(boatYaw) * dz < 0))) { vt = 0; drive.done = true; }
+    boatSpeed += clamp(vt - boatSpeed, -1.0 * dt, 0.7 * dt);
+    boatPos.x += Math.cos(boatYaw) * boatSpeed * dt;
+    boatPos.z += -Math.sin(boatYaw) * boatSpeed * dt;
+    if (!last && d < (drive.k === P.length - 2 ? 4 : 8)) drive.k++;
+    // Gaz: hıza ve hızlanmaya göre (rölanti 0, tam yol 1)
+    const want01 = clamp(boatSpeed / BOAT_VMAX + Math.max(0, vt - boatSpeed) * 0.5, 0, 1);
+    throttle += (want01 - throttle) * Math.min(1, dt * 2);
+  };
 
   // --- Uzak adalar ---
   const islandMat = new THREE.MeshStandardMaterial({ color: 0x6b7a5a, roughness: 1, flatShading: true });
@@ -759,15 +807,17 @@ export function buildWorld(siteKey, scene, map = null) {
   const collide = (p, r) => {
     const out = [];
     // Zemin ya da kaya tepesi (üstten temas): yüzeyin eğiminden normal
-    const h = surfaceAt(p.x, p.z);
+    // Havadaki (yükseltilmiş) kayaların altında yüzerken zemin, gövdenin altındaki ilk yüzeydir
+    const floorAt = (x, z) => Math.max(heightAt(x, z), solid.topBelow(x, z, p.y));
+    const h = floorAt(p.x, p.z);
     if (p.y - r < h + 2.5) {
       const e = 0.35;
-      const gx = (surfaceAt(p.x + e, p.z) - surfaceAt(p.x - e, p.z)) / (2 * e);
-      const gz = (surfaceAt(p.x, p.z + e) - surfaceAt(p.x, p.z - e)) / (2 * e);
+      const gx = (floorAt(p.x + e, p.z) - floorAt(p.x - e, p.z)) / (2 * e);
+      const gz = (floorAt(p.x, p.z + e) - floorAt(p.x, p.z - e)) / (2 * e);
       const inv = 1 / Math.hypot(gx, 1, gz);
       const n = { x: -gx * inv, y: inv, z: -gz * inv };
       const dist = (p.y - h) * n.y;
-      const onRock = solid.topAt(p.x, p.z) > heightAt(p.x, p.z) + 0.05;
+      const onRock = solid.topBelow(p.x, p.z, p.y) > heightAt(p.x, p.z) + 0.05;
       if (dist < r) out.push({ n, pen: Math.min(r - dist, 0.5), kind: onRock || rockAt(p.x, p.z) > 0.5 ? 'rock' : 'sand' });
     }
     // Kaya yanları: gövdenin çevresinde 8 yönde kaya tepesi gövdenin alt yarısından yüksekse yandan it (tek toplu temas)
@@ -775,12 +825,17 @@ export function buildWorld(siteKey, scene, map = null) {
       let sx = 0, sz = 0, pen = 0;
       for (let k = 0; k < 8; k++) {
         const a = k * Math.PI / 4, ux = Math.cos(a), uz = Math.sin(a);
-        if (!(solid.topAt(p.x + ux * r, p.z + uz * r) > p.y - r * 0.4)) continue;
+        if (!solid.blocks(p.x + ux * r, p.z + uz * r, p.y - r * 0.4, p.y + r * 0.4)) continue;
         sx -= ux; sz -= uz;
-        pen = Math.max(pen, solid.topAt(p.x + ux * r * 0.5, p.z + uz * r * 0.5) > p.y - r * 0.4 ? r * 0.5 : r * 0.18);
+        pen = Math.max(pen, solid.blocks(p.x + ux * r * 0.5, p.z + uz * r * 0.5, p.y - r * 0.4, p.y + r * 0.4) ? r * 0.5 : r * 0.18);
       }
       const L = Math.hypot(sx, sz);
       if (L > 1e-3) out.push({ n: { x: sx / L, y: 0, z: sz / L }, pen, kind: 'rock' });
+    }
+    // Havadaki kayanın altı (tavan): baş/sırt alttan çarparsa aşağı it
+    {
+      const c = solid.ceilAbove(p.x, p.z, p.y);
+      if (p.y + r > c) out.push({ n: { x: 0, y: -1, z: 0 }, pen: Math.min(p.y + r - c, 0.5), kind: 'rock' });
     }
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -813,6 +868,9 @@ export function buildWorld(siteKey, scene, map = null) {
 
   // --- Güncelleme: tekne ve şamandıra dalgada ---
   const update = (t, waveScale) => {
+    const sdt = lastT === null ? 0 : clamp(t - lastT, 0, 0.25);
+    lastT = t;
+    if (dropPt) stepBoat(sdt);
     const fwd = new THREE.Vector3(Math.cos(boatYaw), 0, -Math.sin(boatYaw));
     const hb = waveHeight(boatPos.x + fwd.x * 6, boatPos.z + fwd.z * 6, t, waveScale);
     const hs = waveHeight(boatPos.x - fwd.x * 6, boatPos.z - fwd.z * 6, t, waveScale);
@@ -822,7 +880,7 @@ export function buildWorld(siteKey, scene, map = null) {
     boat.position.set(boatPos.x, (hb + hs + hl + hr) * 0.25 * 0.8 - 0.08, boatPos.z);
     boat.rotation.set(0, 0, 0);
     boat.rotateY(boatYaw);
-    boat.userData.pitch = Math.atan2(hb - hs, 12) * 0.7;
+    boat.userData.pitch = Math.atan2(hb - hs, 12) * 0.7 + (boatSpeed / BOAT_VMAX) * 0.06;   // hızda baş kalkar
     boat.userData.roll = -Math.atan2(hl - hr, 4) * 0.6;
     boat.rotateZ(boat.userData.pitch);
     boat.rotateX(boat.userData.roll);
@@ -911,6 +969,12 @@ export function buildWorld(siteKey, scene, map = null) {
 
   return {
     group, heightAt, rockAt, surfaceAt, solidTopAt, sandColorAt: (x, z) => sandColorAt(map, clamp(x, -map.size / 2, map.size / 2), clamp(z, -map.size / 2, map.size / 2)), collide, update, sandyAt, boat, boatPos, get boatYaw() { return boatYaw; },
+    /** Drop-off: tekne alma noktasına hareket etsin (bir kez; drop yoksa false) */
+    startBoatDrive: startDrive,
+    get boatDrop() { return !!dropPt; },
+    get boatDriving() { return !!drive && !drive.done; },
+    get boatThrottle() { return throttle; },
+    get boatSpeed() { return boatSpeed; },
     /** Su altında parçalı arazi (görüş sınırıyla elenir); kapalıyken editörün tek parça arazisi. */
     setTerrainChunks(on) {
       if (chunkGroup.visible === on) return;

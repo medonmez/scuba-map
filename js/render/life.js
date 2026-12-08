@@ -5,7 +5,7 @@ import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { patchMaterial } from './water.js';
 import { Q } from '../quality.js';
 import { ambientPressure } from '../config.js';
-import { layerAt } from '../maps/core.js';
+import { layerAt, dropOf } from '../maps/core.js';
 import { SCHOOL_SPECIES, RESIDENTS, ALL_SPECIES, PREDATORS, PREY, buildEcosystemPlan } from './species.js';
 import { speciesGeometry, turtleParts } from './fauna-geo.js';
 import { speciesTexture } from './fauna-tex.js';
@@ -635,17 +635,61 @@ export function buildLife(siteKey, scene, world) {
     const d = -H(o.x, o.z);
     if (d >= 3.0) rockPts.push([o.x, o.z, d]);
   }
-  const mh = map.size * 0.44;
-  for (let k = 0; k < 220; k++) {
-    const x = (rnd() * 2 - 1) * mh, z = (rnd() * 2 - 1) * mh;
+  const lim = map.size / 2 - 2;
+  const addCandidate = (x, z) => {
+    if (Math.abs(x) > lim || Math.abs(z) > lim) return;
     const d = -H(x, z);
-    if (d < 2.5) continue;
+    if (d < 2.5) return;
     const rk = R(x, z);
     const sg = layerAt(map, 'seagrass', x, z);
     if (sg > 0.35) grassPts.push([x, z, d]);
     if (rk > 0.45) rockPts.push([x, z, d]);
     else if (sg < 0.25) sandPts.push([x, z, d]);
     if (d >= 5.5) openPts.push([x, z, d]);
+  };
+  const mh = map.size * 0.44;
+  for (let k = 0; k < 220; k++) addCandidate((rnd() * 2 - 1) * mh, (rnd() * 2 - 1) * mh);
+
+  // Dalış hattı: rotası olan haritada sürüler ve otomatik canlılar rotanın yakınına yerleşir,
+  // büyük haritada kimsenin geçmediği açıklarda kaybolmazlar. Hat = başlangıç → rota → (drop-off ise) alma teknesi.
+  const line = [];
+  if (map.route?.pts?.length) {
+    const st = map.entry || dropOf(map) || map.boat;
+    if (st) line.push([st.x, st.z]);
+    for (const p of map.route.pts) line.push([p.x, p.z]);
+    if (dropOf(map) && map.boat) line.push([map.boat.x, map.boat.z]);
+  }
+  const ROUTE_CORRIDOR = 16;   // m; sürünün kendi gezinme yarıçapı (≤ 18 m) bunun üstüne eklenir
+  const routeDist = (x, z) => {
+    if (line.length === 1) return Math.hypot(x - line[0][0], z - line[0][1]);
+    let best = Infinity;
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i];
+      const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz;
+      const t = L2 ? clamp(((x - ax) * vx + (z - az) * vz) / L2, 0, 1) : 0;
+      best = Math.min(best, Math.hypot(x - ax - vx * t, z - az - vz * t));
+    }
+    return best;
+  };
+  if (line.length) {
+    // Koridorun içinden ek aday noktalar (segment uzunluğuyla orantılı)
+    const segs = [];
+    let total = 0;
+    for (let i = 1; i < line.length; i++) { const L = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); total += L; segs.push([i, total]); }
+    for (let k = 0; k < 180; k++) {
+      let x, z;
+      if (total > 0) {
+        const u = rnd() * total, [i] = segs.find((sg) => sg[1] >= u) || segs[segs.length - 1];
+        const t = rnd(), [ax, az] = line[i - 1], [bx, bz] = line[i];
+        const L = Math.hypot(bx - ax, bz - az) || 1, off = (rnd() * 2 - 1) * ROUTE_CORRIDOR;
+        x = ax + (bx - ax) * t - ((bz - az) / L) * off;
+        z = az + (bz - az) * t + ((bx - ax) / L) * off;
+      } else {
+        const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * ROUTE_CORRIDOR;
+        x = line[0][0] + Math.cos(a) * r; z = line[0][1] + Math.sin(a) * r;
+      }
+      addCandidate(x, z);
+    }
   }
 
   const pickPoint = (habitat, depthRange) => {
@@ -656,7 +700,12 @@ export function buildLife(siteKey, scene, world) {
       : rockPts.length ? rockPts : openPts;
     if (pool.length) {
       const inBand = pool.filter((p) => p[2] >= dMin && p[2] <= dMax);
-      const src = inBand.length ? inBand : pool;
+      let src = inBand.length ? inBand : pool;
+      if (line.length) {
+        // Çoğunlukla dalış hattına yakın bir nokta; arada bir de daha uzakta bir sürü kalsın
+        const near = src.filter((q) => routeDist(q[0], q[1]) <= ROUTE_CORRIDOR);
+        if (near.length && rnd() < 0.9) src = near;
+      }
       const p = src[Math.floor(rnd() * src.length)];
       return [p[0], p[1]];
     }

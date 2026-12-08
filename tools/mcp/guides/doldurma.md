@@ -29,13 +29,15 @@
 - **Büyük yapılar** (`place_objects`; `rotation_deg` yönlerini belirler):
   - `wallrock`: kaya duvarı, ~10 m.
   - `arch`: kaya kemeri.
-  - `tunnel`: içinden geçilen tünel ya da mağara.
+  - `tunnel`: içinden geçilen tünel ya da mağara (düzgün yarım silindir kabuk).
+  - `passage`: doğal geçit; iki düzensiz kaya bloğu arasındaki yarık, üstü yaslanmış iri bir kaya kapağıyla kapalı, uçları açık. İç açıklık ~2.8 m geniş, ~2.6 m yüksek, ~10 m uzun. Resifin kaya yamacında doğal bir "içinden geçilen kaya" için `tunnel` yerine bunu kullan; `rotation_deg` 0'da geçiş yönü kuzey-güneydir (tünel gibi); 90 doğu-batı.
   - `wreck`: ~12 m tekne batığı.
   - `dakota_wing`, `dakota_tail`, `dakota_engine`: C-47 Dakota uçak batığı parçaları (`pitch_deg` burnu yükseltir, `roll_deg` yana yatırır).
   - `pier`: iskele kazıkları.
   - `mooring`: şamandıra bloğu.
   - `platform`: eğitim platformu.
   - `statue`: su altı heykeli (beton kaide üstünde şaha kalkmış at, ~2.6 m). `rotation_deg` 0'da at doğuya bakar; 90 kuzey, 180 batı.
+- **Dikey konum (`lift`, m):** `place_objects` ile her nesneye verilir, `transform_objects dy` ile değiştirilir. 0 zemine (ya da altındaki kayanın tepesine) oturur; pozitif havaya kaldırır, nesne orada durur. Havadaki kayanın altından yüzülebilir: çarpışma tabanı ve tavanı ayrı hesaplar. Doğal bir geçit için iki iri kayayı (boulder/wallrock) 3–4 m arayla koy, üstlerine büyük ölçekli bir yassı kaya (`slab`, scale 2.5–4) yanların tepesine denk gelecek `lift` ile yerleştir. Negatif değer gömer. Editörde Seç aracında Alt+sürükle, PageUp/PageDown ya da Yükseklik kaydırıcısı.
 - **Çizgi boyunca dizme ve düzeltme:**
   - `place_along_line`: amfora sırası, kaya hattı.
   - `transform_objects`: kaymış bir grubu düzeltir.
@@ -48,6 +50,7 @@
 - **Varsayılan otomatiktir:** türler bölgeye (`ecosystem` ya da haritanın `region`'ı) ve mevsime (`set_water sun_date` + su sıcaklığı) göre seçilir. Gerçek nokta için önce bölge ve tarihi doğru ver, öneri çoğu zaman yeterlidir.
 - **Elle liste:** `species:{"papaz":3, "balon":0}` ilk seferde öneriyi kopyalar, verilenleri üstüne yazar. Sürü türleri seviye alır (0 yok, 1 az, 2 normal, 3 çok). Yerleşikler (`orfoz`, `muren`, `ahtapot`, `aslan`, `iskorpit`, `vatoz`, `bocek`, `caretta`) haritaya elle konanlara **ek** otomatik birey sayısı alır (0–5). `reset:true` öneriye döner.
 - Bilinen bir yuva varsa (ör. "orfoz şu kayanın altında") yerleşiği `place_objects` ile o konuma koy; elle konan birey tür kapalı olsa da görünür. Otomatik bireyler türün sevdiği zemin ve derinlikte rastgele yer alır.
+- **Yerleşim:** Rotası olan haritada sürüler ve otomatik canlılar dalış hattının (başlangıç → rota → drop-off'ta alma teknesi) yaklaşık 16 m yakınına kurulur; rotası olmayan haritada tüm haritaya dağılır. Büyük haritada canlıları istediğin yerde görmek için rotayı o yerlerden geçir.
 - `fish` (0–3) tüm sürülerin balık sayısı çarpanı, `biolum` (0–2) gece plankton parıltısıdır. Eski `turtle` / `invasives` bayrakları kalktı: Caretta ve istilacılar artık listede tür olarak açılıp kapanır.
 
 ## Su (`set_water`) ve bilgi (`set_info`)
@@ -64,13 +67,18 @@
 - **Akıntı:** `current_heading` akıntının **aktığı** pusula yönüdür.
 - **Açıklama:** `set_info description` dalışın kısa tarifidir: tekneden nereye, hangi derinlikte, nasıl dönülür. Oyunda menüde görünür.
 
-## Başlangıç (tekne ya da kıyı girişi) ve rota
+## Başlangıç (tekne, kıyı girişi ya da drop-off) ve rota
 
 - **Kıyı girişi** (`set_entry`): Dalış kıyıdan başlıyorsa (çizimde plajda başlangıç karesi, iskele, merdiven) tekne yerine bunu kullan.
   - `x, z` suya girilen nokta: plajın ya da kayalığın hemen önü, **en az 1 m su**. Çizimdeki başlangıç işaretine koy.
   - `heading_deg` açık denize, rotanın ilk ayağına bakan yön.
   - Oyuncu hazırlığı bu noktanın arkasında karada ayakta yapar (araç bulduğu noktayı ve mesafeyi söyler); Enter ile girişte yüzeyde suya girer. Tekne gizlenir, dalış sonunda çıkış mesafesi girişe göre ölçülür.
   - Rota `start_at_boat` ile giriş noktasından başlar. `remove:true` tekneye döndürür.
+- **Drop-off** (`set_drop`): Dalış bir noktada başlayıp başka bir yerde bitiyorsa (ör. resif tepesindeki şamandırada suya atlanır, tekne dalgıcı adanın arkasında alır). Kıyı girişiyle birlikte kullanılmaz.
+  - `x, z` bırakma noktası (en az 2.5 m su), `heading_deg` teknenin orada baş yönü. `set_boat` alma noktasıdır.
+  - Oyuncu hazırlığı bırakma noktasındaki teknede yapar ve kıçtan atlar. Dalgıç inişe geçince (≥ 3 m ve 15 sn, en geç 60 sn) tekne motorla alma noktasına gider, kara ve sığlığı (< 2.5 m) dolanır, varınca rölantide bekler. Motor sesi gaza göre değişir; su altında pervane vızıltısı uzaktan duyulur.
+  - Önce `set_boat` (alma), sonra `set_drop`, en son `set_route` (start_at_boat rotayı bırakma noktasından başlatır; son nokta tekne olsun). Araç tekne yolunun uzunluğunu söyler; yol yoksa noktaları açığa al.
+  - Çıkış mesafesi alma noktasına göre ölçülür. `remove:true` klasik tekne dalışına döndürür.
 - **Uzakta demirli süs teknesi:** Atmosfer için, çarpışmasız. Tekneli haritada varsayılan açık, kıyı girişli haritada kapalı. `set_info far_boat:false` ile kapat (kullanıcı bölgede tekne istemiyorsa).
 - **Tekne** (`set_boat`):
   - Dalış alanının yakınında, en az 3–5 m suda olsun.

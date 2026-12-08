@@ -42,7 +42,7 @@ Kısa, seçenekli sorular sor ve önerdiğin seçeneği işaretle. Tipik sorular
 - **Kayaların arası:** İçinden geçilen derin yarık mı, sığ geçitler mi, tek parça mı?
 - **Posidonia:** Yalnız koyu leke mi, yoksa çevresinde seyrelen çayır da var mı? Kayalar çayırın içinde mi?
 - **Kıyı:** Alçak kaya (2–4 m), orta (6–8 m) ya da falez (12–20 m)?
-- **Başlangıç:** Dalış tekneden mi (kıyıya ya da şamandıraya bağlı, başı hangi yöne) yoksa kıyıdan mı (plaj, iskele)? Kıyıdansa `set_entry`.
+- **Başlangıç:** Dalış tekneden mi (kıyıya ya da şamandıraya bağlı, başı hangi yöne) yoksa kıyıdan mı (plaj, iskele)? Kıyıdansa `set_entry`; tekne dalgıcı bir yerde bırakıp başka yerde alıyorsa `set_drop`.
 - Çizimde oyunda karşılığı olmayan bir şey varsa (heykel, özel yapı): yeni nesne mi eklensin, yakın bir nesneyle mi temsil edilsin?
 - Orta bölgedeki koyu lekeler belirsizse: kaya mı, Posidonia mı?
 

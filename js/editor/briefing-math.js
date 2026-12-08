@@ -22,7 +22,7 @@ export function buildBriefingTrack(map) {
   const stopLabel = (p, idx, isReturn) => {
     if (isReturn) return p.n ? `${p.n} (dönüş)` : 'Başlangıca dönüş';
     if (p.n) return p.n;
-    return idx === 0 ? (map.entry ? 'Kıyı girişi' : 'Tekne') : `${idx + 1}. nokta`;
+    return idx === 0 ? (map.entry ? 'Kıyı girişi' : map.drop ? 'Bırakma noktası' : 'Tekne') : `${idx + 1}. nokta`;
   };
 
   const first = legs[0].a;

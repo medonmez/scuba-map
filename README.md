@@ -203,7 +203,7 @@ Araçlar: `guide`, `list_maps`, `get_map`, `create_map`, `register_image`, `imag
 
 Sunucu `js/maps/core.js` değişince onu kendiliğinden yeniden yükler. Yeni araçların istemcide görünmesi için ise istemciyi (Claude Code) yeniden başlatmak gerekir.
 
-`maps/oasis-banko.json` (Kaş), `maps/bodrum-pacoz.json` (Bodrum · Dakota), `maps/ibrice-cehennem.json` (İbrice) ve `maps/ibrice-cennet.json` (İbrice) bu araçlarla kurulmuş resmî dalış noktalarıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
+`maps/oasis-banko.json` (Kaş), `maps/bodrum-pacoz.json` (Bodrum · Dakota), `maps/bodrum-kargi.json` (Bodrum · Kargı Adası), `maps/ibrice-cehennem.json` (İbrice) ve `maps/ibrice-cennet.json` (İbrice) bu araçlarla kurulmuş resmî dalış noktalarıdır. Harita biçimi ve ortak mantık `js/maps/core.js` dosyasındadır; oyun, editör ve MCP sunucusu aynı kodu kullanır.
 
 ## Modelin özü
 

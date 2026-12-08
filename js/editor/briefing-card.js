@@ -152,7 +152,7 @@ export function renderBriefingCard(map, { theme = 'light', totalPages = 1 } = {}
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   g.fillText(fitText(g, map.name || map.id, 980), pad + 66, pad + 38);
 
-  const startLabel = map.entry ? 'Kıyı girişi' : 'Tekne dalışı';
+  const startLabel = map.entry ? 'Kıyı girişi' : M.dropOf(map) ? 'Drop-off dalışı' : 'Tekne dalışı';
   const regionLabel = M.regionLabel(map.region);
   const sub = `${regionLabel}  ·  ${map.kind || 'Dalış noktası'}  ·  ${startLabel}  ·  ${map.size} × ${map.size} m`;
   g.fillStyle = T.muted;
@@ -251,9 +251,8 @@ export function renderBriefingCard(map, { theme = 'light', totalPages = 1 } = {}
   // 1) 6 ortam & özet kutusu (3×2)
   const curSpd = w.current?.speed || 0;
   const curHdg = w.current?.heading ?? 90;
-  const startDepth = map.entry
-    ? -M.baseHeight(map, map.entry.x, map.entry.z)
-    : -M.baseHeight(map, map.boat.x, map.boat.z);
+  const startPt = map.entry || M.dropOf(map) || map.boat;
+  const startDepth = -M.baseHeight(map, startPt.x, startPt.z);
   const cards = [
     ['DERİNLİK', `${Math.max(0, Math.round(st.minDepth))} – ${Math.round(st.maxDepth)} m`, `Ort. ${st.meanDepth.toFixed(1)} m`],
     ['ROTA', track ? `${Math.round(track.totalDist)} m` : 'Rota yok', track ? `~${track.estMinutes} dk · ${track.legs.length} ayak${track.loop ? ' (kapalı)' : ''}` : 'Serbest keşif'],

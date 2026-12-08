@@ -38,7 +38,7 @@ Haritalar `maps/<id>.json` dosyalarıdır. Uygulama (Scuba Map) harita editörü
    - `level_terrain`: tabana ya da tavana getirme.
    - `rock_cluster`: banko ya da resif.
 4. **Örtü ve nesneler:** `paint_layer`, `scatter_objects`, `place_objects`, `place_along_line`, `transform_objects`, `clear_objects`
-5. **Ortam:** `set_water`, `set_boat` ya da kıyıdan başlayan dalışta `set_entry`, `set_route`, `set_life`, `set_info`
+5. **Ortam:** `set_water`, `set_boat`, kıyıdan başlayan dalışta `set_entry`, başka yerde biten (bırakma/alma) dalışta `set_drop`, `set_route`, `set_life`, `set_info`
 6. **Bitiş:** `validate_map`, `render_preview` (`save_path: "maps/<id>-onizleme.png"`)
 
 ## Tuzaklar

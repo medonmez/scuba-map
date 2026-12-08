@@ -156,7 +156,8 @@ export function createPanels(ctx) {
           const azimuth = (tilt ? 90 : 0) - o.r * 180 / Math.PI;
           const deg = ((Math.round(azimuth) % 360) + 360) % 360;
           h += sl('selRot', 'Yön', 0, 359, 1, deg, 'Nesnenin baktığı pusula yönü') + sl('selScale', 'Boyut', 0.1, 8, 0.05, o.s)
-            + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${o.x.toFixed(1)} · z ${o.z.toFixed(1)}</dd><dt>Derinlik</dt><dd>${(-M.baseHeight(map, o.x, o.z)).toFixed(1)} m</dd></dl>`;
+            + sl('selLift', 'Yükseklik', M.LIFT_MIN, M.LIFT_MAX, 0.05, o.lift || 0, '0 = zemine oturur; pozitif havaya kaldırır (altından geçilebilir), negatif gömer. Alt+sürükle ya da PageUp/PageDown')
+            + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${o.x.toFixed(1)} · z ${o.z.toFixed(1)}</dd><dt>Derinlik</dt><dd>${(-M.baseHeight(map, o.x, o.z)).toFixed(1)} m${o.lift ? ` · nesne ${(-M.baseHeight(map, o.x, o.z) - o.lift).toFixed(1)} m` : ''}</dd></dl>`;
           if (tilt) {
             h += sl('selPitch', 'Boyuna eğim', -90, 90, 1, Math.round((o.pitch || 0) * 180 / Math.PI), 'Pozitif değer burnu yükseltir')
               + sl('selRoll', 'Yana yatış', -90, 90, 1, Math.round((o.roll || 0) * 180 / Math.PI));
@@ -164,10 +165,11 @@ export function createPanels(ctx) {
         } else {
           h += `<div class="ed-row4"><button class="ed-btn" data-act="selRotL" title="15° sola döndür ( , )">↺ 15°</button><button class="ed-btn" data-act="selRotR" title="15° sağa döndür ( . )">↻ 15°</button><button class="ed-btn" data-act="selSmaller" title="Küçült ( - )">×0.9</button><button class="ed-btn" data-act="selBigger" title="Büyüt ( = )">×1.1</button></div>`;
         }
+        h += `<div class="ed-row4"><button class="ed-btn" data-act="selUp" title="Yukarı 0.5 m (PageUp; Shift ile 0.1 m)">▲ 0.5 m</button><button class="ed-btn" data-act="selDown" title="Aşağı 0.5 m (PageDown; Shift ile 0.1 m)">▼ 0.5 m</button><button class="ed-btn" data-act="selGround" title="Zemine oturt (yükseklik 0)">Zemine</button></div>`;
         h += `<div class="ed-row4"><button class="ed-btn" data-act="selDup" title="Ctrl+D">Çoğalt</button><button class="ed-btn" data-act="selCopy" title="Ctrl+C">Kopyala</button><button class="ed-btn" data-act="selPaste" title="Ctrl+V: imlecin olduğu yere" ${clip ? '' : 'disabled'}>Yapıştır</button><button class="ed-btn danger" data-act="selDel" title="Delete">Sil</button></div>`;
         h += sec('Türünü değiştir') + objPicker(false, true);
       }
-      h += note('Sürükleyerek taşırken nesneler zemine oturur. Klavye: <b>,</b> <b>.</b> döndürür (Shift ile 5°), <b>-</b> <b>=</b> boyutlandırır, <b>Del</b> siler, <b>Esc</b> seçimi bırakır.');
+      h += note('Sürükleyerek taşırken nesneler zemine oturur. <b>Alt (Option) + sürükle</b> dikeyde taşır: havaya kaldırılan kaya orada durur, altından geçilebilir (ör. iki kayanın üstüne yassı kaya koyup geçit yap). Klavye: <b>PageUp</b> <b>PageDown</b> yükseltir/alçaltır (Shift ile 0.1 m), <b>,</b> <b>.</b> döndürür (Shift ile 5°), <b>-</b> <b>=</b> boyutlandırır, <b>Del</b> siler, <b>Esc</b> seçimi bırakır.');
     } else if (tool === 'line') {
       if (draft) h += note(`<b>Çiziliyor: ${draft.pts.length} nokta.</b> Enter dizer · ⌫ son noktayı siler · Esc iptal.`, 'ok');
       h += sec('Nesne') + objPicker(true)
@@ -186,14 +188,24 @@ export function createPanels(ctx) {
       if (!brush.eraseAll) h += sec('Yalnız bu tür') + objPicker(false);
     } else if (tool === 'boat' && map.entry) {
       const e = map.entry, d = -M.baseHeight(map, e.x, e.z), st = M.entryStand(map);
-      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir']], 'shore')
+      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir'], ['drop', 'Drop-off', 'Tekne dalgıcı bir noktada bırakır, dalış sonunda başka yerden alır']], 'shore')
         + sec('Kıyı girişi') + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${e.x.toFixed(1)} · z ${e.z.toFixed(1)}</dd><dt>Su derinliği</dt><dd class="${d < 1 ? 'bad' : ''}">${d.toFixed(1)} m</dd><dt>Hazırlık</dt><dd class="${st ? '' : 'bad'}">${st ? `karada, girişe ${st.dist.toFixed(0)} m` : 'arkada kara yok (suda)'}</dd></dl>`
         + sl('entryHeading', 'Bakış yönü', 0, 359, 1, e.heading)
         + `<button class="ed-wide" data-act="focusBoat">Girişe git</button>`
         + note('Tıkla: suya girilen noktayı taşı (en az 1 m su; plajın ya da kayalığın hemen önü). Sürükle: açık denize bakış yönü. Dalgıç hazırlığı bu noktanın arkasında karada ayakta yapar, Enter ile girişte yüzeyde suya girer. Tekne gizlenir.');
+    } else if (tool === 'boat' && M.dropOf(map)) {
+      const dr = map.drop, dd = -M.baseHeight(map, dr.x, dr.z), bd = -M.baseHeight(map, map.boat.x, map.boat.z);
+      const P = M.boatPath(map, dr, map.boat), len = P ? M.pathLength(P) : 0;
+      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir'], ['drop', 'Drop-off', 'Tekne dalgıcı bir noktada bırakır, dalış sonunda başka yerden alır']], 'drop')
+        + sec('Taşınan nokta') + chips('dropEdit', [['drop', 'Bırakma', 'Dalgıcın suya atladığı yer (ör. şamandıra)'], ['pick', 'Alma (tekne)', 'Teknenin dalgıcı beklediği yer']], brush.dropEdit)
+        + `<dl class="ed-stats"><dt>Bırakma</dt><dd class="${dd < 2.5 ? 'bad' : ''}">x ${dr.x.toFixed(1)} · z ${dr.z.toFixed(1)} · ${dd.toFixed(1)} m</dd><dt>Alma</dt><dd class="${bd < 2.5 ? 'bad' : ''}">x ${map.boat.x.toFixed(1)} · z ${map.boat.z.toFixed(1)} · ${bd.toFixed(1)} m</dd><dt>Tekne yolu</dt><dd class="${P ? '' : 'bad'}">${P ? `${len.toFixed(0)} m${P.length > 2 ? ` · ${P.length - 2} dönüş` : ''}` : 'yok (kara/sığlık)'}</dd></dl>`
+        + (brush.dropEdit === 'drop'
+          ? sl('dropHeading', 'Bırakırken baş yönü', 0, 359, 1, dr.heading) + `<button class="ed-wide" data-act="focusBoat">Bırakma noktasına git</button>`
+          : sl('boatHeading', 'Beklerken baş yönü', 0, 359, 1, M.yawToHeading(map.boat.yaw)) + `<button class="ed-wide" data-act="focusBoat">Tekneye git</button>`)
+        + note('Tıkla: seçili noktayı taşı (en az 2.5 m su). Sürükle: baş yönü. Dalgıç teknenin kıçından bırakma noktasında suya atlar; inişe geçince tekne motorla alma noktasına gider ve orada rölantide bekler. Turuncu direk bırakma noktası, tekne alma noktasıdır.');
     } else if (tool === 'boat') {
       const d = -M.baseHeight(map, map.boat.x, map.boat.z);
-      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir']], 'boat')
+      h += sec('Başlangıç') + chips('startMode', [['boat', 'Tekne', 'Dalış teknenin kıçından başlar'], ['shore', 'Kıyı girişi', 'Hazırlık karada, suya kıyıdan girilir'], ['drop', 'Drop-off', 'Tekne dalgıcı bir noktada bırakır, dalış sonunda başka yerden alır']], 'boat')
         + sec('Konum') + `<dl class="ed-stats"><dt>Konum</dt><dd>x ${map.boat.x.toFixed(1)} · z ${map.boat.z.toFixed(1)}</dd><dt>Su derinliği</dt><dd class="${d < 2.5 ? 'bad' : ''}">${d.toFixed(1)} m</dd></dl>`
         + sl('boatHeading', 'Baş yönü', 0, 359, 1, Math.round(((90 - map.boat.yaw * 180 / Math.PI) % 360 + 360) % 360))
         + `<button class="ed-wide" data-act="focusBoat">Tekneye git</button>`

@@ -38,6 +38,7 @@ export function createEditor(engine) {
     lineSpacing: 2.5, lineJitter: 0.3, lineAlign: true,
     mini: true, north: true, contourStep: 3, multiSel: false,
     bendRadius: 25, pinDepth: 10, carveMode: 'channel', carveWidth: 8, carveHeight: 3, carveProfile: 'u',
+    dropEdit: 'drop',
   };
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
@@ -116,10 +117,21 @@ export function createEditor(engine) {
     const ringM = new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 32), mat); ringM.rotation.x = Math.PI / 2; ringM.position.y = 0.05;
     entryMark.add(pole, arrow, ringM);
   }
+  // Drop-off bırakma noktası işareti: turuncu direk + teknenin baş yönüne ok
+  const dropMark = new THREE.Group();
+  {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff9d3d });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4, 8), mat); pole.position.y = 2;
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 12), mat); arrow.rotation.x = -Math.PI / 2; arrow.position.set(0, 4, -1);
+    const ringM = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.1, 6, 40), mat); ringM.rotation.x = Math.PI / 2; ringM.position.y = 0.05;
+    dropMark.add(pole, arrow, ringM);
+  }
   function updateStart() {
-    const e = map?.entry;
+    const e = map?.entry, d = map && !e ? map.drop : null;
     entryMark.visible = !!e;
     if (e) { entryMark.position.set(e.x, Math.max(0, world.heightAt(e.x, e.z)), e.z); entryMark.rotation.y = -e.heading * Math.PI / 180; }
+    dropMark.visible = !!d;
+    if (d) { dropMark.position.set(d.x, 0, d.z); dropMark.rotation.y = -d.heading * Math.PI / 180; }
     if (world?.edit?.setBoatVisible) world.edit.setBoatVisible(!e);
     else if (world?.boat) world.boat.visible = !e;
     if (!e && world?.edit) world.edit.setBoat(map.boat.x, map.boat.z, map.boat.yaw);
@@ -400,7 +412,7 @@ export function createEditor(engine) {
   // ------------------------------------------------------------------ paneller
   // ------------------------------------------------------------------ panel değer uygulaması
   let waterTimer = 0;
-  const REPANEL = new Set(['eraseAll', 'flatMode', 'rampMode', 'carveMode']);
+  const REPANEL = new Set(['eraseAll', 'flatMode', 'rampMode', 'carveMode', 'dropEdit']);
   function applyValue(k, v) {
     if (k === 'routeVisible') {
       layers.route = !!v;
@@ -423,6 +435,14 @@ export function createEditor(engine) {
       }
       dirty = true; setMeta();
       if (k === 'routeLoop') renderPanel();
+      return;
+    }
+    if (k === 'selLift') {
+      const o = [...sel][0];
+      if (!o) return;
+      snapCoalesce(k, o);
+      M.setObjectLift(o, v);
+      objectsChanged(true);
       return;
     }
     if (k === 'selRot' || k === 'selScale' || k === 'selPitch' || k === 'selRoll') {
@@ -460,12 +480,20 @@ export function createEditor(engine) {
     };
     if (k === 'boatHeading') { map.boat.yaw = (90 - v) * Math.PI / 180; world.edit.setBoat(map.boat.x, map.boat.z, map.boat.yaw); }
     else if (k === 'entryHeading' && map.entry) { map.entry.heading = v; updateStart(); }
+    else if (k === 'dropHeading' && map.drop) { map.drop.heading = v; updateStart(); }
     else if (k === 'startMode') {
       snapshot();
       if (v === 'shore' && !map.entry) {
-        map.entry = M.cleanEntry({ x: map.boat.x, z: map.boat.z, heading: Math.round(((90 - map.boat.yaw * 180 / Math.PI) % 360 + 360) % 360) });
+        map.entry = M.cleanEntry({ x: map.boat.x, z: map.boat.z, heading: M.yawToHeading(map.boat.yaw) });
+        map.drop = null;
         toast('Kıyı girişi tekne yerine kondu; tıklayarak plajın önüne taşı');
-      } else if (v === 'boat') map.entry = null;
+      } else if (v === 'drop' && (map.entry || !map.drop)) {
+        map.entry = null;
+        const h = M.yawToHeading(map.boat.yaw), y = M.headingToYaw(h);
+        map.drop = M.cleanEntry({ x: map.boat.x + Math.cos(y) * 40, z: map.boat.z - Math.sin(y) * 40, heading: h });
+        brush.dropEdit = 'drop';
+        toast('Bırakma noktası teknenin 40 m önüne kondu; tıklayarak dalışın başladığı yere (şamandıra) taşı');
+      } else if (v === 'boat') { map.entry = null; map.drop = null; }
       updateStart(); setMeta(); renderPanel();
     }
     else if (k === 'sunDate' || k === 'sunTime') {
@@ -520,10 +548,10 @@ export function createEditor(engine) {
   function rebuild() {
     engine.registerMap(map);
     for (const l of HELPERS) l.removeFromParent();
-    marker.removeFromParent(); entryMark.removeFromParent();
+    marker.removeFromParent(); entryMark.removeFromParent(); dropMark.removeFromParent();
     detachRef();
     world = engine.buildScene('map:' + map.id);
-    engine.scene.add(...HELPERS, marker, entryMark);
+    engine.scene.add(...HELPERS, marker, entryMark, dropMark);
     updateStart();
     naturalMat = world.edit.terrainMat;
     if (!depthMat) depthMat = depthMaterial();
@@ -984,7 +1012,7 @@ export function createEditor(engine) {
       depthMat.uniforms.uCrop.value.set(cropCfg.ox - h, cropCfg.oz - h, cropCfg.ox + h, cropCfg.oz + h);
     }
     if (diverPrev) {
-      entryMark.visible = false;
+      entryMark.visible = false; dropMark.visible = false;
       setLabels([]);
       updateCropHandles(false);
       $('#edTip', root).classList.add('hidden');
@@ -1072,7 +1100,7 @@ export function createEditor(engine) {
     if (degEl && degEl.textContent !== degText) degEl.textContent = degText;
   }
 
-  const snapState = () => ({ size: map.size, res: map.res, nox: map.terrain?.noiseOx || 0, noz: map.terrain?.noiseOz || 0, h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), sd: map.sand ? map.sand.slice() : null, o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, rt: map.route ? structuredClone(map.route) : null, refX: ref.x, refZ: ref.z });
+  const snapState = () => ({ size: map.size, res: map.res, nox: map.terrain?.noiseOx || 0, noz: map.terrain?.noiseOz || 0, h: map.heights.slice(), r: map.rock.slice(), g: map.seagrass.slice(), sd: map.sand ? map.sand.slice() : null, o: map.objects.map((o) => ({ ...o })), b: { ...map.boat }, e: map.entry ? { ...map.entry } : null, dr: map.drop ? { ...map.drop } : null, rt: map.route ? structuredClone(map.route) : null, refX: ref.x, refZ: ref.z });
   function snapshot(label) {
     const st = snapState(); st.label = label || toolDef(tool).label;
     undo.push(st);
@@ -1090,7 +1118,7 @@ export function createEditor(engine) {
     } else {
       map.heights.set(s.h); map.rock.set(s.r); map.seagrass.set(s.g); if (s.sd) { if (!map.sand || map.sand.length !== s.sd.length) map.sand = s.sd.slice(); else map.sand.set(s.sd); }
     }
-    map.objects = s.o.map((o) => ({ ...o })); map.boat = { ...s.b }; map.entry = s.e ? { ...s.e } : null;
+    map.objects = s.o.map((o) => ({ ...o })); map.boat = { ...s.b }; map.entry = s.e ? { ...s.e } : null; map.drop = s.dr ? { ...s.dr } : null;
     sel.clear(); selDrag = null; snapKey = null; snapTarget = undefined;
     map.route = s.rt ? structuredClone(s.rt) : null; wpSel = -1; wpDrag = null;
     if (resized) { resetCrop(); rebuild(); }
@@ -1157,6 +1185,13 @@ export function createEditor(engine) {
       const [s0, s1] = M.OBJECTS[t].scale;
       M.addObject(map, t, hit.x, hit.z, Math.random() * Math.PI * 2, (s0 + Math.random() * (s1 - s0)) * brush.scaleMul);
       world.edit.refreshObjects(); setMeta();
+      return;
+    }
+    if (tool === 'boat' && map.drop && !map.entry && brush.dropEdit === 'drop') {
+      if (-M.baseHeight(map, hit.x, hit.z) < 2.5) { toast('Bırakma noktası için en az 2.5 m su gerekli', 'bad'); undo.pop(); updateUndoUi(); return; }
+      map.drop.x = +hit.x.toFixed(1); map.drop.z = +hit.z.toFixed(1);
+      updateStart(); setMeta(); renderPanel();
+      boatDrag = hit.clone();
       return;
     }
     if (tool === 'boat' && map.entry) {
@@ -1328,10 +1363,15 @@ export function createEditor(engine) {
     }
     return { segment };
   }
+  /** Rotanın başlangıç noktası: kıyı girişi, drop-off bırakma noktası ya da tekne */
+  function routeStart() {
+    const d = M.dropOf(map);
+    return map.entry ? { x: map.entry.x, z: map.entry.z, n: 'Giriş' } : d ? { x: d.x, z: d.z, n: 'Bırakma' } : { x: map.boat.x, z: map.boat.z, n: 'Tekne' };
+  }
   function insertWaypoint({ x, z }, index) {
     if (map.route?.pts.length >= M.MAX_ROUTE_POINTS) return toast(`Rota en fazla ${M.MAX_ROUTE_POINTS} nokta alır.`);
     snapshot();
-    if (!map.route) map.route = { pts: [map.entry ? { x: map.entry.x, z: map.entry.z, n: 'Giriş' } : { x: map.boat.x, z: map.boat.z, n: 'Tekne' }], loop: false };
+    if (!map.route) map.route = { pts: [routeStart()], loop: false };
     wpSel = index ?? map.route.pts.length;
     map.route.pts.splice(wpSel, 0, { x: +x.toFixed(1), z: +z.toFixed(1) });
     dirty = true; setMeta(); renderPanel();
@@ -1351,7 +1391,7 @@ export function createEditor(engine) {
     else if (act === 'wpUp' && wpSel > 0) { [R.pts[wpSel - 1], R.pts[wpSel]] = [R.pts[wpSel], R.pts[wpSel - 1]]; wpSel--; }
     else if (act === 'wpDown' && wpSel < R.pts.length - 1) { [R.pts[wpSel + 1], R.pts[wpSel]] = [R.pts[wpSel], R.pts[wpSel + 1]]; wpSel++; }
     else if (act === 'routeRev') { R.pts.reverse(); wpSel = -1; }
-    else if (act === 'routeBoat') { const b = map.entry || map.boat; R.pts[0] = { ...R.pts[0], x: b.x, z: b.z, n: R.pts[0].n || (map.entry ? 'Giriş' : 'Tekne') }; }
+    else if (act === 'routeBoat') { const b = routeStart(); R.pts[0] = { ...R.pts[0], x: b.x, z: b.z, n: R.pts[0].n || b.n }; }
     else if (act === 'routeClear') { map.route = null; wpSel = -1; toast('Rota silindi · Ctrl+Z geri alır'); }
     if (map.route && !map.route.pts.length) map.route = null;
     dirty = true; setMeta(); renderPanel();
@@ -1401,7 +1441,8 @@ export function createEditor(engine) {
     if (o) {
       if (e.shiftKey) { if (sel.has(o)) sel.delete(o); else sel.add(o); renderPanel(); return; }
       if (!sel.has(o)) sel = new Set([o]);
-      selDrag = { sx: hit ? hit.x : o.x, sz: hit ? hit.z : o.z, orig: new Map([...sel].map((q) => [q, [q.x, q.z]])), moved: false };
+      // Alt (Option) basılıyken sürükleme nesneyi dikeyde taşır: fare yukarı = nesne yukarı
+      selDrag = { sx: hit ? hit.x : o.x, sz: hit ? hit.z : o.z, orig: new Map([...sel].map((q) => [q, [q.x, q.z, q.lift || 0]])), moved: false, vert: e.altKey || held.has('AltLeft') || held.has('AltRight'), cy: e.clientY, ref: o };
       renderPanel();
       return;
     }
@@ -1411,6 +1452,16 @@ export function createEditor(engine) {
     renderPanel();
   }
   function dragSelection() {
+    if (selDrag.vert) {
+      const dyPx = selDrag.cy - mouseClient.y;
+      if (!selDrag.moved) { if (Math.abs(dyPx) < 3) return; snapshot(); selDrag.moved = true; }
+      const o = selDrag.ref, d = camera.position.distanceTo(new THREE.Vector3(o.x, world.heightAt(o.x, o.z) + (o.lift || 0), o.z));
+      const mpp = (2 * d * Math.tan(camera.fov * Math.PI / 360)) / Math.max(1, canvas.clientHeight);
+      for (const [q, [, , l0]] of selDrag.orig) M.setObjectLift(q, l0 + dyPx * mpp);
+      const t = performance.now();
+      if (t - selRefreshT > 70) { selRefreshT = t; world.edit.refreshObjects(true); renderPanel(); }
+      return;
+    }
     const dx = hit.x - selDrag.sx, dz = hit.z - selDrag.sz;
     if (!selDrag.moved) { if (Math.hypot(dx, dz) < 0.2) return; snapshot(); selDrag.moved = true; }
     const lim = map.size / 2 - 1;
@@ -1444,6 +1495,13 @@ export function createEditor(engine) {
       o.x = Math.round(clamp(cx + lx * c - lz * sn, -lim, lim) * 100) / 100; o.z = Math.round(clamp(cz + lx * sn + lz * c, -lim, lim) * 100) / 100;
       o.r = Math.round((o.r - a) * 1000) / 1000; o.s = Math.round(clamp(o.s * mul, 0.1, 10) * 100) / 100;
     }
+    objectsChanged(true); renderPanel();
+  }
+  /** Seçili nesneleri dikeyde kaydır (dy m) ya da zemine indir (ground) */
+  function selLift(dy, ground = false) {
+    if (!sel.size) return;
+    snapCoalesce('selLift');
+    for (const o of sel) M.setObjectLift(o, ground ? 0 : (o.lift || 0) + dy);
     objectsChanged(true); renderPanel();
   }
   function deleteSel() {
@@ -1706,7 +1764,7 @@ export function createEditor(engine) {
       case 'saveas': return saveAsDialog();
       case 'export': return exportMap();
       case 'import': return $('#edFile', root).click();
-      case 'focusBoat': return map.entry ? focusOn(map.entry.x, map.entry.z, 35) : focusOn(map.boat.x, map.boat.z, 45);
+      case 'focusBoat': return map.entry ? focusOn(map.entry.x, map.entry.z, 35) : M.dropOf(map) && brush.dropEdit === 'drop' ? focusOn(map.drop.x, map.drop.z, 45) : focusOn(map.boat.x, map.boat.z, 45);
       case 'measureClear': measure = null; return renderMeasure();
       case 'anEdit': { const r = viewRect(b); return editAnchor(+b.dataset.i, { x: r.left - 250, y: r.top + 10 }); }
       case 'anDel': anchors.splice(+b.dataset.i, 1); return renderPanel();
@@ -1723,6 +1781,9 @@ export function createEditor(engine) {
       case 'selRotR': return selTransform(15);
       case 'selSmaller': return selTransform(0, 0.9);
       case 'selBigger': return selTransform(0, 1.1);
+      case 'selUp': return selLift(0.5);
+      case 'selDown': return selLift(-0.5);
+      case 'selGround': return selLift(0, true);
       case 'selDup': return dupSel();
       case 'selCopy': return copySel();
       case 'selPaste': return pasteClip();
@@ -2080,7 +2141,7 @@ export function createEditor(engine) {
     if (fly) exitFly();
     map = null; world = null;
     for (const l of HELPERS) l.removeFromParent();
-    marker.removeFromParent(); entryMark.removeFromParent();
+    marker.removeFromParent(); entryMark.removeFromParent(); dropMark.removeFromParent();
     detachRef();
     contourPts = [];
     if (root) {
@@ -2193,7 +2254,7 @@ export function createEditor(engine) {
     window.removeEventListener('beforeunload', onBeforeUnload);
     applyLayers(true);   // oyun sahnesi tam görünsün
     for (const l of HELPERS) l.removeFromParent();
-    marker.removeFromParent(); entryMark.removeFromParent();
+    marker.removeFromParent(); entryMark.removeFromParent(); dropMark.removeFromParent();
   }
 
   const clearHeld = () => { held.clear(); look = null; if (spacePan) { spacePan = false; syncOrbitButtons(); } };
@@ -2268,6 +2329,8 @@ export function createEditor(engine) {
       if (e.key === '.' || e.key === '>') { selTransform(st); return true; }
       if (e.key === '-' || e.key === '_') { selTransform(0, 0.9); return true; }
       if (e.key === '=' || e.key === '+') { selTransform(0, 1.1); return true; }
+      if (e.code === 'PageUp') { selLift(e.shiftKey ? 0.1 : 0.5); return true; }
+      if (e.code === 'PageDown') { selLift(e.shiftKey ? -0.1 : -0.5); return true; }
     }
     if (briefing.active && briefing.handleKey(e)) return true;
     held.add(e.code);
@@ -2338,7 +2401,10 @@ export function createEditor(engine) {
       $('#edCursor', root).textContent = `x ${hit.x.toFixed(1)}  z ${hit.z.toFixed(1)}  ·  derinlik ${d.toFixed(1)} m${onRock ? ` (kaya tepesi; zemin ${dz.toFixed(1)} m)` : ''}  ·  eğim ${M.slopeDeg(map, hit.x, hit.z).toFixed(0)}°  ·  kum ${M.SAND_TONES[M.sandAt(map, hit.x, hit.z)].replace(/ \(.*\)/, '')}  ·  kaya %${Math.round(M.layerAt(map, 'rock', hit.x, hit.z) * 100)}  ·  çayır %${Math.round(M.layerAt(map, 'seagrass', hit.x, hit.z) * 100)}`;
     }
     if (painting && hit) applyStroke(Math.min(dt, 0.05));
-    if (boatDrag && hit && map.entry && hit.distanceTo(boatDrag) > 1.5) {
+    if (boatDrag && hit && map.drop && !map.entry && brush.dropEdit === 'drop' && hit.distanceTo(boatDrag) > 1.5) {
+      map.drop.heading = Math.round(M.bearing(map.drop.x, map.drop.z, hit.x, hit.z));
+      updateStart();
+    } else if (boatDrag && hit && map.entry && hit.distanceTo(boatDrag) > 1.5) {
       map.entry.heading = Math.round(M.bearing(map.entry.x, map.entry.z, hit.x, hit.z));
       updateStart();
     } else if (boatDrag && hit && hit.distanceTo(boatDrag) > 1.5) {

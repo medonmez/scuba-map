@@ -1,0 +1,29 @@
+{
+ "format": "derinlik-refs",
+ "version": 1,
+ "refs": {
+  "uydu": {
+   "path": "maps/kaynak/bodrum-kargi-uydu.webp",
+   "width": 1724,
+   "height": 1034,
+   "t": {
+    "a": 0.29069767441860467,
+    "b": 0,
+    "tx": -199.36046511627907,
+    "tz": -110.46511627906978
+   }
+  },
+  "izobat": {
+   "path": "maps/kaynak/bodrum-kargi-izobat.webp",
+   "width": 1269,
+   "height": 714,
+   "t": {
+    "a": 0.4988655807157341,
+    "b": -0.030061080367431676,
+    "tx": -475.2662296727755,
+    "tz": -151.53404113617574
+   },
+   "rms": 4.326305904828797
+  }
+ }
+}

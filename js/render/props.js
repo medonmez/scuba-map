@@ -306,6 +306,22 @@ function tunnelGeo() {
   }
   return r;
 }
+/**
+ * Doğal geçit: iki düzensiz kaya bloğu arasındaki yarık, üstü yaslanmış iri bir kaya kapağıyla kapalı.
+ * Ekseni yerel z (tünelle aynı); iç açıklık ~2.8 m geniş, ~2.6 m yüksek; kapak ortadaki ~6 m'yi örter, uçlar açık yarık.
+ */
+function passageGeo(rnd) {
+  const part = (o, x, y, z, ry = 0) => { const g = rockGeoRaw(rockParams(rnd, { detail: 6, cuts: 5, rough: 0.34, ...o }), 6); g.rotateY(ry); g.translate(x, y, z); return g; };
+  const walls = [
+    part({ sx: 1.8, sy: 3.0, sz: 4.8, bottom: -0.5 }, -3.5, 0, 0.4, 0.06),
+    part({ sx: 2.0, sy: 2.7, sz: 4.3, bottom: -0.5 }, 3.6, 0, -0.5, -0.08),
+  ];
+  const roof = part({ sx: 4.5, sy: 1.05, sz: 3.3, bottom: -0.75, cuts: 4 }, 0.1, 3.25, 0.2, 0.12);
+  roof.rotateZ(0.06);
+  const rubble = [[-4.6, 4.6, 1.1], [4.9, -4.4, 1.2], [4.4, 3.8, 0.8], [-4.2, -4.8, 0.9]].map(([x, z, s]) =>
+    part({ sx: s * 1.2, sy: s * 0.8, sz: s, bottom: -0.3 }, x, 0, z, rnd() * 3));
+  return joinIdx([...walls, roof, ...rubble]);
+}
 /** Küçük balıkçı teknesi batığı: ~12 m, yana yatık, paslı ve yosunlu */
 function wreckGeo(rnd) {
   const L = 6, W = 2, H = 2.2, sh = new THREE.Shape();
@@ -407,7 +423,7 @@ export function propGeometries(rnd) {
     brain: merge([{ geo: brainG, color: tipColor([0.75, 0.75, 0.7], [1.05, 1.05, 1.0], 0, 0.5) }]),
     pinna: pinnaGeo(rnd), urchin: urchinGeo(rnd), starfish: starfishGeo(), anemone: anemoneGeo(rnd), fanworm: fanwormGeo(rnd), cucumber: cucumberGeo(rnd),
     anchor: anchorGeo(), column: columnGeo(rnd), ribs: ribsGeo(rnd),
-    wallrock: ROCK_SHAPES.wallrock.map(shapeGeo), arch: archGeo(rnd), tunnel: tunnelGeo(), wreck: wreckGeo(rnd),
+    wallrock: ROCK_SHAPES.wallrock.map(shapeGeo), arch: archGeo(rnd), tunnel: tunnelGeo(), passage: passageGeo(rnd), wreck: wreckGeo(rnd),
     pier: pierGeo(), pierdeck: pierDeckGeo(), mooring: mooringGeo(rnd), mrope: ropeGeo(), mbuoy: buoyGeo(), platform: platformGeo(), statue: statueGeo(),
   };
 }

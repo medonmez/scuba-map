@@ -237,7 +237,11 @@ export function solidInstance(o, seed, baseH, slopeH) {
     if (sink > 0) y -= Math.min(sink + 0.06 * s, s * (o.t === 'slab' ? 0.34 : 0.58));
   }
   const R = followsSlope ? Math.hypot(T.radius * s, Math.max(-T.minY, T.maxY) * sy) : T.radius * s * 1.02;
-  return { x: o.x, y, z: o.z, s, sy, rx, ry: o.r, rz, cr: c, sr: d, M, T, R, k, followsSlope };
+  // Yükseltilmiş (lift) kaya havada durur: altı boştur, altından geçilebilir. bottom ≈ düz tabanın yüksekliği.
+  const lift = Number.isFinite(o.lift) ? o.lift : 0;
+  y += lift;
+  const bottom = lift > 0.05 ? y + M[4] * T.minY * sy : -Infinity;
+  return { x: o.x, y, z: o.z, s, sy, rx, ry: o.r, rz, cr: c, sr: d, M, T, R, k, followsSlope, bottom };
 }
 
 /** Eğik kayaya inen düşey ışın, yerel yükseklik alanında çapraz ilerler. */
@@ -306,12 +310,36 @@ export function buildSolidIndex(objects, seed, baseH, slopeH) {
       a.push(I);
     }
   }
+  const cellAt = (x, z) => cells.get(Math.imul(Math.floor(x / CELL), 73856093) ^ Math.imul(Math.floor(z / CELL), 19349663));
   const topAt = (x, z) => {
-    const a = cells.get(Math.imul(Math.floor(x / CELL), 73856093) ^ Math.imul(Math.floor(z / CELL), 19349663));
+    const a = cellAt(x, z);
     if (!a) return -Infinity;
     let best = -Infinity;
     for (const I of a) { const h = instanceTopAt(I, x, z); if (h > best) best = h; }
     return best;
   };
-  return { topAt, count, byIndex };
+  /** y yüksekliğindeki bir noktanın altında kalan en yüksek kaya tepesi (tabanı y'nin üstünde olan havadaki kayalar sayılmaz) */
+  const topBelow = (x, z, y) => {
+    const a = cellAt(x, z);
+    if (!a) return -Infinity;
+    let best = -Infinity;
+    for (const I of a) { if (I.bottom > y) continue; const h = instanceTopAt(I, x, z); if (h > best) best = h; }
+    return best;
+  };
+  /** y'nin üstündeki havadaki kayaların en alçak tabanı (tavan; yoksa Infinity) */
+  const ceilAbove = (x, z, y) => {
+    const a = cellAt(x, z);
+    if (!a) return Infinity;
+    let best = Infinity;
+    for (const I of a) if (I.bottom > y && I.bottom < best && !Number.isNaN(instanceTopAt(I, x, z))) best = I.bottom;
+    return best;
+  };
+  /** [y0, y1] yükseklik aralığında (x, z) noktasında kaya var mı */
+  const blocks = (x, z, y0, y1) => {
+    const a = cellAt(x, z);
+    if (!a) return false;
+    for (const I of a) { if (I.bottom > y1) continue; if (instanceTopAt(I, x, z) > y0) return true; }
+    return false;
+  };
+  return { topAt, topBelow, ceilAbove, blocks, count, byIndex };
 }

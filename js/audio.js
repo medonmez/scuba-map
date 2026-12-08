@@ -59,6 +59,20 @@ export class AudioEngine {
     eng.connect(engLP); engLP.connect(this.engGain); this.engGain.connect(this.worldLP); eng.start();
     const engLfo = ctx.createOscillator(); engLfo.frequency.value = 7; const engLfoG = ctx.createGain(); engLfoG.gain.value = 3;
     engLfo.connect(engLfoG); engLfoG.connect(eng.frequency); engLfo.start();
+    this.eng = eng; this.engLP = engLP; this.engLfo = engLfo;
+    // Seyir hâlindeki teknenin pervanesi: su altında uzaktan duyulan tiz vızıltı (su sesi iyi taşır; 900 Hz boğuk süzgeçten geçmez)
+    this.propBus = ctx.createGain(); this.propBus.gain.value = 0; this.propBus.connect(this.master);
+    const prop = ctx.createOscillator(); prop.type = 'sawtooth'; prop.frequency.value = 110;
+    const propBP = ctx.createBiquadFilter(); propBP.type = 'bandpass'; propBP.frequency.value = 520; propBP.Q.value = 1.4;
+    const propToneG = ctx.createGain(); propToneG.gain.value = 0.5;
+    prop.connect(propBP); propBP.connect(propToneG); propToneG.connect(this.propBus); prop.start();
+    this.prop = prop;
+    // Kavitasyon hışırtısı, pervane kanat hızında titreşir
+    const hissG = ctx.createGain(); hissG.gain.value = 0.5; hissG.connect(this.propBus);
+    this.propHiss = this._loop(this.white, 'bandpass', 2600, 0.35, hissG, 1.1);
+    const blade = ctx.createOscillator(); blade.frequency.value = 18; const bladeG = ctx.createGain(); bladeG.gain.value = 0.3;
+    blade.connect(bladeG); bladeG.connect(hissG.gain); blade.start();
+    this.blade = blade;
 
     // Sürekli BC şişirme / boşaltma sesleri
     this.bcIn = this._loop(this.white, 'bandpass', 1300, 0, this.headLP, 2.5);
@@ -185,7 +199,7 @@ export class AudioEngine {
   }
 
   // Her kare: ortam karışımı
-  update({ under, depth, earPain, nearBoat, site, surfaceSwim, menu }) {
+  update({ under, depth, earPain, nearBoat, site, surfaceSwim, menu, throttle = 0 }) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
     const k = 0.25;
@@ -197,6 +211,16 @@ export class AudioEngine {
     this.reefAmb.g.gain.setTargetAtTime(under ? 0.06 : 0, t, k);
     this.waveAmb.g.gain.setTargetAtTime(under ? Math.max(0, 0.2 - depth * 0.04) : surfaceSwim ? 0.55 : 0.35, t, k);
     this.windAmb.g.gain.setTargetAtTime(under ? 0 : 0.05, t, k);
-    this.engGain.gain.setTargetAtTime(menu ? 0 : Math.max(0, 0.14 - nearBoat * 0.004) * (under ? 1.6 : 1), t, k);
+    // Motor: rölantide 35 m'de söner; gaz açıldıkça hem yükselir hem uzağa taşır, devir artar
+    const thr = menu ? 0 : Math.max(0, Math.min(1, throttle));
+    const reach = 35 + thr * 110;
+    this.engGain.gain.setTargetAtTime(menu ? 0 : (0.14 + thr * 0.2) * Math.max(0, 1 - nearBoat / reach) * (under ? 1.6 : 1), t, k);
+    this.eng.frequency.setTargetAtTime(36 + thr * 42, t, 0.4);
+    this.engLP.frequency.setTargetAtTime(140 + thr * 260, t, 0.4);
+    this.engLfo.frequency.setTargetAtTime(7 + thr * 9, t, 0.4);
+    // Pervane yalnız su altında ve tekne yol alırken; ses suda yavaş söner (~150 m'de hâlâ seçilir)
+    this.prop.frequency.setTargetAtTime(80 + thr * 150, t, 0.4);
+    this.blade.frequency.setTargetAtTime(10 + thr * 22, t, 0.4);
+    this.propBus.gain.setTargetAtTime(under && thr > 0.02 ? 0.22 * Math.pow(thr, 0.8) / (1 + nearBoat / 35) : 0, t, 0.3);
   }
 }

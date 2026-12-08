@@ -479,7 +479,7 @@ function previewSite(k) {
 // ---------------------------------------------------------------------------
 // Menü
 // Ana menüde tüm resmî haritaları sırayla önizle (kullanıcının seçtiği cfg.site değişmez)
-const SHOWCASE_ORDER = ['oasis-banko', 'bodrum-pacoz', 'ibrice-cehennem', 'ibrice-cennet'];
+const SHOWCASE_ORDER = ['oasis-banko', 'bodrum-pacoz', 'bodrum-kargi', 'ibrice-cehennem', 'ibrice-cennet'];
 let showcaseBusy = false, showcaseToken = 0, showcasePrefetched = null;
 // Yüklenemeyen resmî haritalar bu oturumda vitrin döngüsünden çıkarılır (her karede yeniden denenmez)
 const showcaseFailed = new Set();
@@ -652,6 +652,8 @@ let torchOn = false;
 let diveIntro = null;
 // Kıyı girişi (haritada entry varsa): { e: {x,z,heading}, stand: {x,z,h}|null } — hazırlık karada, tekne yok
 let shore = null, entering = false;
+// Drop-off: suya atlama zamanı (simTime); tekne alma noktasına kalkınca null
+let dropT = null;
 
 function finishDiveIntro() {
   if (!diveIntro) return;
@@ -680,7 +682,7 @@ async function startSite() {
   spotId = null; spotT = 0;
   const sm = MAPS.get(cfg.site);
   shore = sm?.entry ? { e: sm.entry, stand: MAP.entryStand(sm) } : null;
-  entering = false;
+  entering = false; dropT = null;
   if (shore) { deckYaw = -shore.e.heading * Math.PI / 180; deckPitch = -0.12; }
   else { const dp = world.deckPose(); deckYaw = dp.yaw; deckPitch = -0.08; }
   state = 'boat';
@@ -735,7 +737,19 @@ async function enterWater() {
   diver.yaw = deckYaw; diver.pitch = Math.max(-0.4, deckPitch);
   diver.inWater = false;
   state = 'dive';
+  if (world.boatDrop) dropT = simTime;
   slateOn = false;   // dalışta tablet kapalı başlar; köşedeki "Plan · R" sekmesi açar
+}
+
+// Drop-off: tekne dalgıç inişe geçince (ya da en geç 1 dk sonra) alma noktasına kalkar
+function updateDropBoat() {
+  if (dropT === null || state !== 'dive' || !diver) return;
+  const t = simTime - dropT, depth = -diver.pos.y, bp = world.boat.position;
+  const away = Math.hypot(diver.pos.x - bp.x, diver.pos.z - bp.z);
+  if ((t > 15 && depth > 3) || t > 60 || away > 30) {
+    dropT = null;
+    if (world.startBoatDrive()) hud.banner('dropgo' + simTime, 'Tekne alma noktasına gidiyor', 'info', 3);
+  }
 }
 
 function pause() {
@@ -959,6 +973,7 @@ function frame(now) {
     if (keys.has('KeyT') && sp < 0.35 && diver.inWater && blackout === 0) warp = 6;
     hud.setWarp(warp);
     simulate(dt * warp);
+    updateDropBoat();
   } else {
     simTime += dt;
     // Suya girmeden dalış bilgisayarına en az ~1,5 sn bakmak zorunlu (ayarları kontrol)
@@ -1231,6 +1246,10 @@ const MENU_VIEWS = {
     [[51, -13, 29], [70, -24, 9]],         // Kokpit, gövde ve kanatlar
     [[112, -20.5, 54], [101, -28, 35]],    // Arka gövde ve kuyruk
   ],
+  'bodrum-kargi': [
+    [[98, -21.5, -14], [107, -25, -24.5]],  // Doğal geçit, 27 m
+    [[28, -12.5, -18], [46, -13.5, -35]],   // Resif tepesi
+  ],
   'ibrice-cehennem': [[[56, -17, -12], [31, -19, -23]]],
   'ibrice-cennet': [[[38, -10, 59], [39, -13, 34]]],
 };
@@ -1498,7 +1517,7 @@ function renderScene(dt) {
   audio.update({
     under, depth: camD, earPain: diver && state === 'dive' ? diver.ears.pain(diver.Pamb) : 0,
     nearBoat: shore ? Infinity : Math.hypot(camera.position.x - bp.x, camera.position.z - bp.z), site: siteKey,
-    surfaceSwim: state === 'dive' && !under, menu: state === 'menu',
+    surfaceSwim: state === 'dive' && !under, menu: state === 'menu', throttle: shore ? 0 : world.boatThrottle || 0,
   });
   if (state === 'dive' && diver) audio.heartbeat(diver.stress);
 }
@@ -1666,7 +1685,7 @@ function navAssessment() {
   // Açık uçlu rota (kapalı değil) başlangıçtan uzakta bitiyorsa çıkış oraya planlanmıştır (tekne dalgıcı orada alır)
   const end = stats.track[stats.track.length - 1], b0 = m.entry || m.boat, last = R.pts[R.pts.length - 1];
   const pickup = !R.loop && Math.hypot(last.x - b0.x, last.z - b0.z) > 15, b = pickup ? last : b0, eb = Math.hypot(end.x - b.x, end.z - b.z);
-  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye ${pickup ? 'planlanan çıkış noktasının' : m.entry ? 'giriş noktasının' : 'teknenin'} ${eb.toFixed(0)} m uzağında çıktın.`]);
+  items.push([eb < 15 ? 'ok' : eb < 40 ? 'warn' : 'bad', `Yüzeye ${pickup ? 'planlanan çıkış noktasının' : m.entry ? 'giriş noktasının' : MAP.dropOf(m) ? 'teknenin (alma noktası)' : 'teknenin'} ${eb.toFixed(0)} m uzağında çıktın.`]);
   const s = Math.max(0, sc.score - (eb > 40 ? 10 : 0));
   return { items, score: s, sc, m };
 }
