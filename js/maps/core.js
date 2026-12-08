@@ -1176,7 +1176,7 @@ export function mapSummary(m) {
     name: s.name, kind: s.kind, blurb: s.blurb, depthRange: s.depthRange,
     visibility: s.visibility, temp: s.temp, current: s.current,
     suggestedSuit: s.suggestedSuit, region: s.region, official: s.official,
-    shore: s.shore, custom: true, mapId: m.id,
+    shore: s.shore, drop: s.drop, custom: true, mapId: m.id,
   };
 }
 

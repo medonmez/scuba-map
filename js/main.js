@@ -184,6 +184,7 @@ function perfTick(now) {
 function applyPrefs() {
   setQuality(qualityTier(), isMobile);
   post.uniforms.uShaftSteps.value = Q.shafts;
+  post.uniforms.uFastPost.value = Q.mobile ? (Q.tier === 'low' ? 2 : 1) : 0;
   resize();
   applyShadow();
   audio.setVolume(prefs.volume / 10);
@@ -254,21 +255,22 @@ function buildScene(key) {
     const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe4a8 }));
     orb.position.set(bx, by, bz);
     boatBeacon.add(lamp, orb);
-  } else if (world?.deckPose) {
-    const dp = world.deckPose().pos;
+    scene.add(boatBeacon);
+  } else if (world?.boat) {
+    // Tekneye bağlı: drop-off dalışında tekne alma noktasına giderken fener de birlikte gider
     const deckLamp = new THREE.PointLight(0xffcf82, 18, 22, 1.4);
-    deckLamp.position.set(dp.x, dp.y + 1.3, dp.z);
+    deckLamp.position.set(-7.6, 1.85, 0);
     const deckOrb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe6b0 }));
-    deckOrb.position.set(dp.x, dp.y + 1.3, dp.z);
+    deckOrb.position.set(-7.6, 1.85, 0);
     // Su altı dönüş işaret feneri (tekne kıçının altında asılı)
     const uwLamp = new THREE.PointLight(0x88ffb8, 14, 24, 1.35);
-    uwLamp.position.set(dp.x, -1.6, dp.z);
+    uwLamp.position.set(-7.6, -1.6, 0);
     const uwOrb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8), new THREE.MeshBasicMaterial({ color: 0xaaffcc }));
-    uwOrb.position.set(dp.x, -1.6, dp.z);
+    uwOrb.position.set(-7.6, -1.6, 0);
     boatBeacon.add(deckLamp, deckOrb, uwLamp, uwOrb);
+    world.boat.add(boatBeacon);
   }
   boatBeacon.visible = false;
-  scene.add(boatBeacon);
 
   snow = createSnow(scene);
   bubbles = new Bubbles(scene);
@@ -1454,7 +1456,7 @@ function renderScene(dt) {
     post.uniforms.uWB.value.set(...E.map((e) => Math.min(2.2, Math.max(0.75, Math.pow(L / e, 0.32)))));
   }
   post.uniforms.uSplash.value = splash;
-  post.uniforms.uShafts.value = under && !night ? 1 : 0;
+  post.uniforms.uShafts.value = (under || post.uniforms.uSurfMode.value > 0.5) && !night ? 1 : 0;
   if (diver && state === 'dive') {
     post.uniforms.uPain.value = diver.ears.pain(diver.Pamb);
     post.uniforms.uVertigo.value = diver.ears.vertigo();
@@ -1535,7 +1537,8 @@ function renderScene(dt) {
   audio.update({
     under, depth: camD, earPain: diver && state === 'dive' ? diver.ears.pain(diver.Pamb) : 0,
     nearBoat: shore ? Infinity : Math.hypot(camera.position.x - bp.x, camera.position.z - bp.z), site: siteKey,
-    surfaceSwim: state === 'dive' && !under, menu: state === 'menu', throttle: shore ? 0 : world.boatThrottle || 0,
+    surfaceSwim: state === 'dive' && !under, menu: state === 'menu' || state === 'debrief',
+    throttle: shore || state !== 'dive' ? 0 : world.boatThrottle || 0,
   });
   if (state === 'dive' && diver) audio.heartbeat(diver.stress);
 }

@@ -122,11 +122,11 @@ export class AudioEngine {
     this._noiseBurst({ dur, gain: 0.065, type: 'lowpass', f0: 420, f1: 560, attack: Math.min(0.32, dur * 0.25), buf: this.brown });
   }
 
-  // Nefes verme: belirgin ama sakin su altı egzoz kabarcık akışı + kulak kenarından yükselen kabarcık kuyruğu
+  // Nefes verme: sakin su altı egzoz kabarcık akışı
   exhale(dur, intensity = 1) {
     if (!this.ready) return;
     this._noiseBurst({ dur, gain: 0.13 * intensity, type: 'lowpass', f0: 360, f1: 200, attack: 0.12, buf: this.brown });
-    this._noiseBurst({ dur: dur + 0.35, gain: 0.042 * intensity, type: 'bandpass', f0: 640, f1: 420, q: 2.0, attack: 0.18, buf: this.brown });
+    this._noiseBurst({ dur: dur + 0.1, gain: 0.042 * intensity, type: 'bandpass', f0: 640, f1: 420, q: 2.0, attack: 0.18, buf: this.brown });
     // Ana egzozda dolgun, düşük frekanslı su kabarcıkları ("blub-blub")
     const bigN = Math.floor(8 * dur * intensity);
     for (let i = 0; i < bigN; i++) {
@@ -135,15 +135,6 @@ export class AudioEngine {
       const env = Math.sin(Math.min(1, frac * 1.15) * Math.PI);
       const f = 115 + Math.random() * 145;
       this._blip(w, f, f * (1.75 + Math.random() * 0.65), 0.045 + Math.random() * 0.05, (0.042 + Math.random() * 0.036) * (0.45 + 0.55 * env));
-    }
-    // Yanlardan yukarı yükselirken ince, sönen kabarcık tınıları (nefes bitiminden ~0.55 sn sonrasına kadar)
-    const trailN = Math.floor(10 * dur * intensity);
-    for (let i = 0; i < trailN; i++) {
-      const frac = Math.random();
-      const w = 0.08 + frac * (dur + 0.55);
-      const fade = w > dur ? Math.max(0.15, 1 - (w - dur) / 0.6) : 0.6 + 0.4 * Math.sin(frac * Math.PI);
-      const f = 260 + Math.random() * 340;
-      this._blip(w, f, f * (1.5 + Math.random() * 0.8), 0.025 + Math.random() * 0.04, (0.02 + Math.random() * 0.026) * fade);
     }
   }
 

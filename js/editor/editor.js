@@ -489,8 +489,8 @@ export function createEditor(engine) {
         toast('Kıyı girişi tekne yerine kondu; tıklayarak plajın önüne taşı');
       } else if (v === 'drop' && (map.entry || !map.drop)) {
         map.entry = null;
-        const h = M.yawToHeading(map.boat.yaw), y = M.headingToYaw(h);
-        map.drop = M.cleanEntry({ x: map.boat.x + Math.cos(y) * 40, z: map.boat.z - Math.sin(y) * 40, heading: h });
+        const h = M.yawToHeading(map.boat.yaw), y = M.headingToYaw(h), lim = map.size / 2 - 2;
+        map.drop = M.cleanEntry({ x: Math.max(-lim, Math.min(lim, map.boat.x + Math.cos(y) * 40)), z: Math.max(-lim, Math.min(lim, map.boat.z - Math.sin(y) * 40)), heading: h });
         brush.dropEdit = 'drop';
         toast('Bırakma noktası teknenin 40 m önüne kondu; tıklayarak dalışın başladığı yere (şamandıra) taşı');
       } else if (v === 'boat') { map.entry = null; map.drop = null; }

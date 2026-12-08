@@ -9,9 +9,9 @@ const PROFILES = {
     high: { px: 1.5, shadow: 2048, shells: 16, fish: 1, fishFar: 1, shafts: 28 },
   },
   mobile: {
-    low: { px: 1, shadow: 0, shells: 6, fish: 0.4, fishFar: 0.3, shafts: 10 },
-    med: { px: 1.5, shadow: 1024, shells: 10, fish: 0.7, fishFar: 0.45, shafts: 14 },
-    high: { px: 2, shadow: 2048, shells: 16, fish: 1, fishFar: 0.65, shafts: 20 },
+    low: { px: 1, shadow: 0, shells: 6, fish: 0.4, fishFar: 0.3, shafts: 8 },
+    med: { px: 1.5, shadow: 1024, shells: 10, fish: 0.7, fishFar: 0.45, shafts: 12 },
+    high: { px: 2, shadow: 2048, shells: 16, fish: 1, fishFar: 0.65, shafts: 16 },
   },
 };
 export const QUALITY_TIERS = ['low', 'med', 'high'];

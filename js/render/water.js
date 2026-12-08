@@ -96,10 +96,11 @@ function getPatchedBegin() {
   vec3 uwWorld = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition);
   float uwD = max(0.0, -uwWorld.y);
   vec3 uwDown = exp(-uwK * uwD);
+  float uwLit = uwSunLit(uwWorld);
   vec2 uwCp = uwWorld.xz + uwSunRefr.xz * (uwD / min(uwSunRefr.y, -0.2));
   float uwCs = uwCausticStr * exp(-uwD * 0.055) * smoothstep(0.0, 0.6, uwD);
-  float uwC = uwCs > 0.002 ? min(uwCaus(uwCp * 1.1, uwTime * 0.6), 1.6) : 0.0;   // su üstünde ve çok derinde hesaplanmaz
-  vec3 uwDirect = uwDown * (1.0 - 0.2 * uwCs + uwC * uwCs * 1.5) * uwSunLit(uwWorld);
+  float uwC = uwCs * uwLit > 0.002 ? min(uwCaus(uwCp * 1.1, uwTime * 0.6), 1.6) : 0.0;   // su üstünde, gölgede ve çok derinde hesaplanmaz
+  vec3 uwDirect = uwDown * (1.0 - 0.2 * uwCs + uwC * uwCs * 1.5) * uwLit;
   vec3 uwAmb = exp(-uwK * uwD * 0.92);
   ` + src.replace(DIR_LINE, '$&\n\t\tdirectLight.color *= uwDirect;');
   return patchedBegin;
@@ -574,9 +575,10 @@ export class PostFX {
       uB: { value: 0.05 },
       // Görüş saçılması (core.js waterOptics): x = s, y = 1/V → kontrast exp(−k·r − s·(r/V)²)
       uScat: { value: new THREE.Vector2(3.4, 1 / 15) },
-      // Işık huzmeleri: yarım çözünürlükte ayrı geçişte hesaplanır (rgb huzme ışığı, a güneş gören pay)
+      // Işık huzmeleri: yarım çözünürlükte ayrı geçişte hesaplanır (rgb huzme ışığı * 0.5, a güneş gören pay)
       tShaft: { value: null },
       uShaftTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) },
+      uFastPost: { value: 0 },
       uwShTex: UW.uwShTex,
       uwShXf: UW.uwShXf,
       uSunRefr: { value: new THREE.Vector3(0, -1, 0) },
@@ -619,11 +621,12 @@ export class PostFX {
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     q.frustumCulled = false;
     this.scene.add(q);
-    // Işık huzmesi geçişi: ekranın yarı çözünürlüğünde, ana geçişte yumuşatılarak eklenir.
+    // Işık huzmesi geçişi: ekranın yarı çözünürlüğünde RGBA8 (0..2 aralığı col*0.5 olarak saklanır,
+    // HalfFloat'a göre yarı bellek bant genişliği), ana geçişte yumuşatılarak eklenir.
     // Dörtte bir piksel sayısıyla daha sık adım atılır; adım deseni ekrana sabit (karede değişmez) olduğundan
     // kafa dönerken huzmeler titremez.
     this.shaftRT = new THREE.WebGLRenderTarget(Math.max(1, size.x >> 1), Math.max(1, size.y >> 1), {
-      type: THREE.HalfFloatType, depthBuffer: false,
+      type: THREE.UnsignedByteType, depthBuffer: false,
       magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter,
     });
     this.uniforms.tShaft.value = this.shaftRT.texture;
@@ -674,16 +677,16 @@ export class PostFX {
 
 const POST_FRAG = /* glsl */`
 precision highp float;
-uniform sampler2D tColor; uniform highp sampler2D tDepth; uniform sampler2D tNoise;
+uniform sampler2D tColor; uniform highp sampler2D tDepth;
 uniform mat4 uProjInv; uniform mat4 uViewInv;
 uniform vec3 uCamPos; uniform float uUnder;
 uniform vec3 uK; uniform float uB; uniform vec3 uSunRefr; uniform vec3 uSunE;
-uniform float uTime; uniform float uExposure; uniform float uShafts; uniform float uShaftSteps; uniform float uTorch;
+uniform float uTime; uniform float uExposure; uniform float uShafts; uniform float uTorch;
 uniform float uPain; uniform float uNarc; uniform float uVertigo; uniform vec2 uRes;
 uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform float uHazeStr; uniform vec3 uWB;
 uniform float uFog; uniform float uWet; uniform float uFish; uniform float uTanHalf;
 uniform float uSurfMode; uniform float uWaveT; uniform vec4 uWa[4]; uniform vec2 uWb[4];
-uniform vec2 uScat; uniform sampler2D tShaft; uniform vec2 uShaftTexel;
+uniform vec2 uScat; uniform sampler2D tShaft; uniform vec2 uShaftTexel; uniform float uFastPost;
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -695,7 +698,6 @@ float vnoise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 vec3 aces(vec3 x) {
   const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
@@ -714,18 +716,6 @@ vec3 inscatter(float d, vec3 dir, float lit) {
   float phase = 0.45 + (1.3 * pow(mu, 4.0) + 0.9 * pow(mu, 24.0)) * mix(0.25, 1.0, lit);
   float up = 0.55 + 0.45 * dir.y;
   return 2.2 * alb * E * phase * up;   // 2.2: sığda parlak, derinde koyu su rengi (derinlik hissinin ana ipucu)
-}
-
-// Değer gürültüsü tek doku okumasıyla: kafes değerleri dokuda, yumuşak (smoothstep) ara değer koordinata işlenip
-// doğrusal süzgece bırakılır. vnoise ile aynı biçim; dört sin() karması yerine bir okuma (ışık hüzmesi döngüsünde).
-float tnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  return texture2D(tNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).r;
-}
-float shaftNoise(vec2 p) {
-  float n = tnoise(p * 0.32 + vec2(uTime * 0.05, uTime * 0.035)) * 0.65
-          + tnoise(p * 0.8 - vec2(uTime * 0.07, -uTime * 0.04)) * 0.35;
-  return smoothstep(0.5, 0.95, n);
 }
 
 float waveH(vec2 p) {
@@ -833,20 +823,33 @@ void main() {
     // göze ulaşmaya devam eder, yalnız soğurma ve yana saçılma söndürür (görüş sınırının ötesinde de parlar).
     if (wp.y > -0.8 && dir.y > 0.05) sc = uB * rr;
     vec3 T = exp(-uK * rr - sc);
-    // İleri saçılma uzaktaki ayrıntıyı yumuşatır (mesafe ipucu): saçılma payı kadar küçük bulanıklık
+    // İleri saçılma uzaktaki ayrıntıyı yumuşatır (mesafe ipucu): yalnız kayma görünür olunca (bl > 0.10) çalışır
     float bl = 1.0 - exp(-sc);
-    if (bl > 0.02) {
-      vec2 o = vec2(2.2, 1.4) * bl / uRes;
-      vec3 b4 = texture2D(tColor, uv + o).rgb + texture2D(tColor, uv - o).rgb
-              + texture2D(tColor, uv + vec2(-o.y, o.x)).rgb + texture2D(tColor, uv + vec2(o.y, -o.x)).rgb;
-      col = mix(col, b4 * 0.25, 0.8 * bl);
+    if (bl > 0.10 && uFastPost < 1.5) {
+      vec2 px = bl / uRes;
+      vec2 o1 = vec2(2.2, 1.4) * px;
+      if (uFastPost > 0.5) {
+        vec3 b2 = texture2D(tColor, uv + o1).rgb + texture2D(tColor, uv - o1).rgb;
+        col = mix(col, b2 * 0.5, 0.7 * bl);
+      } else {
+        vec2 o2 = vec2(-1.4, 2.2) * px;
+        vec3 b4 = texture2D(tColor, uv + o1).rgb + texture2D(tColor, uv - o1).rgb
+                + texture2D(tColor, uv + o2).rgb + texture2D(tColor, uv - o2).rgb;
+        col = mix(col, b4 * 0.25, 0.8 * bl);
+      }
     }
     vec4 sh = vec4(0.0, 0.0, 0.0, 1.0);
     if (uShafts > 0.0) {
-      // Yarım çözünürlüklü huzme dokusu: 4 çift doğrusal okuma ≈ 4×4 yarım piksel yumuşatma
       vec2 st = uShaftTexel;
-      sh = 0.25 * (texture2D(tShaft, uv + st * vec2(0.75, 0.25)) + texture2D(tShaft, uv + st * vec2(-0.25, 0.75))
-                 + texture2D(tShaft, uv + st * vec2(-0.75, -0.25)) + texture2D(tShaft, uv + st * vec2(0.25, -0.75)));
+      if (uFastPost > 0.5) {
+        // Mobil: 2 karşıt çift doğrusal okuma (donanım süzgeciyle 2×2 yarım piksel harmanlar)
+        sh = 0.5 * (texture2D(tShaft, uv + st * vec2(0.5, 0.25)) + texture2D(tShaft, uv - st * vec2(0.5, 0.25)));
+      } else {
+        // Masaüstü: 4 çift doğrusal okuma ≈ 4×4 yarım piksel yumuşatma
+        sh = 0.25 * (texture2D(tShaft, uv + st * vec2(0.75, 0.25)) + texture2D(tShaft, uv + st * vec2(-0.25, 0.75))
+                   + texture2D(tShaft, uv + st * vec2(-0.75, -0.25)) + texture2D(tShaft, uv + st * vec2(0.25, -0.75)));
+      }
+      sh.rgb *= 2.0;   // RGBA8 (0..2 aralığı) geri açma
     }
     float reff = min(rr, 1.2 / ext.g);
     float dEff = max(0.0, camD - dir.y * reff * 0.5);
@@ -947,10 +950,11 @@ float tnoise(vec2 p) {
   return texture2D(tNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).r;
 }
 // fp: bir adımda desen düzleminde katedilen yol (m). Desen ayrıntısı adımdan küçükse ortalamasına söner.
-float shaftNoise(vec2 p, float fp) {
-  float b1 = smoothstep(1.2, 3.5, fp), b2 = smoothstep(0.45, 1.3, fp);
-  float n1 = tnoise(p * 0.32 + vec2(uTime * 0.05, uTime * 0.035));
-  float n2 = mix(tnoise(p * 0.8 - vec2(uTime * 0.07, -uTime * 0.04)), 0.5, b2);
+float shaftNoise(vec2 p, float fp, vec2 nt1, vec2 nt2) {
+  if (fp >= 3.5) return 0.12;
+  float b1 = smoothstep(1.2, 3.5, fp);
+  float n1 = tnoise(p * 0.32 + nt1);
+  float n2 = fp >= 1.3 ? 0.5 : mix(tnoise(p * 0.8 - nt2), 0.5, smoothstep(0.45, 1.3, fp));
   return mix(smoothstep(0.5, 0.95, n1 * 0.65 + n2 * 0.35), 0.12, b1);
 }
 float sunLit(vec3 w) {
@@ -966,31 +970,41 @@ void main() {
   vec4 vp = uProjInv * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0); vp /= vp.w;
   float r = depth >= 0.999999 ? 1e4 : length(vp.xyz);
   vec3 dir = normalize((uViewInv * vec4(vp.xyz, 1.0)).xyz - uCamPos);
-  float tMax = min(r, 32.0);
+  // Görüş sınırının ötesinde ışık neredeyse sıfır: adımları görünür su sütununa yoğunlaştır
+  float tMax = min(min(r, 32.0), 1.35 / max(uScat.y, 1e-3));
   float sy = min(uSunRefr.y, -0.2);
   // Işın 1 m ilerlerken desen düzleminde (yüzeye güneş yönünde izdüşüm) ne kadar kayar
   float flow = length(dir.xz - uSunRefr.xz * (dir.y / sy));
   float j = ign(gl_FragCoord.xy);
+  vec2 nt1 = vec2(uTime * 0.05, uTime * 0.035), nt2 = vec2(uTime * 0.07, -uTime * 0.04);
+  float invSteps = 1.0 / uShaftSteps;
   vec3 acc = vec3(0.0);
   float litW = 0.0, wSum = 0.0;
   for (int i = 0; i < 32; i++) {
     if (float(i) >= uShaftSteps) break;
-    float x = (float(i) + j) / uShaftSteps;
-    float t = tMax * pow(x, 1.6);
-    float dt = tMax * 1.6 * pow(max(x, 1e-3), 0.6) / uShaftSteps;
+    float x = (float(i) + j) * invSteps;
+    // x^1.5 dağılımı: kameraya yakın sık adımlar; iki pow() yerine tek sqrt()
+    float sx = sqrt(x);
+    float t = tMax * x * sx;
+    float dt = tMax * 1.5 * sx * invSteps;
     vec3 p = uCamPos + dir * t;
     float d = -p.y;
     if (d > 0.0) {
       float q = t * uScat.y;
-      vec3 tr = exp(-uK * (d + t) - uScat.x * q * q);   // güneşten noktaya (d) + noktadan kameraya (t)
+      float sc = uScat.x * q * q;
       float lit = sunLit(p);
-      vec2 e = p.xz + uSunRefr.xz * (d / sy);
-      acc += tr * (shaftNoise(e, flow * dt) * lit) * dt;
-      litW += tr.g * lit * dt; wSum += tr.g * dt;
+      if (lit > 0.001) {
+        vec3 tr = exp(-uK * (d + t) - sc);   // güneşten noktaya (d) + noktadan kameraya (t)
+        vec2 e = p.xz + uSunRefr.xz * (d / sy);
+        acc += tr * (shaftNoise(e, flow * dt, nt1, nt2) * lit) * dt;
+        litW += tr.g * lit * dt; wSum += tr.g * dt;
+      } else {
+        wSum += exp(-uK.g * (d + t) - sc) * dt;
+      }
     }
   }
   float mu = max(dot(dir, -uSunRefr), 0.0);
   vec3 col = acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;
-  gl_FragColor = vec4(col, wSum > 1e-3 ? litW / wSum : 1.0);
+  gl_FragColor = vec4(col * 0.5, wSum > 1e-3 ? litW / wSum : 1.0);
 }
 `;

@@ -808,7 +808,8 @@ export function buildWorld(siteKey, scene, map = null) {
     const out = [];
     // Zemin ya da kaya tepesi (üstten temas): yüzeyin eğiminden normal
     // Havadaki (yükseltilmiş) kayaların altında yüzerken zemin, gövdenin altındaki ilk yüzeydir
-    const floorAt = (x, z) => Math.max(heightAt(x, z), solid.topBelow(x, z, p.y));
+    const refY = p.y - r * 0.35;
+    const floorAt = (x, z) => Math.max(heightAt(x, z), solid.topBelow(x, z, refY));
     const h = floorAt(p.x, p.z);
     if (p.y - r < h + 2.5) {
       const e = 0.35;
@@ -817,7 +818,7 @@ export function buildWorld(siteKey, scene, map = null) {
       const inv = 1 / Math.hypot(gx, 1, gz);
       const n = { x: -gx * inv, y: inv, z: -gz * inv };
       const dist = (p.y - h) * n.y;
-      const onRock = solid.topBelow(p.x, p.z, p.y) > heightAt(p.x, p.z) + 0.05;
+      const onRock = solid.topBelow(p.x, p.z, refY) > heightAt(p.x, p.z) + 0.05;
       if (dist < r) out.push({ n, pen: Math.min(r - dist, 0.5), kind: onRock || rockAt(p.x, p.z) > 0.5 ? 'rock' : 'sand' });
     }
     // Kaya yanları: gövdenin çevresinde 8 yönde kaya tepesi gövdenin alt yarısından yüksekse yandan it (tek toplu temas)
@@ -834,7 +835,7 @@ export function buildWorld(siteKey, scene, map = null) {
     }
     // Havadaki kayanın altı (tavan): baş/sırt alttan çarparsa aşağı it
     {
-      const c = solid.ceilAbove(p.x, p.z, p.y);
+      const c = solid.ceilAbove(p.x, p.z, refY);
       if (p.y + r > c) out.push({ n: { x: 0, y: -1, z: 0 }, pen: Math.min(p.y + r - c, 0.5), kind: 'rock' });
     }
     const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
@@ -957,13 +958,15 @@ export function buildWorld(siteKey, scene, map = null) {
       boat.rotation.y = yaw;
       boat.updateMatrixWorld(true);
       placeAnchor();
-      if (anchorMesh) anchorMesh.visible = boat.visible;
-      lineMesh.visible = boat.visible;
+      const anchored = boat.visible && !dropOf(map);
+      if (anchorMesh) anchorMesh.visible = anchored;
+      lineMesh.visible = anchored;
     },
     setBoatVisible(v) {
       boat.visible = v;
-      if (anchorMesh) anchorMesh.visible = v;
-      lineMesh.visible = v;
+      const anchored = v && !dropOf(map);
+      if (anchorMesh) anchorMesh.visible = anchored;
+      lineMesh.visible = anchored;
     },
   };
 
