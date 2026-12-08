@@ -4,19 +4,54 @@ import * as THREE from 'three';
 import { WAVE_SET, G } from '../config.js';
 
 // Tüm yamalanmış malzemelerin paylaştığı uniform'lar
+// Güneş gölgesi yükseklik dokusu (core.js sunShadowHeights): yüklenene kadar 1×1 boş doku, uwShXf.w = 0
+const SHADOW_EMPTY = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType);
+SHADOW_EMPTY.needsUpdate = true;
 export const UW = {
   uwK: { value: new THREE.Vector3(0.36, 0.055, 0.024) },
   uwTime: { value: 0 },
   uwCausticStr: { value: 1 },
   uwSunRefr: { value: new THREE.Vector3(0, -1, 0) },
   uwSway: { value: 0 },
+  // xy: dünya xz → doku ofseti, z: ölçek, w: 1 = gölge dokusu etkin
+  uwShTex: { value: SHADOW_EMPTY },
+  uwShXf: { value: new THREE.Vector4(0, 0, 1, 0) },
 };
+
+/**
+ * Gölge yükseklik haritasını (core.js sunShadowHeights) GPU'ya yükler ve zemin ışığına, kostiklere ve
+ * ışık huzmelerine bağlar. sh = null gölgeyi kapatır (editör: arazi her an değişebilir).
+ */
+let shadowTex = null;
+export function setSunShadow(sh) {
+  if (shadowTex) { shadowTex.dispose(); shadowTex = null; }
+  if (!sh) { UW.uwShTex.value = SHADOW_EMPTY; UW.uwShXf.value.w = 0; return; }
+  const { n, size, h } = sh, half = new Uint16Array(n * n);
+  for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.max(-60000, h[i]));
+  shadowTex = new THREE.DataTexture(half, n, n, THREE.RedFormat, THREE.HalfFloatType);
+  shadowTex.magFilter = shadowTex.minFilter = THREE.LinearFilter;
+  shadowTex.wrapS = shadowTex.wrapT = THREE.ClampToEdgeWrapping;
+  shadowTex.generateMipmaps = false;
+  shadowTex.needsUpdate = true;
+  const cell = size / (n - 1), off = size / 2 + cell / 2;   // ızgara düğümü i, doku hücresi i'nin merkezinde
+  UW.uwShTex.value = shadowTex;
+  UW.uwShXf.value.set(off, off, 1 / (cell * n), 1);
+}
 
 const UW_COMMON = /* glsl */`
 uniform vec3 uwK;
 uniform float uwTime;
 uniform float uwCausticStr;
 uniform vec3 uwSunRefr;
+uniform sampler2D uwShTex; uniform vec4 uwShXf;
+// Arazi gölgesi: 1 güneş görüyor, 0 adanın/resifin gölgesinde (yalnız su altında; yarı gölge ±0,5 m)
+float uwSunLit(vec3 w) {
+  if (uwShXf.w < 0.5 || w.y >= 0.0) return 1.0;
+  vec2 uv = (w.xz + uwShXf.xy) * uwShXf.z;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  float S = texture2D(uwShTex, uv).r;
+  return smoothstep(S - 0.5, S + 0.5, w.y);
+}
 float uwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float uwVN(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -64,7 +99,7 @@ function getPatchedBegin() {
   vec2 uwCp = uwWorld.xz + uwSunRefr.xz * (uwD / min(uwSunRefr.y, -0.2));
   float uwCs = uwCausticStr * exp(-uwD * 0.055) * smoothstep(0.0, 0.6, uwD);
   float uwC = uwCs > 0.002 ? min(uwCaus(uwCp * 1.1, uwTime * 0.6), 1.6) : 0.0;   // su üstünde ve çok derinde hesaplanmaz
-  vec3 uwDirect = uwDown * (1.0 - 0.2 * uwCs + uwC * uwCs * 1.5);
+  vec3 uwDirect = uwDown * (1.0 - 0.2 * uwCs + uwC * uwCs * 1.5) * uwSunLit(uwWorld);
   vec3 uwAmb = exp(-uwK * uwD * 0.92);
   ` + src.replace(DIR_LINE, '$&\n\t\tdirectLight.color *= uwDirect;');
   return patchedBegin;
@@ -537,6 +572,13 @@ export class PostFX {
       uK: { value: new THREE.Vector3(0.36, 0.055, 0.024) },
       uShaftSteps: { value: 14 },
       uB: { value: 0.05 },
+      // Görüş saçılması (core.js waterOptics): x = s, y = 1/V → kontrast exp(−k·r − s·(r/V)²)
+      uScat: { value: new THREE.Vector2(3.4, 1 / 15) },
+      // Işık huzmeleri: yarım çözünürlükte ayrı geçişte hesaplanır (rgb huzme ışığı, a güneş gören pay)
+      tShaft: { value: null },
+      uShaftTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) },
+      uwShTex: UW.uwShTex,
+      uwShXf: UW.uwShXf,
       uSunRefr: { value: new THREE.Vector3(0, -1, 0) },
       uSunE: { value: new THREE.Vector3(1, 1, 1) },
       uTime: { value: 0 },
@@ -565,10 +607,11 @@ export class PostFX {
       uWa: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
       uWb: { value: [0, 1, 2, 3].map(() => new THREE.Vector2()) },
     };
+    const VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       depthTest: false, depthWrite: false,
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      vertexShader: VERT,
       fragmentShader: POST_FRAG,
     });
     this.scene = new THREE.Scene();
@@ -576,6 +619,25 @@ export class PostFX {
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     q.frustumCulled = false;
     this.scene.add(q);
+    // Işık huzmesi geçişi: ekranın yarı çözünürlüğünde, ana geçişte yumuşatılarak eklenir.
+    // Dörtte bir piksel sayısıyla daha sık adım atılır; adım deseni ekrana sabit (karede değişmez) olduğundan
+    // kafa dönerken huzmeler titremez.
+    this.shaftRT = new THREE.WebGLRenderTarget(Math.max(1, size.x >> 1), Math.max(1, size.y >> 1), {
+      type: THREE.HalfFloatType, depthBuffer: false,
+      magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter,
+    });
+    this.uniforms.tShaft.value = this.shaftRT.texture;
+    this.uniforms.uShaftTexel.value.set(1 / this.shaftRT.width, 1 / this.shaftRT.height);
+    this.shaftMat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      depthTest: false, depthWrite: false,
+      vertexShader: VERT,
+      fragmentShader: SHAFT_FRAG,
+    });
+    this.shaftScene = new THREE.Scene();
+    const sq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.shaftMat);
+    sq.frustumCulled = false;
+    this.shaftScene.add(sq);
   }
 
   setWaves(scale) {
@@ -588,6 +650,8 @@ export class PostFX {
 
   setSize(w, h) {
     this.rt.setSize(w, h);
+    this.shaftRT.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    this.uniforms.uShaftTexel.value.set(1 / this.shaftRT.width, 1 / this.shaftRT.height);
     this.uniforms.uRes.value.set(w, h);
   }
 
@@ -599,6 +663,10 @@ export class PostFX {
     u.uTanHalf.value = Math.tan((camera.fov * Math.PI) / 360);
     this.renderer.setRenderTarget(this.rt);
     this.renderer.render(scene, camera);
+    if (u.uShafts.value > 0 && (u.uUnder.value > 0.5 || u.uSurfMode.value > 0.5)) {
+      this.renderer.setRenderTarget(this.shaftRT);
+      this.renderer.render(this.shaftScene, this.cam);
+    }
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.cam);
   }
@@ -615,6 +683,7 @@ uniform float uPain; uniform float uNarc; uniform float uVertigo; uniform vec2 u
 uniform float uMask; uniform float uDark; uniform float uSplash; uniform vec3 uHaze; uniform float uHazeStr; uniform vec3 uWB;
 uniform float uFog; uniform float uWet; uniform float uFish; uniform float uTanHalf;
 uniform float uSurfMode; uniform float uWaveT; uniform vec4 uWa[4]; uniform vec2 uWb[4];
+uniform vec2 uScat; uniform sampler2D tShaft; uniform vec2 uShaftTexel;
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -636,12 +705,13 @@ vec3 toSRGB(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
-vec3 inscatter(float d, vec3 dir) {
+// lit: bakış ışını boyunca suyun güneş gören payı (arazi gölgesinde güneşe doğru parlama söner)
+vec3 inscatter(float d, vec3 dir, float lit) {
   vec3 ext = uK + uB;
   vec3 alb = uB / ext;
   vec3 E = uSunE * exp(-uK * max(d, 0.0));
   float mu = max(dot(dir, -uSunRefr), 0.0);
-  float phase = 0.45 + 1.3 * pow(mu, 4.0) + 0.9 * pow(mu, 24.0);
+  float phase = 0.45 + (1.3 * pow(mu, 4.0) + 0.9 * pow(mu, 24.0)) * mix(0.25, 1.0, lit);
   float up = 0.55 + 0.45 * dir.y;
   return 2.2 * alb * E * phase * up;   // 2.2: sığda parlak, derinde koyu su rengi (derinlik hissinin ana ipucu)
 }
@@ -757,33 +827,31 @@ void main() {
     vec3 ext = uK + uB;
     float camD = max(0.0, -uCamPos.y);
     float rr = min(r, 600.0);
-    vec3 T = exp(-ext * rr);
+    // Görüş: soğurma (renk) + mesafeyle hızla büyüyen saçılma (core.js waterOptics ile aynı model)
+    float sc = uScat.x * (rr * uScat.y) * (rr * uScat.y);
+    // Su yüzeyi (Snell penceresi) koyu bir nesne değil, parlak bir ışık kaynağıdır: ileri saçılan ışığı
+    // göze ulaşmaya devam eder, yalnız soğurma ve yana saçılma söndürür (görüş sınırının ötesinde de parlar).
+    if (wp.y > -0.8 && dir.y > 0.05) sc = uB * rr;
+    vec3 T = exp(-uK * rr - sc);
+    // İleri saçılma uzaktaki ayrıntıyı yumuşatır (mesafe ipucu): saçılma payı kadar küçük bulanıklık
+    float bl = 1.0 - exp(-sc);
+    if (bl > 0.02) {
+      vec2 o = vec2(2.2, 1.4) * bl / uRes;
+      vec3 b4 = texture2D(tColor, uv + o).rgb + texture2D(tColor, uv - o).rgb
+              + texture2D(tColor, uv + vec2(-o.y, o.x)).rgb + texture2D(tColor, uv + vec2(o.y, -o.x)).rgb;
+      col = mix(col, b4 * 0.25, 0.8 * bl);
+    }
+    vec4 sh = vec4(0.0, 0.0, 0.0, 1.0);
+    if (uShafts > 0.0) {
+      // Yarım çözünürlüklü huzme dokusu: 4 çift doğrusal okuma ≈ 4×4 yarım piksel yumuşatma
+      vec2 st = uShaftTexel;
+      sh = 0.25 * (texture2D(tShaft, uv + st * vec2(0.75, 0.25)) + texture2D(tShaft, uv + st * vec2(-0.25, 0.75))
+                 + texture2D(tShaft, uv + st * vec2(-0.75, -0.25)) + texture2D(tShaft, uv + st * vec2(0.25, -0.75)));
+    }
     float reff = min(rr, 1.2 / ext.g);
     float dEff = max(0.0, camD - dir.y * reff * 0.5);
-    col = col * T + inscatter(dEff, dir) * (1.0 - T);
-    if (uShafts > 0.0) {
-      float tMax = min(rr, 32.0);
-      float stepT = tMax / uShaftSteps;
-      float j = ign(gl_FragCoord.xy + fract(uTime) * 97.0);
-      // exp(-uK * d - ext * t): doğrusal ışın boyunca her eşit adımda aynı çarpanla değişir.
-      vec3 slope = uK * dir.y - ext;
-      vec3 attenuation = exp(uK * uCamPos.y + slope * (j * stepT));
-      vec3 attenuationStep = exp(slope * stepT);
-      vec3 acc = vec3(0.0);
-      for (int i = 0; i < 14; i++) {
-        if (float(i) >= uShaftSteps) break;
-        float t = (float(i) + j) * stepT;
-        vec3 p = uCamPos + dir * t;
-        float d = -p.y;
-        if (d > 0.0) {
-          vec2 e = p.xz + uSunRefr.xz * (d / min(uSunRefr.y, -0.2));
-          acc += attenuation * shaftNoise(e) * stepT;
-        }
-        attenuation *= attenuationStep;
-      }
-      float mu = max(dot(dir, -uSunRefr), 0.0);
-      col += acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;
-    }
+    col = col * T + inscatter(dEff, dir, sh.a) * (1.0 - T);
+    col += sh.rgb;
     if (uTorch > 0.0) {
       vec2 tb = (uv - vec2(0.515, 0.485)) * vec2(aspect, 1.0);
       float cone = exp(-dot(tb, tb) * 14.0);
@@ -855,5 +923,74 @@ void main() {
   col = toSRGB(col);
   col += (phash(gl_FragCoord.xy + 0.5 + fract(uTime * 13.0) * 61.0) - 0.5) / 255.0 * 1.5;
   gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// Su altı ışık huzmeleri (yarım çözünürlük). Görüş ışını boyunca güneş ışığının su tarafından kameraya
+// saçılması toplanır; desen yüzeydeki kırılmış ışık desenidir (güneş yönünde uzayan sütunlar).
+// Titremeye karşı: (1) adımlar kameraya yakın sıklaşır (ışığın çoğu yakından gelir), (2) adım deseni ekrana
+// sabittir, karede değişmez, (3) adım deseni aşan uzaklıkta gürültünün ince katmanı ortalamasına söner
+// (adım arası deseni atlayınca rastgele parlayıp sönmez), (4) ana geçişte yumuşatılır.
+// Arazi gölgesindeki su (uwSunLit) huzme üretmez; a kanalı ışının güneş gören payı.
+const SHAFT_FRAG = /* glsl */`
+precision highp float;
+uniform highp sampler2D tDepth; uniform sampler2D tNoise;
+uniform mat4 uProjInv; uniform mat4 uViewInv; uniform vec3 uCamPos;
+uniform vec3 uK; uniform float uB; uniform vec2 uScat; uniform vec3 uSunRefr; uniform vec3 uSunE;
+uniform float uTime; uniform float uShafts; uniform float uShaftSteps;
+uniform sampler2D uwShTex; uniform vec4 uwShXf;
+varying vec2 vUv;
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float tnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  return texture2D(tNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).r;
+}
+// fp: bir adımda desen düzleminde katedilen yol (m). Desen ayrıntısı adımdan küçükse ortalamasına söner.
+float shaftNoise(vec2 p, float fp) {
+  float b1 = smoothstep(1.2, 3.5, fp), b2 = smoothstep(0.45, 1.3, fp);
+  float n1 = tnoise(p * 0.32 + vec2(uTime * 0.05, uTime * 0.035));
+  float n2 = mix(tnoise(p * 0.8 - vec2(uTime * 0.07, -uTime * 0.04)), 0.5, b2);
+  return mix(smoothstep(0.5, 0.95, n1 * 0.65 + n2 * 0.35), 0.12, b1);
+}
+float sunLit(vec3 w) {
+  if (uwShXf.w < 0.5 || w.y >= 0.0) return 1.0;
+  vec2 uv = (w.xz + uwShXf.xy) * uwShXf.z;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  float S = texture2D(uwShTex, uv).r;
+  return smoothstep(S - 0.5, S + 0.5, w.y);
+}
+
+void main() {
+  float depth = texture2D(tDepth, vUv).r;
+  vec4 vp = uProjInv * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0); vp /= vp.w;
+  float r = depth >= 0.999999 ? 1e4 : length(vp.xyz);
+  vec3 dir = normalize((uViewInv * vec4(vp.xyz, 1.0)).xyz - uCamPos);
+  float tMax = min(r, 32.0);
+  float sy = min(uSunRefr.y, -0.2);
+  // Işın 1 m ilerlerken desen düzleminde (yüzeye güneş yönünde izdüşüm) ne kadar kayar
+  float flow = length(dir.xz - uSunRefr.xz * (dir.y / sy));
+  float j = ign(gl_FragCoord.xy);
+  vec3 acc = vec3(0.0);
+  float litW = 0.0, wSum = 0.0;
+  for (int i = 0; i < 32; i++) {
+    if (float(i) >= uShaftSteps) break;
+    float x = (float(i) + j) / uShaftSteps;
+    float t = tMax * pow(x, 1.6);
+    float dt = tMax * 1.6 * pow(max(x, 1e-3), 0.6) / uShaftSteps;
+    vec3 p = uCamPos + dir * t;
+    float d = -p.y;
+    if (d > 0.0) {
+      float q = t * uScat.y;
+      vec3 tr = exp(-uK * (d + t) - uScat.x * q * q);   // güneşten noktaya (d) + noktadan kameraya (t)
+      float lit = sunLit(p);
+      vec2 e = p.xz + uSunRefr.xz * (d / sy);
+      acc += tr * (shaftNoise(e, flow * dt) * lit) * dt;
+      litW += tr.g * lit * dt; wSum += tr.g * dt;
+    }
+  }
+  float mu = max(dot(dir, -uSunRefr), 0.0);
+  vec3 col = acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;
+  gl_FragColor = vec4(col, wSum > 1e-3 ? litW / wSum : 1.0);
 }
 `;

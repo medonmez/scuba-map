@@ -55,6 +55,8 @@
 
 ## Su (`set_water`) ve bilgi (`set_info`)
 
+- **Görüş ve su tipi ayrı şeylerdir.** `visibility` dalgıcın söylediği görüştür: büyük, koyu bir nesne (duvar, dalgıç) tam bu mesafede suyun içinde kaybolur, yakın mesafe net kalır, uzak ayrıntı hafif bulanıklaşır. Suyun rengini ve derinlikte kararmayı yalnız `preset` belirler; görüşü düşürmek suyu yeşillendirmez, yalnız pusu artırır. Gerçek noktanın bilinen görüşünü olduğu gibi yaz, telafi için büyütme.
+- **Güneş gölgesi:** Ada, burun ve resif duvarı güneşi kesiyorsa arkasındaki su ve zemin gölgede kalır, ışık huzmesi oluşmaz (`sun_date`/`sun_time` ile alçak kış güneşinde belirgin). Yalnız arazi (heightmap) gölge yapar; kaya nesnelerinin gölgesi dalgıcın çevresinde gerçek zamanlı çizilir.
 - **Akdeniz yazı:** `mediterranean`, görüş 25–40 m, yüzey 24–27 °C, dip 17–22 °C, termoklin 12–20 m.
 - **Kaş / Ege:** `aegean`, görüş 35–45 m. `set_info rock_tone:"light"` (açık kireçtaşı).
 - **Kuzey Ege / Saros (İbrice):** `saros` (mavi-yeşil), görüş 18–25 m, yüzey 20–23 °C, dip 15–17 °C. `rock_tone:"algae"` (yosunlu, yeşilimsi kaya). Kumluk sığda su açık camgöbeği, kayalıkta yeşile döner.

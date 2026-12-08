@@ -60,13 +60,15 @@ export const OBJECTS = {
 export const STRUCTURES = Object.keys(OBJECTS).filter((k) => OBJECTS[k].group === 'Yapı');
 
 // Su tipleri: kırmızı soğurma tabanı, mavi/yeşil soğurma oranı, saçılma payı
+// Su tipi = suyun rengi: spektral soğurma (1/m) r kırmızı, g yeşil; mavi = max(0,02, g·gB).
+// Görüş mesafesi bunlardan bağımsızdır (yalnız saçılmayı belirler, bkz. waterOptics).
 export const WATER_PRESETS = {
-  tropical: { label: 'Tropik mavi', r: 0.32, gB: 0.62, sf: 0.43 },
-  mediterranean: { label: 'Akdeniz laciverti', r: 0.34, gB: 0.5, sf: 0.39 },
-  aegean: { label: 'Ege / Kaş mavisi', r: 0.35, gB: 0.34, sf: 0.34 },
-  saros: { label: 'Kuzey Ege / Saros', r: 0.36, gB: 0.68, sf: 0.36 },
-  coastal: { label: 'Kıyı yeşili', r: 0.38, gB: 1.45, sf: 0.5 },
-  murky: { label: 'Bulanık liman', r: 0.42, gB: 2.2, sf: 0.62 },
+  tropical: { label: 'Tropik mavi', r: 0.32, g: 0.055, gB: 0.62 },
+  mediterranean: { label: 'Akdeniz laciverti', r: 0.34, g: 0.055, gB: 0.5 },
+  aegean: { label: 'Ege / Kaş mavisi', r: 0.35, g: 0.052, gB: 0.34 },
+  saros: { label: 'Kuzey Ege / Saros', r: 0.36, g: 0.064, gB: 0.68 },
+  coastal: { label: 'Kıyı yeşili', r: 0.38, g: 0.1, gB: 1.45 },
+  murky: { label: 'Bulanık liman', r: 0.42, g: 0.13, gB: 2.2 },
 };
 export const WATER_DEFAULTS = {
   preset: 'mediterranean', visibility: 25, temp: 23, tempDeep: 19, thermocline: 18,
@@ -1052,13 +1054,80 @@ export function clearObjects(m, { types, region } = {}) {
 }
 
 // ------------------------------------------------------------------ su ve site
+// Görüş modeli. Bir nesnenin kameraya r metreden kalan kontrastı her kanalda
+//   T(r) = exp(−k·r − s·(r/V)²)
+// k: su tipinin soğurması (renk, derinlikte kararma). s·(r/V)²: saçılma. İleri saçılan ışık yakında görüntüden
+// kopmaz (yalnız bulanıklaştırır), mesafe büyüdükçe görüntüden kopan pay artar; bu yüzden saçılma yakında
+// zayıf, uzakta hızla büyür: yakın net kalır, nesne görüş sınırında suyun içinde erir.
+// Görüş V tanımı: büyük, koyu bir nesnenin en iyi kanaldaki kontrastı V metrede VIS_CONTRAST'a iner.
+export const VIS_CONTRAST = 0.02;
+export const opticsTransmit = (k, s, V, r) => k.map((kk) => Math.exp(-kk * r - s * (r / V) ** 2));
 export function waterOptics(w) {
   const p = WATER_PRESETS[w.preset] || WATER_PRESETS.mediterranean;
-  const V = clamp(w.visibility, 3, 60);
-  const c = 2.0 / V;
-  // Saf deniz suyu bile yeşili ~0.055/m, maviyi ~0.02/m söndürür: çok berrak suda da derinlik kararır
-  const kG = Math.max(0.055, c * (1 - p.sf)), sc = c * p.sf;
-  return { kAbs: [Math.max(p.r, kG * 3), kG, Math.max(0.02, kG * p.gB)], scatter: sc };
+  const V = clamp(w.visibility ?? WATER_DEFAULTS.visibility, 3, 60);
+  const kAbs = [p.r, p.g, Math.max(0.02, p.g * p.gB)];
+  // s: en berrak kanalın V'deki kontrastını VIS_CONTRAST'a indiren saçılma (soğurma tek başına yetiyorsa 0)
+  const s = Math.max(0, Math.log(1 / VIS_CONTRAST) - Math.min(...kAbs) * V);
+  // scatter: suyun saçtığı ışık (1/m); saçılma (pus) rengi, ışık huzmesi ve fener konisi parlaklığı için.
+  // Görüntüden kopan saçılmanın (s) yalnız bir kısmı ışığı yandan göze yollar; ¼ oranı eski modelin pus
+  // parlaklığını korur (15 m'de aynı, berrak suda biraz daha koyu lacivert).
+  return { kAbs, visibility: V, scatterQ: s, scatter: Math.max(0.004, 0.25 * s / V) };
+}
+/**
+ * Güneş gölgesi yükseklik haritası (arazinin kendi gölgesi; ada, resif duvarı, sırt).
+ * Güneş yönü harita boyunca sabit olduğundan yükseklik alanında gölge sütun başına tek bir eşiğe iner:
+ * (x, z) sütununda y ≥ S(x, z) olan nokta güneşi görür, altı gölgededir. Işın noktadan güneşe doğru
+ * suda kırılmış yönle (Snell) yüzeye çıkar, oradan havada güneşe gider; bu iki parçalı yol üzerinde arazi
+ * ışının üstüne çıkarsa nokta gölgededir. Bir kez (harita yüklenirken) hesaplanır; zemin ışığı ve ışık
+ * huzmeleri aynı doku ile gölgelenir, kameradan uzaklık sınırı yoktur.
+ * Yalnız taban arazisi (m.heights) gölge yapar; kaya nesnelerinin küçük gölgeleri gölge haritasında kalır.
+ * Dönüş: { n, size, h: Float32Array(n·n) } — h[j·n + i], x = −size/2 + i·size/(n−1) noktasının eşiği (m, y yukarı).
+ */
+export function sunShadowHeights(m, elevDeg, azDeg) {
+  const n = m.res, size = m.size, half = size / 2, cell = size / (n - 1), H = m.heights;
+  const el = (clamp(elevDeg, 2, 90) * Math.PI) / 180, az = (azDeg * Math.PI) / 180;
+  const dx = Math.sin(az), dz = -Math.cos(az);   // yatayda güneşe doğru birim yön (pusula: 0 = kuzey −z)
+  const sinT = Math.cos(el) / 1.333, a = sinT / Math.sqrt(1 - sinT * sinT);   // suda: birim yükselişte yatay yol
+  const tanE = Math.tan(el);                                                 // havada: birim yatay yolda yükseliş
+  let maxH = -Infinity;
+  for (let i = 0; i < H.length; i++) if (H[i] > maxH) maxH = H[i];
+  const hAt = (x, z) => {
+    const fx = (x + half) / cell, fz = (z + half) / cell;
+    if (fx < 0 || fz < 0 || fx > n - 1 || fz > n - 1) return -Infinity;   // harita dışı: engel yok
+    const i = Math.min(n - 2, Math.floor(fx)), j = Math.min(n - 2, Math.floor(fz)), u = fx - i, v = fz - j;
+    const k = j * n + i;
+    return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + n] * (1 - u) + H[k + n + 1] * u) * v;
+  };
+  const ds = cell * 0.7;
+  // (x, y, z) güneşi görüyor mu?
+  const lit = (x, z, y) => {
+    const uw = Math.max(0, -y) * a;   // yüzeye çıkana kadarki yatay yol
+    for (let u = ds; ; u += ds) {
+      const ry = u <= uw ? y + u / a : (u - uw) * tanE;
+      if (ry > maxH) return true;
+      const px = x + dx * u, pz = z + dz * u;
+      if (Math.abs(px) > half || Math.abs(pz) > half) return true;
+      if (hAt(px, pz) > ry) return false;
+    }
+  };
+  const out = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = -half + i * cell, z = -half + j * cell, g = H[j * n + i];
+    if (g >= 0) { out[j * n + i] = g; continue; }
+    // Güneşe bakan yüzeylerin ızgara arası ara değerde kendini gölgelememesi için zemin eşiği 0,75 m aşağıda
+    if (lit(x, z, g + 0.05)) { out[j * n + i] = g - 0.75; continue; }
+    if (!lit(x, z, -0.02)) { out[j * n + i] = 0; continue; }
+    let lo = g, hi = 0;   // lo gölgede, hi aydınlık; y'de tekdüze (daha yüksek nokta daha yüksek ışın)
+    for (let it = 0; it < 12; it++) { const mid = (lo + hi) / 2; if (lit(x, z, mid)) hi = mid; else lo = mid; }
+    out[j * n + i] = hi;
+  }
+  return { n, size, h: out };
+}
+/** Su altında çizilecek en uzak mesafe: her kanalda kontrast ~%0,4'ün altına indiği yer */
+export function opticsFar(k, s, V) {
+  let r = 1;
+  while (r < 400 && Math.max(...opticsTransmit(k, s, V, r)) > 0.004) r += 0.5;
+  return r;
 }
 export function currentVec(w) {
   const h = ((w.current?.heading ?? 0) * Math.PI) / 180, s = w.current?.speed ?? 0;
@@ -1088,13 +1157,13 @@ export function stats(m) {
 export function mapToSite(m) {
   const w = { ...WATER_DEFAULTS, ...m.water };
   const st = stats(m);
-  const { kAbs, scatter: sc } = waterOptics(w);
+  const { kAbs, scatter: sc, scatterQ, visibility: visM } = waterOptics(w);
   const suit = w.temp >= 25 ? '3mm' : w.temp >= 19 ? '5mm' : '7mm';
   return {
     name: m.name, kind: m.kind || 'Özel', blurb: m.description || 'Harita editöründe yapılmış özel dalış noktası.',
     depthRange: `${Math.max(0, Math.round(st.minDepth))} – ${Math.round(st.maxDepth)} m`, visibility: Math.round(w.visibility),
     temp: w.temp, tempDeep: w.tempDeep, thermocline: w.thermocline,
-    current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, sunElev: w.sunElev, sunAz: w.sunAz,
+    current: currentVec(w), surge: w.surge, waves: w.waves, kAbs, scatter: sc, scatterQ, visM, sunElev: w.sunElev, sunAz: w.sunAz,
     deepTint: [0.05, 0.3, 0.5], suggestedSuit: suit, fishDensity: m.life?.fish ?? 1, particles: w.particles ?? 1,
     custom: true, mapId: m.id, region: m.official ? (m.region || 'diger') : 'calisma', official: !!m.official, shore: !!m.entry, drop: !m.entry && !!m.drop,
   };

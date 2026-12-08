@@ -5,7 +5,7 @@ import { Diver } from './physics/diver.js';
 import { EAR } from './physics/ears.js';
 import { DiveComputer, PC_DEFAULTS } from './computer.js';
 import { Deco } from './physics/deco.js';
-import { UW, createSky, createSurface, PostFX } from './render/water.js';
+import { UW, createSky, createSurface, PostFX, setSunShadow } from './render/water.js';
 import { buildWorld } from './render/world.js';
 import { buildLife, Biolum, createSnow, Bubbles, Silt } from './render/life.js';
 import { speciesInfo, canonicalSpecies, mergeCollection, COLLECTION_IDS, expectedSpecies } from './render/species.js';
@@ -124,6 +124,8 @@ function mobileIdle(now) {
   return now - lastInput > 1500;
 }
 const shadowFocus = new THREE.Vector3(), shadowLast = new THREE.Vector3(1e9, 0, 0);
+let viewFar = 40;        // su altı çizim uzaklığı (applyLighting: görüş modelinden)
+let shadowFor = null;    // gölge yükseklik haritasının hesaplandığı dünya
 let shadowTick = 0;
 function watchFps(now) {
   // Harita açılışı ve sahne kurulumu ilk kareleri yavaşlatır: harita değişince ölçüm baştan
@@ -404,6 +406,21 @@ function applyLighting(editorView = 'natural') {
   // Uzak kadrajlar için menüde ışık daha az soğurulur ve su daha az saçılır.
   const k = post.uniforms.uK.value.set(...site.kAbs).multiplyScalar(preview ? 0.60 : 1);
   post.uniforms.uB.value = site.scatter * (preview ? 0.42 : 1);
+  const visM = site.visM || site.visibility || 15, sQ = (site.scatterQ ?? 3.4) * (preview ? 0.42 : 1);
+  post.uniforms.uScat.value.set(sQ, 1 / visM);
+  // Su altında bunun ötesi çizilmez: ışığın her kanalda ~%0,4'e indiği mesafe (görüş modeliyle aynı)
+  viewFar = MAP.opticsFar([k.x, k.y, k.z], sQ, visM);
+  // Gölge haritası kutusu görüş mesafesini kapsar (dar görüşte daha keskin gölge)
+  if (sun) {
+    const sc = sun.shadow.camera, hw = Math.min(64, Math.max(24, viewFar + 4));
+    if (sc.right !== hw) { sc.left = -hw; sc.right = hw; sc.top = hw; sc.bottom = -hw; sc.updateProjectionMatrix(); }
+  }
+  // Arazi gölgesi (ada, resif duvarı): simülasyonda harita başına bir kez; editörde arazi değiştiği için kapalı
+  if (state === 'editor' || !world?.map) { if (shadowFor) { setSunShadow(null); shadowFor = null; } }
+  else if (shadowFor !== world) {
+    shadowFor = world;
+    setSunShadow(MAP.sunShadowHeights(world.map, site.sunElev, site.sunAz));
+  }
   if (state === 'editor' && editorView !== 'natural') UW.uwK.value.set(0.02, 0.004, 0.003);
   else UW.uwK.value.copy(k);
   world?.setCreatureStaticsVisible?.(state === 'editor');
@@ -1396,13 +1413,14 @@ function renderScene(dt) {
   post.uniforms.uFish.value = state === 'menu' ? 0.35 : state === 'editor' ? (editor.diverEye ? 0.75 : 0) : 0.75;
   const targetFov = state === 'menu' ? 62 : state === 'editor' ? (editor.diverEye ? 72 : 55) : under ? 72 : 88;
   fov += (targetFov - fov) * Math.min(1, dt * 6 + (dt === 0 ? 1 : 0));
-  // Su altında görüşün ötesi çizilmez: uzak düzlem, en berrak kanalda bile ışığın ~%1,5'e indiği mesafeye çekilir.
+  // Su altında görüşün ötesi çizilmez: uzak düzlem, en berrak kanalda bile ışığın ~%0,4'e indiği mesafeye çekilir
+  // (en az 40 m: parlak su yüzeyi görüş sınırının ötesinde de görünür).
   // Ötesindeki geometri zaten saçılma rengine karışmış olduğundan görüntü değişmez; uzak Posidonia/kaya döşemeleri
   // ve arazi kadraj dışında kalır (mobilde kare başına üçgen sayısını birkaç kat azaltır). Su çizgisine yakınken
   // (havayı da gören kare) ve yüzeyde tam uzaklık kalır.
   const deep = under && camera.position.y < wl - 0.7;
   const k = post.uniforms.uK.value;
-  const far = deep ? Math.min(state === 'menu' ? 100 : FAR, Math.max(40, 4.2 / (Math.min(k.x, k.y, k.z) + post.uniforms.uB.value))) : FAR;
+  const far = deep ? Math.min(state === 'menu' ? 100 : FAR, Math.max(40, viewFar)) : FAR;
   const near = state === 'editor' && !editor.diverEye ? 0.35 : 0.06;
   if (sky) sky.visible = !deep;   // su altında gökyüzü yalnız su yüzeyinin penceresinden görünür (yüzey kendisi çizer)
   if (Math.abs(camera.fov - fov) > 0.01 || camera.far !== far || camera.near !== near) {

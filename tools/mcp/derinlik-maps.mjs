@@ -298,7 +298,7 @@ const buildTools = () => { const OBJ_TYPES = Object.keys(M.OBJECTS); return [
     },
   },
   {
-    name: 'set_water', description: `Su ve ortam: preset (${Object.entries(M.WATER_PRESETS).map(([k, v]) => `${k}=${v.label}`).join(', ')}), visibility (görüş m, 3–60), temp/temp_deep (°C), thermocline (m), current_speed (m/s), current_heading (akıntının aktığı pusula yönü, derece), surge (0..1), waves (0..2), sun_date ("YYYY-AA-GG") + sun_time ("SS:DD", Türkiye TSİ — güneş yüksekliği ve yönünü bölgeye göre otomatik hesaplar), ya da elle sun_elev / sun_az (derece), particles (0..2).`,
+    name: 'set_water', description: `Su ve ortam: preset (${Object.entries(M.WATER_PRESETS).map(([k, v]) => `${k}=${v.label}`).join(', ')}), visibility (görüş m, 3–60: büyük nesnenin kaybolduğu mesafe; suyun rengini değil yalnız pusu belirler, renk preset'ten), temp/temp_deep (°C), thermocline (m), current_speed (m/s), current_heading (akıntının aktığı pusula yönü, derece), surge (0..1), waves (0..2), sun_date ("YYYY-AA-GG") + sun_time ("SS:DD", Türkiye TSİ — güneş yüksekliği ve yönünü bölgeye göre otomatik hesaplar), ya da elle sun_elev / sun_az (derece), particles (0..2).`,
     inputSchema: { type: 'object', required: ['id'], properties: { id: ID, preset: { type: 'string', enum: Object.keys(M.WATER_PRESETS) }, visibility: { type: 'number' }, temp: { type: 'number' }, temp_deep: { type: 'number' }, thermocline: { type: 'number' }, current_speed: { type: 'number' }, current_heading: { type: 'number' }, surge: { type: 'number' }, waves: { type: 'number' }, sun_date: str('Türkiye tarihi YYYY-AA-GG (ör. 2026-07-15)'), sun_time: str('Türkiye saati SS:DD TSİ (ör. 11:30)'), sun_elev: { type: 'number' }, sun_az: { type: 'number' }, particles: { type: 'number' } } },
   },
   {

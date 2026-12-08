@@ -33,7 +33,7 @@ export const CONSERVATISM = {
 };
 
 // Optik katsayılar (1/m): kAbs spektral soğurma (R,G,B), scatter gri saçılma.
-// Görüş mesafesi ≈ 3 / (scatter + kAbs.g)
+// Görüş modeli ve katsayılar: js/maps/core.js waterOptics (kontrast V metrede %2)
 // Dalış noktaları maps/ klasöründeki haritalardan çalışma anında eklenir (anahtar 'map:<id>').
 export const SITES = {};
 
