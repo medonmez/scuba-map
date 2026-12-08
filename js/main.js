@@ -29,12 +29,13 @@ const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;'
 // Kalıcı ayarlar
 const STORE = 'derinlik.v2';
 const defaults = {
-  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5, night: false, freeDive: false },
+  cfg: { site: null, suit: '3mm', tank: 'al80', gas: 'air', cons: 'med', weight: 5, night: false, freeDive: false, visibility: null },
   prefs: { sens: 5, invertY: false, volume: 8, hints: true, assist: true, quality: 'high', mquality: 'med', minimap: false },
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { saved = {}; }
-const cfg = { ...defaults.cfg, ...(saved.cfg || {}) };
+// Görüş mesafesi her açılışta haritanın kendi varsayılanından başlar (kullanıcı girişte değiştirebilir)
+const cfg = { ...defaults.cfg, ...(saved.cfg || {}), visibility: null };
 const prefs = { ...defaults.prefs, ...(saved.prefs || {}) };
 const wantedSite = cfg.site;   // haritalar yüklenince geri konur (yoksa ilk resmî harita)
 // Dalış bilgisayarı ayarları (eski muhafazakârlık önayarından taşınır)
@@ -75,7 +76,9 @@ const wrist = new Wrist(camera);
 let scene = null, world = null, life = null, biolum = null, snow = null, bubbles = null, silt = null, surface = null, sky = null, sun = null, hemi = null, torch = null, boatBeacon = null;
 let diver = null, comp = null, site = null, siteKey = null;
 let state = 'menu';            // menu | boat | dive | debrief | editor
-const isNight = () => (state === 'boat' || state === 'dive' || state === 'debrief') && !!cfg.night;
+const isDiveState = () => state === 'boat' || state === 'dive' || state === 'debrief';
+const isNight = () => isDiveState() && !!cfg.night;
+const diveVisibility = () => (isDiveState() && Number.isFinite(cfg.visibility) ? cfg.visibility : (site?.visM || site?.visibility || 15));
 let paused = false;
 let simTime = 0;
 const sunDir = new THREE.Vector3();
@@ -406,9 +409,14 @@ function applyLighting(editorView = 'natural') {
   const night = isNight();
   const preview = state === 'menu';
   // Uzak kadrajlar için menüde ışık daha az soğurulur ve su daha az saçılır.
-  const k = post.uniforms.uK.value.set(...site.kAbs).multiplyScalar(preview ? 0.60 : 1);
-  post.uniforms.uB.value = site.scatter * (preview ? 0.42 : 1);
-  const visM = site.visM || site.visibility || 15, sQ = (site.scatterQ ?? 3.4) * (preview ? 0.42 : 1);
+  // Dalışta kullanıcı görüşü özel seçtiyse su rengi harita preset'inden kalır, yalnız saçılma güncellenir.
+  const opt = isDiveState() && Number.isFinite(cfg.visibility)
+    ? MAP.waterOptics({ preset: world?.map?.water?.preset, visibility: cfg.visibility })
+    : null;
+  const k = post.uniforms.uK.value.set(...(opt ? opt.kAbs : site.kAbs)).multiplyScalar(preview ? 0.60 : 1);
+  post.uniforms.uB.value = (opt ? opt.scatter : site.scatter) * (preview ? 0.42 : 1);
+  const visM = opt ? opt.visibility : (site.visM || site.visibility || 15);
+  const sQ = (opt ? opt.scatterQ : (site.scatterQ ?? 3.4)) * (preview ? 0.42 : 1);
   post.uniforms.uScat.value.set(sQ, 1 / visM);
   // Su altında bunun ötesi çizilmez: ışığın her kanalda ~%0,4'e indiği mesafe (görüş modeliyle aynı)
   viewFar = MAP.opticsFar([k.x, k.y, k.z], sQ, visM);
@@ -608,7 +616,7 @@ const editor = createEditor({
   quality: () => Q.tier,
   setQuality: (t) => setMobileQuality(t, false),
   togglePerf: () => setPerfMeter(!perf.on),
-  testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; save(); startSite(); },
+  testDive: (m) => { fromEditor = true; cfg.site = 'map:' + m.id; cfg.visibility = null; save(); startSite(); },
   exitToMenu: () => { fromEditor = false; goMenu(); },
 });
 // Uygulama editörde açılır; Menü dalış simülasyonuna (dalışa başla, ayarlar, kontroller) geçer.
@@ -715,7 +723,7 @@ async function startSite() {
   hud.show(true);
   const motion = !reduceMotion.matches;
   diveIntro = { motion, duration: motion ? 5.0 : 2.6, start: null, progress: 0 };
-  const introSub = [cfg.night ? 'Gece dalışı' : '', cfg.freeDive ? 'Serbest dalış' : '', site.kind].filter(Boolean).join(' · ');
+  const introSub = [cfg.night ? 'Gece dalışı' : '', cfg.freeDive ? 'Serbest dalış' : '', Number.isFinite(cfg.visibility) ? `${cfg.visibility} m görüş` : '', site.kind].filter(Boolean).join(' · ');
   hud.titleCard(introSub, site.name);
   fadeIn();
 }
@@ -1556,7 +1564,7 @@ function spotSpecies(dt, d, night) {
   const step = spotAcc; spotAcc = 0;
   if (!d.inWater || d.depth < 0.6 || blackout > 0) { spotId = null; spotT = 0; hud.spotProgress(0); return; }
   // Görüş: gündüz su berraklığı, gece fener (kapalıysa yalnız çok yakın, biyolüminesansla seçilen)
-  const maxD = night ? (torchOn ? 5.5 : 1.8) : Math.min(6.5, (site.visibility || 15) * 0.5);
+  const maxD = night ? (torchOn ? 5.5 : 1.8) : Math.min(6.5, diveVisibility() * 0.5);
   camera.getWorldDirection(_v3);
   const r = life.spot(camera.position, _v3, maxD);
   const id = r ? canonicalSpecies(r.id) : null;

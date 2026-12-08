@@ -153,6 +153,7 @@ export function createMenu(opts) {
     cfg.site = k;
     cfg.suit = SITES[k].suggestedSuit;
     cfg.weight = recommendedWeight(cfg.suit, cfg.tank);
+    cfg.visibility = null;
     sfx('move');
     renderSite();
     opts.onPreviewSite(k);
@@ -171,6 +172,15 @@ export function createMenu(opts) {
     back = () => sites('start');
     const rec = () => recommendedWeight(cfg.suit, cfg.tank);
     const setW = () => { cfg.weight = rec(); };
+    const defVis = () => Math.max(4, Math.min(60, Math.round(SITES[cfg.site]?.visibility || 20)));
+    const curVis = () => (Number.isFinite(cfg.visibility) ? cfg.visibility : defVis());
+    const stepVis = (d) => {
+      const dv = defVis(), c = curVis();
+      let next = Math.max(4, Math.min(60, c + d * 2));
+      if ((d > 0 && c < dv && next >= dv) || (d < 0 && c > dv && next <= dv)) next = dv;
+      cfg.visibility = next === dv ? null : next;
+      opts.save();
+    };
     list = new List($('gearList'), [
       { label: 'Elbise', choice: true, display: () => SUITS[cfg.suit].label.replace(' tam boy', '').replace(' + başlık', ''), change: (d) => { cfg.suit = cycle(Object.keys(SUITS), cfg.suit, d); setW(); } },
       { label: 'Tüp', choice: true, display: () => ({ al80: 'Alüminyum 11 L', steel12: 'Çelik 12 L', steel15: 'Çelik 15 L' })[cfg.tank], change: (d) => { cfg.tank = cycle(Object.keys(TANKS), cfg.tank, d); setW(); } },
@@ -184,6 +194,14 @@ export function createMenu(opts) {
         label: 'Zaman', choice: true,
         display: () => (cfg.night ? 'Gece<small>fenerle</small>' : 'Gündüz'),
         change: () => { cfg.night = !cfg.night; opts.save(); },
+      },
+      {
+        label: 'Görüş', choice: true,
+        display: () => {
+          const v = curVis(), dv = defVis();
+          return `${v} m${v === dv ? '<small>harita</small>' : `<small>harita ${dv} m</small>`}`;
+        },
+        change: (d) => stepVis(d),
       },
       {
         label: 'Rota', choice: true,
