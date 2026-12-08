@@ -575,7 +575,7 @@ export class PostFX {
       uB: { value: 0.05 },
       // Görüş saçılması (core.js waterOptics): x = s, y = 1/V → kontrast exp(−k·r − s·(r/V)²)
       uScat: { value: new THREE.Vector2(3.4, 1 / 15) },
-      // Işık huzmeleri: yarım çözünürlükte ayrı geçişte hesaplanır (rgb huzme ışığı * 0.5, a güneş gören pay)
+      // Işık huzmeleri: yarım çözünürlükte ayrı geçişte hesaplanır (rgb huzme ışığı, a güneş gören pay)
       tShaft: { value: null },
       uShaftTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) },
       uFastPost: { value: 0 },
@@ -621,12 +621,12 @@ export class PostFX {
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     q.frustumCulled = false;
     this.scene.add(q);
-    // Işık huzmesi geçişi: ekranın yarı çözünürlüğünde RGBA8 (0..2 aralığı col*0.5 olarak saklanır,
-    // HalfFloat'a göre yarı bellek bant genişliği), ana geçişte yumuşatılarak eklenir.
+    // Işık huzmesi geçişi: ekranın yarı çözünürlüğünde (derinlikte lineer HDR değerler çok küçük olduğundan
+    // RGBA8 kuantalama basamakları yaratır; HalfFloatType şarttır), ana geçişte yumuşatılarak eklenir.
     // Dörtte bir piksel sayısıyla daha sık adım atılır; adım deseni ekrana sabit (karede değişmez) olduğundan
     // kafa dönerken huzmeler titremez.
     this.shaftRT = new THREE.WebGLRenderTarget(Math.max(1, size.x >> 1), Math.max(1, size.y >> 1), {
-      type: THREE.UnsignedByteType, depthBuffer: false,
+      type: THREE.HalfFloatType, depthBuffer: false,
       magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter,
     });
     this.uniforms.tShaft.value = this.shaftRT.texture;
@@ -849,7 +849,6 @@ void main() {
         sh = 0.25 * (texture2D(tShaft, uv + st * vec2(0.75, 0.25)) + texture2D(tShaft, uv + st * vec2(-0.25, 0.75))
                    + texture2D(tShaft, uv + st * vec2(-0.75, -0.25)) + texture2D(tShaft, uv + st * vec2(0.25, -0.75)));
       }
-      sh.rgb *= 2.0;   // RGBA8 (0..2 aralığı) geri açma
     }
     float reff = min(rr, 1.2 / ext.g);
     float dEff = max(0.0, camD - dir.y * reff * 0.5);
@@ -1005,6 +1004,6 @@ void main() {
   }
   float mu = max(dot(dir, -uSunRefr), 0.0);
   vec3 col = acc * uB * uSunE * (0.25 + 2.2 * pow(mu, 6.0)) * uShafts * 2.2;
-  gl_FragColor = vec4(col * 0.5, wSum > 1e-3 ? litW / wSum : 1.0);
+  gl_FragColor = vec4(col, wSum > 1e-3 ? litW / wSum : 1.0);
 }
 `;
