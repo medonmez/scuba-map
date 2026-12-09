@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Noise2D, mulberry32, smoothstep, lerp, clamp } from '../util/noise.js';
 import { merge, mat, branch, lumpySphere } from '../util/geom.js';
-import { patchMaterial } from './water.js';
+import { patchMaterial, setBoatShadow } from './water.js';
 import { Q } from '../quality.js';
 import { waveHeight } from '../config.js';
 import { heightFn, baseHeight, layerAt, hasFarBoat, sandColorAt, dropOf, headingToYaw, boatPath, OBJECTS as MAP_OBJECTS } from '../maps/core.js';
@@ -723,6 +723,7 @@ export function buildWorld(siteKey, scene, map = null) {
   const farYaw = boatYaw + 1.1;
   farBoat.scale.setScalar(0.85);
   group.add(farBoat);
+  setBoatShadow(0, null); setBoatShadow(1, null);   // önceki sahnenin tekne gölgesi kalmasın (update ilk karede kurar)
 
   const rope = new THREE.MeshStandardMaterial({ color: 0xd8d0b0, roughness: 0.9 });
   patchMaterial(rope);
@@ -896,6 +897,8 @@ export function buildWorld(siteKey, scene, map = null) {
       farBoat.rotateZ(Math.atan2(a - b, 10) * 0.7);
       farBoat.rotateX(-Math.atan2(l - r, 3.6) * 0.6);
     }
+    setBoatShadow(0, boat, boatYaw);
+    setBoatShadow(1, farBoat, farYaw);
     if (lineMesh.visible) {
       lineTop.set(7.2, 0.5, 0).applyMatrix4(boat.matrixWorld);
       lineDir.subVectors(lineTop, lineBottom);

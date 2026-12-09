@@ -16,7 +16,42 @@ export const UW = {
   // xy: dünya xz → doku ofseti, z: ölçek, w: 1 = gölge dokusu etkin
   uwShTex: { value: SHADOW_EMPTY },
   uwShXf: { value: new THREE.Vector4(0, 0, 1, 0) },
+  // Tekne gölgeleri (dalış teknesi + uzaktaki tekne): x, z, yön (rad), ölçek; ölçek 0 = yok
+  uwBoats: { value: [new THREE.Vector4(), new THREE.Vector4()] },
 };
+
+/** Tekne gölgesini günceller (world.update her karede çağırır). i: 0 dalış teknesi, 1 uzaktaki tekne */
+export function setBoatShadow(i, obj, yaw) {
+  const v = UW.uwBoats.value[i];
+  if (!obj || !obj.visible) { v.w = 0; return; }
+  v.set(obj.position.x, obj.position.z, yaw, obj.scale.x);
+}
+
+// Teknenin güneş gölgesi: noktadan güneşe (kırılmış) doğru yüzeye çıkılır, yüzeydeki nokta tekne izdüşümüne
+// düşüyorsa güneş ışığı kesilir. Gövde biçimi world.js hullSection ile aynı (kıçta 2,2–2,3 m, başa doğru daralır).
+// Yarı gölge derinlikle genişler (ileri saçılma kenarı yumuşatır). Teknenin kendi gövdesini (y > -1 m) karartmaz.
+const BOAT_SHADOW_GLSL = /* glsl */`
+uniform vec4 uwBoats[2];
+float uwBoatLit(vec3 w, vec3 sr) {
+  float d = -w.y;
+  if (d < 1.0) return 1.0;
+  vec2 s = w.xz + sr.xz * (d / min(sr.y, -0.2));
+  float pen = 0.3 + 0.07 * d;
+  float lit = 1.0;
+  for (int i = 0; i < 2; i++) {
+    vec4 b = uwBoats[i];
+    if (b.w <= 0.0) continue;
+    vec2 q = s - b.xy;
+    float c = cos(b.z), sn = sin(b.z);
+    vec2 l = vec2(q.x * c - q.y * sn, q.x * sn + q.y * c) / b.w;
+    float t = clamp((l.x + 7.4) / 15.2, 0.0, 1.0);
+    float B = t < 0.5 ? 2.2 + 0.2 * t : 2.3 * sqrt(max(0.0, 1.0 - pow((t - 0.5) / 0.5, 1.8)));
+    float sd = max(abs(l.y) - B, max(-7.4 - l.x, l.x - 7.8)) * b.w;
+    lit = min(lit, smoothstep(-pen, pen, sd));
+  }
+  return mix(1.0, lit, smoothstep(1.0, 1.6, d));
+}
+`;
 
 /**
  * Gölge yükseklik haritasını (core.js sunShadowHeights) GPU'ya yükler ve zemin ışığına, kostiklere ve
@@ -44,13 +79,16 @@ uniform float uwTime;
 uniform float uwCausticStr;
 uniform vec3 uwSunRefr;
 uniform sampler2D uwShTex; uniform vec4 uwShXf;
-// Arazi gölgesi: 1 güneş görüyor, 0 adanın/resifin gölgesinde (yalnız su altında; yarı gölge ±0,5 m)
+${BOAT_SHADOW_GLSL}
+// Arazi + tekne gölgesi: 1 güneş görüyor, 0 adanın/resifin/teknenin gölgesinde (yalnız su altında; yarı gölge ±0,5 m)
 float uwSunLit(vec3 w) {
-  if (uwShXf.w < 0.5 || w.y >= 0.0) return 1.0;
+  if (w.y >= 0.0) return 1.0;
+  float bl = uwBoatLit(w, uwSunRefr);
+  if (uwShXf.w < 0.5) return bl;
   vec2 uv = (w.xz + uwShXf.xy) * uwShXf.z;
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return bl;
   float S = texture2D(uwShTex, uv).r;
-  return smoothstep(S - 0.5, S + 0.5, w.y);
+  return smoothstep(S - 0.5, S + 0.5, w.y) * bl;
 }
 float uwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float uwVN(vec2 p) {
@@ -581,6 +619,7 @@ export class PostFX {
       uFastPost: { value: 0 },
       uwShTex: UW.uwShTex,
       uwShXf: UW.uwShXf,
+      uwBoats: UW.uwBoats,
       uSunRefr: { value: new THREE.Vector3(0, -1, 0) },
       uSunE: { value: new THREE.Vector3(1, 1, 1) },
       uTime: { value: 0 },
@@ -821,7 +860,10 @@ void main() {
     float sc = uScat.x * (rr * uScat.y) * (rr * uScat.y);
     // Su yüzeyi (Snell penceresi) koyu bir nesne değil, parlak bir ışık kaynağıdır: ileri saçılan ışığı
     // göze ulaşmaya devam eder, yalnız soğurma ve yana saçılma söndürür (görüş sınırının ötesinde de parlar).
-    if (wp.y > -0.8 && dir.y > 0.05) sc = uB * rr;
+    // Yalnız gerçekten dalga yüzeyindeki pikseller: eski "y > -0,8 m" eşiği kıyıda yükselen kumu da ışık kaynağı
+    // sayıp sığda (son yarım metre) sissiz, parlak bir şerit çiziyordu. Tolerans uzakta derinlik hassasiyeti için büyür.
+    float wSurf = waveH(wp.xz) * (1.0 - smoothstep(260.0, 900.0, length(wp.xz - uCamPos.xz)));
+    if (dir.y > 0.05 && wp.y > wSurf - 0.12 - rr * 0.004) sc = uB * rr;
     vec3 T = exp(-uK * rr - sc);
     // İleri saçılma uzaktaki ayrıntıyı yumuşatır (mesafe ipucu): yalnız kayma görünür olunca (bl > 0.10) çalışır
     float bl = 1.0 - exp(-sc);
@@ -941,6 +983,7 @@ uniform mat4 uProjInv; uniform mat4 uViewInv; uniform vec3 uCamPos;
 uniform vec3 uK; uniform float uB; uniform vec2 uScat; uniform vec3 uSunRefr; uniform vec3 uSunE;
 uniform float uTime; uniform float uShafts; uniform float uShaftSteps;
 uniform sampler2D uwShTex; uniform vec4 uwShXf;
+${BOAT_SHADOW_GLSL}
 varying vec2 vUv;
 
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -957,11 +1000,13 @@ float shaftNoise(vec2 p, float fp, vec2 nt1, vec2 nt2) {
   return mix(smoothstep(0.5, 0.95, n1 * 0.65 + n2 * 0.35), 0.12, b1);
 }
 float sunLit(vec3 w) {
-  if (uwShXf.w < 0.5 || w.y >= 0.0) return 1.0;
+  if (w.y >= 0.0) return 1.0;
+  float bl = uwBoatLit(w, uSunRefr);
+  if (uwShXf.w < 0.5) return bl;
   vec2 uv = (w.xz + uwShXf.xy) * uwShXf.z;
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return bl;
   float S = texture2D(uwShTex, uv).r;
-  return smoothstep(S - 0.5, S + 0.5, w.y);
+  return smoothstep(S - 0.5, S + 0.5, w.y) * bl;
 }
 
 void main() {
