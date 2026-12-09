@@ -23,13 +23,13 @@ test('kıyı girişli git-gel rotası (Cennet) girişten başlar ve girişe dön
   assert.equal(track.stops.length, cennet.route.pts.length + 1);
 });
 
-test('kapalı rotada (Oasis Banko) tüm duraklar, dönüş ayağı ve profil doğru kurulur', () => {
+test('açık rotada (Oasis Banko) tüm duraklar ve profil doğru kurulur, dönüş ayağı eklenmez', () => {
   const oasis = loadOfficial('oasis-banko');
   const track = buildBriefingTrack(oasis);
   assert.ok(track);
-  assert.equal(track.loop, true);
-  assert.equal(track.stops.length, oasis.route.pts.length + 1);
-  assert.equal(track.stops.at(-1).isReturn, true);
+  assert.equal(track.loop, false);
+  assert.equal(track.stops.length, oasis.route.pts.length);
+  assert.equal(track.stops.at(-1).isReturn, false);
   assert.ok(track.totalDist > 100);
   assert.ok(track.estMinutes >= 10);
   assert.ok(track.profile.length >= 48);
